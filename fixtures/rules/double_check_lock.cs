@@ -18,7 +18,7 @@ namespace More
                     {
                         if (_instance == null)
                         {
-                            _instance = new Foo(); //~ PossibleMultipleWriteAccessInDoubleCheckLocking
+                            _instance = new Foo();
                             _instance = new Foo(); //~ PossibleMultipleWriteAccessInDoubleCheckLocking
                         }
                     }

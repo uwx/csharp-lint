@@ -5602,16 +5602,16 @@ fn read_access_double_check(ctx: &mut Ctx, node: Node) {
         if !inner_check || !outer_check {
             continue;
         }
-        let writes = body
-            .walk()
-            .filter(|x| x.is(Kind::AssignmentExpression) && x.op() == "=" && x.left().map(Node::unparen).is_some_and(|l| ctx.model.sym(l) == Sym::Member(m)))
-            .count();
-        if !m.flags.has(Flags::VOLATILE) || writes > 1 {
-            ctx.report(
-                "PossibleMultipleWriteAccessInDoubleCheckLocking",
-                left.range(),
-                "The checked field must be volatile or assigned from a local after a memory barrier",
-            );
+        let first_write = ctx
+            .model
+            .nodes()
+            .filter(|(x, _)| {
+                x.is(Kind::AssignmentExpression) && x.op() == "=" && x.left().map(Node::unparen).is_some_and(|l| ctx.model.sym(l) == Sym::Member(m))
+            })
+            .map(|(x, _)| x.start())
+            .min();
+        if first_write.is_some_and(|first| n.start() > first) {
+            ctx.report("PossibleMultipleWriteAccessInDoubleCheckLocking", left.range(), "The checked field is written in more than one place");
         }
         for (r, ri) in ctx.model.nodes() {
             if ri.sym == Sym::Member(m) && r.is(Kind::Identifier) && r.start() > n.end() && body.contains(r) && access_of(r) == Use::Read {
