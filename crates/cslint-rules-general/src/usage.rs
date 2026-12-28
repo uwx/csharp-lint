@@ -15,7 +15,7 @@ pub const CHECKS: &[Check] = &[
     },
     Check { ids: &["CS8321"], kinds: &[Kind::CompilationUnit], run: local_functions },
     Check { ids: &["CS0164"], kinds: &[Kind::LabeledStatement], run: labels },
-    Check { ids: &["RedundantUsingDirective", "RedundantUsingDirective.Global", "CS8019", "IDE0005"], kinds: &[Kind::CompilationUnit], run: usings },
+    Check { ids: &["RedundantUsingDirective", "RedundantUsingDirective.Global", "CS8019", "IDE0005", "CS8933"], kinds: &[Kind::CompilationUnit], run: usings },
     Check { ids: &["CS0105"], kinds: &[Kind::CompilationUnit], run: duplicate_usings },
 ];
 
@@ -250,7 +250,24 @@ fn usings(ctx: &mut Ctx, node: Node) {
         }
     }
     for u in found {
-        let ids: &[&str] = if u.has(Kind::KwGlobal) { &["RedundantUsingDirective.Global"] } else { &["RedundantUsingDirective", "CS8019", "IDE0005"] };
+        let repeated_global = u.name().is_none()
+            && !u.has(Kind::KwStatic)
+            && u.ty().is_some_and(|t| {
+                let name: String = t.leaves().map(Node::text).collect();
+                let name = name.strip_prefix("global::").unwrap_or(&name);
+                ctx.project.global_usings.get().into_iter().flatten().any(|g| {
+                    g.node.is_some_and(|n| std::ptr::eq(n.file(), node.file()))
+                        && g.alias.is_none()
+                        && matches!(g.target, UsingTarget::Namespace(ns) if ns == name)
+                })
+            });
+        let ids: &[&str] = if u.has(Kind::KwGlobal) {
+            &["RedundantUsingDirective.Global"]
+        } else if repeated_global {
+            &["RedundantUsingDirective", "CS8019", "IDE0005", "CS8933"]
+        } else {
+            &["RedundantUsingDirective", "CS8019", "IDE0005"]
+        };
         let edits = if cslint_rules_base::edits::same_everywhere(ctx) { vec![delete(whole_lines(u))] } else { vec![] };
         for id in ids {
             ctx.report_fix(id, u, "Nothing in this file needs this import", Safety::Safe, edits.clone());
