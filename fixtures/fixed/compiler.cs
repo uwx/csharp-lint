@@ -35,6 +35,7 @@ namespace Warn
         public void Walk(long steps) { }
         [Obsolete]
         public override void Whisper() { }
+        [Obsolete]
         public static void Main2() { new Dog().Legs = 1; new Dog().Shout(); new Animal().Whisper(); Console.WriteLine(new Dog().Legs); }
         [Obsolete] public static void Old() { new Dog().Shout(); }
     }

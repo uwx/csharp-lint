@@ -487,7 +487,13 @@ fn whole_file(ctx: &mut Ctx, root: Node) {
         found.push((if explained { "CS0618" } else { "CS0612" }, whole, name));
     }
     for (id, at, name) in found {
-        ctx.report(id, at, format!("`{}` is obsolete", name.trim_start_matches('.')));
+        let message = format!("`{}` is obsolete", name.trim_start_matches('.'));
+        let owner = at.ancestors().find(|a| a.kind().is_member_declaration() || a.kind().is_type_declaration());
+        let edits = owner
+            .filter(|o| !o.has_modifier("override") && !o.has_modifier("abstract"))
+            .map(|o| super::edits::with_attribute(ctx, o, "System", "Obsolete"))
+            .unwrap_or_default();
+        ctx.report_fix(id, at, message, Safety::Suggestion, edits);
     }
     if ctx.project.info.documentation {
         undocumented(ctx, root);
