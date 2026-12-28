@@ -1,7 +1,7 @@
 //! Mistakes in regular expressions, found with a scanner that knows just enough of the syntax.
 use cslint_lint::semantic::symbol::Const;
 use cslint_lint::syntax::{Kind, Node};
-use cslint_lint::{Check, Ctx};
+use cslint_lint::{Check, Ctx, Edit, Safety};
 use std::ops::Range;
 
 pub const CHECKS: &[Check] = &[Check {
@@ -31,7 +31,17 @@ fn patterns(ctx: &mut Ctx, node: Node) {
         let mut scan = Scan { chars: &chars, at: 0, end: chars.last().map_or(literal.end(), |c| c.at.end), literal, spaced, found: Vec::new() };
         scan.pattern();
         for (id, at, message) in scan.found {
-            ctx.report(id, at, message);
+            let edits = if message.contains(" comes before ") {
+                let span = ctx.file.slice(at.clone());
+                if span.chars().count() == 3 && span.chars().nth(1) == Some('-') {
+                    vec![Edit { range: at.clone(), text: span.chars().rev().collect() }]
+                } else {
+                    vec![]
+                }
+            } else {
+                vec![]
+            };
+            ctx.report_fix(id, at, message, Safety::Suggestion, edits);
         }
     }
 }

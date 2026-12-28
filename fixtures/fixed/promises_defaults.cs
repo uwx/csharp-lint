@@ -42,8 +42,8 @@ public class T
     public void Rx(string a)
     {
         _ = new Regex("[a-a]"); _ = new Regex("a{3,1}"); _ = new Regex("(?<a>x)\\k<b>"); _ = new Regex("\\2(a)"); _ = new Regex("[aa]"); _ = new Regex("a**"); _ = new Regex("(?z)"); _ = new Regex("[]"); _ = new Regex("\\p{Foo}"); _ = new Regex("a{2}{3}"); _ = new Regex("(a|a)"); _ = new Regex("()");
-        _ = new Regex("*a"); _ = new Regex("a)"); _ = new Regex("[a"); _ = new Regex("\\"); _ = new Regex("(?<"); _ = new Regex("(?<1a>x)"); _ = new Regex("\\u12"); _ = new Regex("\\x1"); _ = new Regex("\\c"); _ = new Regex("(?(a)b|c|d)"); _ = new Regex("[z-a]", RegexOptions.IgnoreCase); _ = new Regex("a+?+"); _ = new Regex("\\q"); _ = new Regex("[\\w-a]"); _ = new Regex("[a-\\w]"); _ = new Regex("\\k<a>"); _ = new Regex("\\kx"); _ = new Regex("(?#a"); _ = new Regex("[[:alpha:]]"); _ = new Regex("a{,3}"); _ = new Regex("x{99999999999}");
-        _ = Regex.IsMatch(a, "[9-0]"); _ = Regex.Replace(a, "(a", "$2"); _ = Regex.Replace(a, "(a)", "$2"); _ = Regex.Split(a, "+"); _ = Regex.Replace(a, "(a)", "${x}"); const string c = "[z-a]"; _ = new Regex(c); _ = new Regex("a" + "[z-a]"); _ = new Regex(@"[z-a]"); _ = new Regex("""[z-a]"""); _ = new Regex($"[z-a]");
+        _ = new Regex("*a"); _ = new Regex("a)"); _ = new Regex("[a"); _ = new Regex("\\"); _ = new Regex("(?<"); _ = new Regex("(?<1a>x)"); _ = new Regex("\\u12"); _ = new Regex("\\x1"); _ = new Regex("\\c"); _ = new Regex("(?(a)b|c|d)"); _ = new Regex("[a-z]", RegexOptions.IgnoreCase); _ = new Regex("a+?+"); _ = new Regex("\\q"); _ = new Regex("[\\w-a]"); _ = new Regex("[a-\\w]"); _ = new Regex("\\k<a>"); _ = new Regex("\\kx"); _ = new Regex("(?#a"); _ = new Regex("[[:alpha:]]"); _ = new Regex("a{,3}"); _ = new Regex("x{99999999999}");
+        _ = Regex.IsMatch(a, "[0-9]"); _ = Regex.Replace(a, "(a", "$2"); _ = Regex.Replace(a, "(a)", "$2"); _ = Regex.Split(a, "+"); _ = Regex.Replace(a, "(a)", "${x}"); const string c = "[z-a]"; _ = new Regex(c); _ = new Regex("a" + "[z-a]"); _ = new Regex(@"[a-z]"); _ = new Regex("""[a-z]"""); _ = new Regex($"[a-z]");
     }
     public void Ov(int n, long l)
     {
