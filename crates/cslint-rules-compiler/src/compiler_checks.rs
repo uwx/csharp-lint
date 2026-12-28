@@ -43,6 +43,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS9191", "CS9192", "CS9193", "CS9195"], kinds: &[Kind::Argument], run: reference_arguments },
     Check { ids: &["CS9099", "CS9100"], kinds: &[Kind::LambdaExpression], run: lambda_parameters },
     Check { ids: &["CS9258"], kinds: &[Kind::Identifier], run: field_keyword },
+    Check { ids: &["CS1720"], kinds: &[Kind::BinaryExpression], run: null_value_type },
     Check { ids: &["CS9181", "CS9182"], kinds: &[Kind::StructDeclaration], run: inline_array },
     Check { ids: &["CS0657", "CS0658"], kinds: &[Kind::AttributeList], run: attribute_target },
 ];
@@ -613,6 +614,24 @@ fn dynamic_conditional(ctx: &mut Ctx, node: Node) {
 }
 
 /// The garbage collector has to know about values of the type.
+fn null_value_type(ctx: &mut Ctx, node: Node) {
+    if !matches!(node.op(), "==" | "!=") {
+        return;
+    }
+    let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
+    let other = if left.is(Kind::NullLiteral) {
+        right
+    } else if right.is(Kind::NullLiteral) {
+        left
+    } else {
+        return;
+    };
+    let ty = ctx.model.ty(other);
+    if ty.is_known() && !ty.has_error() && ty.is_value_type() && ty.nullable_underlying().is_none() && !ty.is_type_param() {
+        ctx.report("CS1720", node, format!("`{}` can never be `null`", ty.display()));
+    }
+}
+
 fn is_managed(ty: Ty, depth: u32) -> bool {
     if ty.is_pointer() || matches!(ty.kind, TyKind::FnPointer(_)) || !ty.is_known() || ty.is_void() {
         return false;
