@@ -1498,7 +1498,38 @@ fn captured_primary_param(ctx: &mut Ctx, node: Node) {
         ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && ctype.contains(n) && n != node && access_of(n) != Use::Read);
     if mutated {
         if let Some(name) = node.name() {
-            ctx.report("CapturedPrimaryConstructorParameterIsMutable", name, format!("`{}` is captured and mutated; use a field", local.name));
+            let edits = (|| {
+                let close = ctype.last_leaf();
+                if close.text() != "}" {
+                    return None;
+                }
+                let field_name = cslint_rules_base::edits::fresh_name(node, &format!("_{}", local.name));
+                let ty = cslint_rules_base::edits::spell_type(ctx, node, local.ty);
+                let field = format!("private {ty} {field_name} = {};", local.name);
+                let mut edits = cslint_rules_base::edits::new_members(ctx, ctype, std::slice::from_ref(&field));
+                if edits.is_empty() {
+                    edits.push(insert(close.start(), format!("{field} ")));
+                }
+                for (n, i) in ctx.model.nodes() {
+                    if i.sym == Sym::Local(local)
+                        && n.is(Kind::Identifier)
+                        && n != name
+                        && ctype.contains(n)
+                        && !n.ancestors().take_while(|a| *a != ctype).any(|a| a.is(Kind::BaseList))
+                    {
+                        edits.push(replace(n, field_name.clone()));
+                    }
+                }
+                Some(edits)
+            })()
+            .unwrap_or_default();
+            ctx.report_fix(
+                "CapturedPrimaryConstructorParameterIsMutable",
+                name,
+                format!("`{}` is captured and mutated; use a field", local.name),
+                Safety::Suggestion,
+                edits,
+            );
         }
     }
 }
