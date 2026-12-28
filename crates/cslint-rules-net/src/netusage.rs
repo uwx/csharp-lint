@@ -99,16 +99,42 @@ fn castable(ctx: &mut Ctx, node: Node, t: TypeRef, name: Node) {
         }
     }
     let written: Vec<MemberRef> = t.members().all.clone();
-    let missing = ctx.project.all_interfaces(t.self_ty()).into_iter().filter(|i| i.def() != Some(t)).any(|i| {
-        i.def().is_some_and(|d| {
-            d.members().all.iter().filter(|m| m.is_abstract() && !m.is_static() && (m.is_method() || m.is_property())).any(|m| {
-                let own = |x: &MemberRef| x.explicit_interface.is_some() && x.name.rsplit('.').next() == Some(m.name) && x.params.len() == m.params.len();
-                !written.iter().any(own)
-            })
-        })
-    });
+    let mut missing = false;
+    let mut additions: Vec<String> = Vec::new();
+    let mut seen: Vec<(&str, usize)> = Vec::new();
+    for i in ctx.project.all_interfaces(t.self_ty()) {
+        let Some(d) = i.def().filter(|d| *d != t) else { continue };
+        for m in d.members().all.iter().filter(|m| m.is_abstract() && !m.is_static() && (m.is_method() || m.is_property())) {
+            let own = |x: &MemberRef| x.explicit_interface.is_some() && x.name.rsplit('.').next() == Some(m.name) && x.params.len() == m.params.len();
+            if written.iter().any(own) {
+                continue;
+            }
+            missing = true;
+            let simple = d.arity == 0 && d.container.is_none() && m.type_params.is_empty() && !m.params.iter().any(|p| p.by_ref() || p.is_params());
+            if simple && !seen.contains(&(m.name, m.params.len())) {
+                seen.push((m.name, m.params.len()));
+                let ty = cslint_rules_base::edits::spell_type(ctx, node, m.ty);
+                if m.is_property() {
+                    let mut accessors = String::new();
+                    if m.getter.is_some() {
+                        accessors.push_str("get => throw new System.NotImplementedException(); ");
+                    }
+                    if m.setter.is_some() {
+                        accessors.push_str("set => throw new System.NotImplementedException(); ");
+                    }
+                    additions.push(format!("{ty} {}.{} {{ {accessors}}}", d.name, m.name));
+                } else if m.is_method() {
+                    let params: Vec<String> =
+                        m.params.iter().map(|p| format!("{} {}", cslint_rules_base::edits::spell_type(ctx, node, p.ty), p.name)).collect();
+                    let body = if m.ty.is_void() { " { }".to_string() } else { " => throw new System.NotImplementedException();".to_string() };
+                    additions.push(format!("{ty} {}.{}({}){}", d.name, m.name, params.join(", "), body));
+                }
+            }
+        }
+    }
     if missing {
-        ctx.report("CA2256", name, "A cast to this interface fails unless it implements every inherited member");
+        let edits = if additions.is_empty() { vec![] } else { cslint_rules_base::edits::new_members(ctx, node, &additions) };
+        ctx.report_fix("CA2256", name, "A cast to this interface fails unless it implements every inherited member", Safety::Suggestion, edits);
     }
 }
 
