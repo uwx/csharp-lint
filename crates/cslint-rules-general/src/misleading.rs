@@ -228,7 +228,24 @@ fn half_locked(ctx: &mut Ctx, node: Node) {
     if members.len() > with[&field].len() {
         return;
     }
+    let lock_expr = node
+        .descendants()
+        .filter(|n| n.is(Kind::Identifier) && ctx.model.member(*n) == Some(field))
+        .find_map(|n| n.ancestors().take_while(|a| !a.kind().is_member_declaration()).find(|a| a.is(Kind::LockStatement)).and_then(|l| l.expr()))
+        .filter(|e| std::ptr::eq(e.file(), ctx.file));
     for (_, at) in open {
-        ctx.report("InconsistentlySynchronizedField", at, format!("Other code only uses `{}` inside a `lock`", field.name));
+        let edits = lock_expr
+            .and_then(|e| {
+                let stmt = at
+                    .ancestors()
+                    .take_while(|a| !a.kind().is_member_declaration())
+                    .find(|a| a.parent().is_some_and(|p| p.is_any(&[Kind::Block, Kind::SwitchSection])))?;
+                if stmt.is(Kind::LocalDeclarationStatement) {
+                    return None;
+                }
+                Some(vec![replace(stmt, format!("lock ({}) {{ {} }}", e.text(), stmt.text()))])
+            })
+            .unwrap_or_default();
+        ctx.report_fix("InconsistentlySynchronizedField", at, format!("Other code only uses `{}` inside a `lock`", field.name), Safety::Suggestion, edits);
     }
 }
