@@ -1448,7 +1448,17 @@ fn assignment_instead_of_discard(ctx: &mut Ctx, node: Node) {
         return;
     }
     let end = node.operator().map_or(node.end(), Node::end);
-    ctx.report("AssignmentInsteadOfDiscard", left.start()..end, "`_` is a local variable here, not a discard");
+    let edits = ctx.model.local(left).map(|local| {
+        let wanted = cslint_rules_base::edits::fresh_name(node, "value");
+        let mut names: Vec<Node> = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier)).map(|(n, _)| n).collect();
+        if let Some(name) = local.decl.name() {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names.into_iter().map(|n| replace(n, wanted.as_str())).collect::<Vec<Edit>>()
+    });
+    ctx.report_fix("AssignmentInsteadOfDiscard", left.start()..end, "`_` is a local variable here, not a discard", Safety::Safe, edits.unwrap_or_default());
 }
 
 fn base_default_param(ctx: &mut Ctx, node: Node) {
@@ -1503,6 +1513,11 @@ fn certain_conditions(ctx: &mut Ctx, node: Node) {
             let edits = if bang { vec![replace(at, format!("{}!", at.text()))] } else { vec![] };
             let message = "The method does not accept `null` for this parameter";
             ctx.report_fix("AssignNullToNotNullAttribute", at, message, Safety::Safe, edits);
+            continue;
+        }
+        if fact == Fact::EmptyNullable {
+            let edits = at.expr().map(|receiver| vec![replace(at, format!("{}.GetValueOrDefault()", receiver.text()))]).unwrap_or_default();
+            ctx.report_fix("PossibleInvalidOperationException", at, "The nullable may have no value here", Safety::Suggestion, edits);
             continue;
         }
         if fact == Fact::NullDereference {

@@ -30,7 +30,7 @@ public class P2
     public void AlwaysNull(string s) { if (s == null) { Use(s); var t = s; Use(t); Console.WriteLine(s + "x"); s = s; } string z = null; Use(z); Use(z ?? "a"); }
     public string AlwaysNull2(string s) { if (s == null) return s; return s; }
     public void Assign(string s) { if (s == null) { int.Parse(s!); "a".Contains(s); } int.Parse(null!); string.Join(",", (string[])null); }
-    public void InvOp(int? q) { if (q == null) Use(q.Value);  int? n = null; Use(n.Value); }
+    public void InvOp(int? q) { if (q == null) Use(q.GetValueOrDefault());  int? n = null; Use(n.GetValueOrDefault()); }
     public void InvCast(object o) { if (o is string) { var i = (int)o; Use(i); } object b = 5; Use((string)b); }
     public void Mod(List<int> l, Dictionary<int, int> d, HashSet<int> h) { foreach (var x in l) { if (x > 1) { l.Remove(x); break; } } foreach (var x in l) { l.Remove(x); return; } }
     public void Mod2(List<int> l, Dictionary<int, int> d, HashSet<int> h) { foreach (var x in d) { d.Remove(x.Key); d[1] = 2; } foreach (var k in d.Keys) d.Remove(k); foreach (var x in h) h.Add(x); foreach (var x in l.ToList()) l.Remove(x); foreach (var x in _f) { _f.Clear(); _f.Insert(0, 1); _f.Sort(); } }
