@@ -62,7 +62,7 @@ public class Statics
         return base.Equals(o);
     }
 }
-public class VBase { public VBase() { V(); Console.WriteLine(P); V(); N(); } public virtual void V() { } public virtual int P { get; set; } public void N() { } }
+public class VBase { public VBase() { V(); Console.WriteLine(P); V(); N(); } public void V() { } public int P { get; set; } public void N() { } }
 public class Prim(int a, string b) { private readonly int _a = a; private readonly string _b = b;  public override string ToString()
 {
     return _a + _b;

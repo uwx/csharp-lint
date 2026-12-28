@@ -590,7 +590,23 @@ fn virtual_call(ctx: &mut Ctx, node: Node) {
     }
     for (n, m) in found {
         let message = format!("An override of `{}` would run before its own constructor", m.name);
-        ctx.report("VirtualMemberCallInConstructor", n, message.clone());
+        let edits = (|| {
+            if m.is_override() || m.explicit_interface.is_some() {
+                return None;
+            }
+            let decl = m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file))?;
+            let virt = decl.modifiers().find(|x| x.text() == "virtual")?;
+            let derived = ctx
+                .model
+                .declared_types()
+                .any(|(_, other)| other.self_ty() != t.self_ty() && ctx.project.base_chain(other.self_ty()).any(|b| b.def() == Some(t)));
+            if derived {
+                return None;
+            }
+            Some(vec![cslint_rules_base::edits::without_word(virt)])
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("VirtualMemberCallInConstructor", n, message.clone(), Safety::Suggestion, edits);
         // Roslyn skips calls that already bind to an override in this type.
         if !m.is_override() && !m.is_property() {
             ctx.report("CA2214", n, message);

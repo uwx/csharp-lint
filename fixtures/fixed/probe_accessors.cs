@@ -57,7 +57,7 @@ public interface I1 { int A { get; } int B { get; set; } int C { get; set; } voi
 public class M1 : I1 { public int A => 1; public int B { get; set; } public int C { get; set; } public void D() { } public void E() { } public int F => 1; public int G { get; set; } public event Action? H; public void Raise() => H?.Invoke(); }
 public class M2 : I1 { public int A => 2; public int B { get; set; } public int C { get; set; } public void D() { } public void E() { } public int F => 1; public int G { get; set; } public event Action? H; }
 // abstract class
-public abstract class Ab { public int Pa { get; protected set; } public int Pb { get; set; } public int Pc { get; protected set; } protected int Pd { get; set; } public abstract int Pe { get; } public virtual int Pf { get; protected set; } public void S() { Pa = 1; Pb = 2; } public Ab() { } internal Ab(int a) { } }
+public abstract class Ab { public int Pa { get; protected set; } public int Pb { get; set; } public int Pc { get; protected set; } protected int Pd { get; set; } public abstract int Pe { get; } public int Pf { get; protected set; } public void S() { Pa = 1; Pb = 2; } public Ab() { } internal Ab(int a) { } }
 public class Ac : Ab { public override int Pe => Pa; public Ac() { Pc = 1; Pd = 1; Pf = 1; } public Ac(int a) : base(a) { } }
 // property with bodies
 public class Bd { private int _f; private string _n = ""; public string N { get { return _n; } set { _n = value; } } public int X { get => _f; set => _f = value; } public int Y { get => _f; private set { } } public int Z { get => _f; private set => _f = value; } public int Q() { X = 1; return Y + Z + N.Length; } }
