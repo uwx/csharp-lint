@@ -73,7 +73,7 @@ fn only_statement(body: Node) -> Option<Node> {
 
 fn auto_property(ctx: &mut Ctx, node: Node) {
     let (Some(p), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
-    if p.flags.any(Flags::AUTO | Flags::ABSTRACT) || node.child(Field::Value).is_some() {
+    if p.flags.any(Flags::AUTO | Flags::ABSTRACT) || p.explicit_interface.is_some() || node.child(Field::Value).is_some() {
         return;
     }
     let accessors: Vec<Node> = node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).collect();

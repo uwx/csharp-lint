@@ -1599,7 +1599,7 @@ fn hides_default_property(ctx: &mut Ctx, node: Node) {
                 accessors.push_str(&format!("set => {} = value; ", field.name));
             }
             let member = format!("{ty} {}.{} {{ {accessors}}}", interface.name, field.name);
-            let mut edits = cslint_rules_base::edits::new_members(ctx, owner, &[member.clone()]);
+            let mut edits = cslint_rules_base::edits::new_members(ctx, owner, std::slice::from_ref(&member));
             if edits.is_empty() {
                 let close = owner.last_leaf();
                 if close.text() != "}" {
@@ -1607,6 +1607,7 @@ fn hides_default_property(ctx: &mut Ctx, node: Node) {
                 }
                 edits.push(insert(close.start(), format!("{member} ")));
             }
+            edits.push(replace(name, name.text()));
             Some(edits)
         })()
         .unwrap_or_default();
