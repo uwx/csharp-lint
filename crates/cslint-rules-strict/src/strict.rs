@@ -2645,7 +2645,22 @@ fn class_cannot_be_instantiated(ctx: &mut Ctx, node: Node) {
         return;
     }
     if let Some(name) = node.name() {
-        ctx.report("ClassCannotBeInstantiated", name, format!("Class `{}` has only private constructors", t.name));
+        let edits = ctors
+            .iter()
+            .find(|m| m.params.is_empty())
+            .and_then(|m| m.decl)
+            .filter(|d| std::ptr::eq(d.file(), ctx.file))
+            .map(|ctor| {
+                if let Some(modifier) = ctor.modifiers().find(|m| m.text() == "private") {
+                    vec![replace(modifier, "public")]
+                } else if let Some(ctor_name) = ctor.name() {
+                    vec![insert(ctor_name.start(), "public ")]
+                } else {
+                    vec![]
+                }
+            })
+            .unwrap_or_default();
+        ctx.report_fix("ClassCannotBeInstantiated", name, format!("Class `{}` has only private constructors", t.name), Safety::Suggestion, edits);
     }
 }
 
