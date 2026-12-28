@@ -2481,18 +2481,21 @@ fn object_pattern_to_var(ctx: &mut Ctx, node: Node) {
     );
 }
 
+fn overflow_sensitive(node: Node) -> bool {
+    node.walk().any(|n| {
+        (n.is(Kind::BinaryExpression) && matches!(n.op(), "+" | "-" | "*" | "/" | "%" | "<<" | ">>"))
+            || (n.is_any(&[Kind::PrefixUnaryExpression, Kind::PostfixUnaryExpression]) && matches!(n.op(), "++" | "--" | "-" | "+"))
+            || n.is_any(&[Kind::CastExpression, Kind::CheckedExpression, Kind::CheckedStatement])
+    })
+}
+
 fn redundant_overflow_context(ctx: &mut Ctx, node: Node) {
     let keyword = node.first_leaf();
     let text = keyword.text();
     if !matches!(text, "checked" | "unchecked") {
         return;
     }
-    let nested = node
-        .ancestors()
-        .skip(1)
-        .take_while(|a| !a.kind().is_function_boundary())
-        .any(|a| a.is_any(&[Kind::CheckedExpression, Kind::CheckedStatement]) && a.first_leaf().text() == text);
-    if !nested {
+    if node.children().any(overflow_sensitive) {
         return;
     }
     let edits = if node.is(Kind::CheckedStatement) {
@@ -2500,7 +2503,7 @@ fn redundant_overflow_context(ctx: &mut Ctx, node: Node) {
     } else {
         node.named().next().map(|e| vec![replace(node, e.text())]).unwrap_or_default()
     };
-    ctx.report_fix("RedundantOverflowCheckingContext", keyword, "The enclosing context already checks overflow the same way", Safety::Safe, edits);
+    ctx.report_fix("RedundantOverflowCheckingContext", keyword, "The overflow checking context does not affect the code inside it", Safety::Safe, edits);
 }
 
 fn useless_binary_op(ctx: &mut Ctx, node: Node) {

@@ -7,10 +7,10 @@ public static class Overflow
 {
     public static void F()
     {
-        checked
+        checked //~ RedundantOverflowCheckingContext
         {
-            checked { Console.WriteLine(1); } //~ RedundantOverflowCheckingContext
-            Console.WriteLine(checked(checked(1 + 1))); //~ RedundantOverflowCheckingContext
+            Console.WriteLine(1);
         }
+        Console.WriteLine(checked(Convert.ToInt32("123"))); //~ RedundantOverflowCheckingContext
     }
 }
