@@ -29,8 +29,8 @@ public class P2
     public void NullRef6(string s, int[] a) { Use(s?.Length); Use(s!.Length); var t = "x"; Use(t.Length); Use(a?.Length); Use(a![0]); foreach (var x in a) Use(x); }
     public void NullRef7(string s) { if (s == null) Use(s!.Length); if (s.Length > 1) Use(s.Length); }
     public void NullRef8(Type t) { Use(t.GetMethod("x")!.Name); Use(System.IO.Path.GetDirectoryName("x")!.Length); Use(Console.ReadLine()!.Length); }
-    public void AlwaysNull(string s) { if (s == null) { Use(s); var t = s; Use(t); Console.WriteLine(s + "x"); s = s; } string z = null; Use(z); Use(z ?? "a"); }
-    public string AlwaysNull2(string s) { if (s == null) return s; return s; }
+    public void AlwaysNull(string s) { if (s == null) { Use(null); var t = null; Use(null); Console.WriteLine(null + "x"); s = null; } string z = null; Use(null); Use(z ?? "a"); }
+    public string AlwaysNull2(string s) { if (s == null) return null; return s; }
     public void Assign(string s) { if (s == null) { int.Parse(s!); "a".Contains(s); } int.Parse(null!); string.Join(",", (string[])null); }
     public void InvOp(int? q) { if (q == null) Use(q.GetValueOrDefault());  int? n = null; Use(n.GetValueOrDefault()); }
     public void InvCast(object o) { if (o is string) { var i = (int)o; Use(i); } object b = 5; Use((string)b); }

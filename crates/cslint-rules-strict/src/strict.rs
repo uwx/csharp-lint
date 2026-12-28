@@ -1548,6 +1548,10 @@ fn certain_conditions(ctx: &mut Ctx, node: Node) {
             ctx.report_fix("PossibleNullReferenceException", at, format!("`{}` may be `null` here", at.text()), Safety::Suggestion, edits);
             continue;
         }
+        if fact == Fact::AlwaysNull {
+            ctx.report_fix("ExpressionIsAlwaysNull", at, format!("`{}` is always `null` here", at.text()), Safety::Safe, vec![replace(at, "null")]);
+            continue;
+        }
         let (id, message) = match fact {
             Fact::NullDereference => unreachable!(),
             Fact::EmptyNullable => ("PossibleInvalidOperationException", "The nullable may have no value here".to_string()),
