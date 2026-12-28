@@ -74,6 +74,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["UnusedLocalFunction.Compiler"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_function },
     Check { ids: &["UnusedLocalFunctionParameter"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_parameter },
     Check { ids: &["UseNameofForDependencyProperty"], kinds: &[Kind::InvocationExpression], run: dependency_property_name },
+    Check { ids: &["UseNullableAttributesSupportedByCompiler"], kinds: &[Kind::Attribute], run: nullable_attribute },
     Check { ids: &["UnusedLocalFunctionReturnValue"], kinds: &[Kind::LocalFunctionStatement], run: local_return_unused },
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
     Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
@@ -687,6 +688,32 @@ fn local_function_uses(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::
         .filter(|(n, i)| i.sym == Sym::Member(m) && n.is_any(&[Kind::Identifier, Kind::GenericName]) && !node.contains(*n))
         .map(|(n, _)| n)
         .collect()
+}
+
+fn nullable_attribute(ctx: &mut Ctx, node: Node) {
+    let Some(d) = node.name().and_then(|n| ctx.model.ty(n).def()) else { return };
+    if d.namespace != "JetBrains.Annotations" || node.args().next().is_some() {
+        return;
+    }
+    if node.name().is_none_or(|n| n.text().contains('.')) {
+        return;
+    }
+    let name = d.name.strip_suffix("Attribute").unwrap_or(d.name);
+    let target = match name {
+        "NotNull" | "ItemNotNull" => "NotNull",
+        _ => return,
+    };
+    let Some(owner) = node.parent().and_then(Node::parent) else { return };
+    let return_target = owner.is_any(&[Kind::MethodDeclaration, Kind::OperatorDeclaration, Kind::ConversionOperatorDeclaration, Kind::DestructorDeclaration]);
+    let replacement =
+        if return_target { format!("return: System.Diagnostics.CodeAnalysis.{target}") } else { format!("System.Diagnostics.CodeAnalysis.{target}") };
+    ctx.report_fix(
+        "UseNullableAttributesSupportedByCompiler",
+        node,
+        format!("Use the compiler's `{target}` attribute"),
+        Safety::Suggestion,
+        vec![replace(node, replacement)],
+    );
 }
 
 fn dependency_property_name(ctx: &mut Ctx, node: Node) {
