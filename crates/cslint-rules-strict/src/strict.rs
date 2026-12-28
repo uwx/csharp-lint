@@ -6495,7 +6495,23 @@ fn cast_style_hint(ctx: &mut Ctx, node: Node) {
     }
     if let Some(lambda) = node.ancestors().find(|a| a.kind().is_lambda()) {
         if lambda.body().is_some_and(|b| b.unparen().range() == node.range()) {
-            ctx.report("CanReplaceCastWithLambdaReturnType", ty_node, "Use the lambda return type instead of casting the result");
+            let mut edits = vec![replace(node, expr.text())];
+            if lambda.child(Field::Type).is_none() {
+                if let Some(params) = lambda.child(Field::Parameters) {
+                    if params.is(Kind::Parameter) {
+                        edits.push(replace(params, format!("{} ({})", ty_node.text(), params.text())));
+                    } else {
+                        edits.push(insert(params.start(), format!("{} ", ty_node.text())));
+                    }
+                }
+            }
+            ctx.report_fix(
+                "CanReplaceCastWithLambdaReturnType",
+                ty_node,
+                "Use the lambda return type instead of casting the result",
+                Safety::Suggestion,
+                edits,
+            );
             return;
         }
     }
