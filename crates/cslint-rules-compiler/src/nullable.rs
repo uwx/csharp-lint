@@ -1504,7 +1504,7 @@ fn analyze(ctx: &mut Ctx, root: Node) {
             "CS8629" => format!("{subject} may have no value"),
             _ => format!("{subject} may be null, but its target must not be"),
         };
-        let target = root.walk().filter(|n| n.start() == start && n.end() == end).last();
+        let target = root.walk().rev().find(|n| n.start() == start && n.end() == end);
         let edits = target
             .filter(|n| {
                 matches!(id, "CS8600" | "CS8601" | "CS8602" | "CS8603" | "CS8604" | "CS8625")
@@ -1512,6 +1512,7 @@ fn analyze(ctx: &mut Ctx, root: Node) {
                     && !n.text().ends_with('!')
                     && !n.parent().is_some_and(|p| p.is(Kind::ForeachStatement))
                     && !n.ancestors().any(|a| a.is(Kind::Parameter))
+                    && !rejects_null(model.ty(*n))
             })
             .map(|n| {
                 let inner = n.unparen();

@@ -49,7 +49,7 @@ namespace Nulls
         public static string ReturnNull() { return null!; }
         public static string Coalesce(string? s) => s ?? "x";
         public static string CoalesceNull(string? s, string? t) => (s ?? t)!;
-        public static void Assign(Node n, string? s) { n.Name = s!; n.Name = null!; string local = s!; string l2 = null!; local!.ToString(); }
+        public static void Assign(Node n, string? s) { n.Name = s!; n.Name = null!; string local = s!; string l2 = null!; local.ToString(); }
         public static void Argument(string? s) { Take(s!); Take(null!); TakeNull(s); Console.WriteLine(s); }
         static void Take(string s) { }
         static void TakeNull(string? s) { }
