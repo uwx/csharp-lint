@@ -529,7 +529,15 @@ fn burst_string(ctx: &mut Ctx, node: Node) {
     let inferred = node.parent().and_then(Node::ty).is_some_and(|t| t.is(Kind::ImplicitType));
     let Some(value) = node.child(Field::Value).filter(|_| inferred && in_burst(ctx, node)) else { return };
     if ctx.model.ty(value).is_string() {
-        ctx.report("Unity.BurstLocalStringVariableDeclaration", value, "Name the type: a `FixedString` works in Burst, `string` does not");
+        let ty = node.parent().and_then(Node::ty).filter(|t| t.is(Kind::ImplicitType));
+        let edits = ty.map(|t| vec![replace(t, "string")]).unwrap_or_default();
+        ctx.report_fix(
+            "Unity.BurstLocalStringVariableDeclaration",
+            value,
+            "Name the type: a `FixedString` works in Burst, `string` does not",
+            Safety::Safe,
+            edits,
+        );
     }
 }
 

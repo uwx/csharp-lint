@@ -2326,7 +2326,8 @@ fn not_resolved_in_text(ctx: &mut Ctx, node: Node) {
     if resolved {
         return;
     }
-    ctx.report("NotResolvedInText", lit.start() + 1..lit.end() - 1, format!("Cannot resolve symbol `{target}`"));
+    let edits = owner.params().next().and_then(|p| p.name()).map(|p| vec![replace(lit, format!("\"{}\"", p.text()))]).unwrap_or_default();
+    ctx.report_fix("NotResolvedInText", lit.start() + 1..lit.end() - 1, format!("Cannot resolve symbol `{target}`"), Safety::Suggestion, edits);
 }
 
 fn is_gettype_call(ctx: &Ctx, node: Node) -> bool {
