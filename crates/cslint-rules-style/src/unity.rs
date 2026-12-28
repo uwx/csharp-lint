@@ -454,7 +454,20 @@ fn frequent_operators(ctx: &mut Ctx, node: Node) {
 fn coalescing(ctx: &mut Ctx, node: Node) {
     if matches!(node.op(), "??" | "??=") && node.left().is_some_and(|l| is_object(ctx.project, ctx.model.ty(l))) {
         if let Some(o) = node.operator() {
-            ctx.report("Unity.NoNullCoalescing", o, "This does not notice destroyed objects; compare with `== null`");
+            let message = "This does not notice destroyed objects; compare with `== null`";
+            let edits = (|| {
+                if node.op() != "??" {
+                    return None;
+                }
+                let left = node.left()?.unparen();
+                if !left.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) {
+                    return None;
+                }
+                let right = node.right()?;
+                Some(vec![replace(node, format!("({} == null ? {} : {})", left.text(), right.text(), left.text()))])
+            })()
+            .unwrap_or_default();
+            ctx.report_fix("Unity.NoNullCoalescing", o, message, Safety::Suggestion, edits);
         }
     }
 }
