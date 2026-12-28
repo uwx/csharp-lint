@@ -56,6 +56,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.BurstCreatingManagedType"], kinds: CREATIONS, run: burst_creation },
     Check { ids: &["Unity.BurstTypeofExpression"], kinds: &[Kind::TypeofExpression], run: burst_typeof },
     Check { ids: &["Unity.BurstForeachNotSupported"], kinds: &[Kind::ForeachStatement], run: burst_foreach },
+    Check { ids: &["Unity.BurstStringFormatInvalidFormat"], kinds: &[Kind::InvocationExpression], run: burst_string_format },
     Check { ids: &["Unity.BurstTryNotSupported"], kinds: &[Kind::TryStatement], run: burst_try },
     Check { ids: &["Unity.BurstAccessingManagedIndexer"], kinds: &[Kind::ElementAccessExpression], run: burst_indexer },
     Check { ids: &["Unity.BurstLocalStringVariableDeclaration"], kinds: &[Kind::VariableDeclarator], run: burst_string },
@@ -625,6 +626,53 @@ fn in_burst(ctx: &Ctx, node: Node) -> bool {
 fn burst_creation(ctx: &mut Ctx, node: Node) {
     if in_burst(ctx, node) && is_managed(ctx.model.ty(node)) {
         ctx.report("Unity.BurstCreatingManagedType", node, "Burst cannot create objects of a class");
+    }
+}
+
+fn burst_string_format(ctx: &mut Ctx, node: Node) {
+    if !in_burst(ctx, node) {
+        return;
+    }
+    let Some(m) = ctx.model.call(node) else { return };
+    if m.name != "Format" || !m.container.is_named("System", "String") {
+        return;
+    }
+    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let Some(format) = args.first().and_then(|a| ctx.model.constant(*a)).and_then(Const::as_str) else { return };
+    let supplied = args.len().saturating_sub(1);
+    let bytes = format.as_bytes();
+    let mut i = 0;
+    let mut invalid = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' if i + 1 < bytes.len() && bytes[i + 1] == b'{' => i += 2,
+            b'}' if i + 1 < bytes.len() && bytes[i + 1] == b'}' => i += 2,
+            b'{' => {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end == start || end >= bytes.len() || bytes[end] != b'}' {
+                    invalid = true;
+                    break;
+                }
+                let index: usize = format[start..end].parse().unwrap_or(usize::MAX);
+                if index >= supplied {
+                    invalid = true;
+                    break;
+                }
+                i = end + 1;
+            }
+            b'}' => {
+                invalid = true;
+                break;
+            }
+            _ => i += 1,
+        }
+    }
+    if invalid {
+        ctx.report("Unity.BurstStringFormatInvalidFormat", node, "Burst does not accept this format string");
     }
 }
 
