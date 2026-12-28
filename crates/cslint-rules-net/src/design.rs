@@ -107,7 +107,19 @@ fn types(ctx: &mut Ctx, node: Node) {
         && is_exception(ctx, t)
         && t.base().and_then(Ty::def).is_some_and(|b| matches!(b.name, "Exception" | "SystemException" | "ApplicationException") && b.namespace == "System")
     {
-        ctx.report("CA1064", name, format!("Callers outside the assembly cannot catch `{}`", t.name));
+        let message = format!("Callers outside the assembly cannot catch `{}`", t.name);
+        let edits = if node.parent().is_some_and(|p| p.kind().is_type_declaration()) {
+            vec![]
+        } else if let Some(modifier) = node.modifiers().find(|m| m.text() == "internal") {
+            vec![replace(modifier, "public")]
+        } else if node.modifiers().any(|m| matches!(m.text(), "public" | "protected" | "private")) {
+            vec![]
+        } else if let Some(keyword) = node.find(Kind::KwClass).or_else(|| node.name()) {
+            vec![insert(keyword.start(), "public ")]
+        } else {
+            vec![]
+        };
+        ctx.report_fix("CA1064", name, message, Safety::Suggestion, edits);
     }
     if !visible {
         return;

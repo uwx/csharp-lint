@@ -2164,11 +2164,12 @@ fn string_span_comparison(ctx: &mut Ctx, node: Node) {
     } else {
         return;
     };
-    let _ = span_side;
     let Some(op) = node.operator() else { return };
     let start = op.start().min(string_side.start());
     let end = op.end().max(string_side.end());
-    ctx.report("StringSpanComparison", start..end, "A span compared to a string compares memory locations");
+    let call = format!("{}.SequenceEqual({})", span_side.text(), string_side.text());
+    let text = if node.op() == "!=" { format!("!{call}") } else { call };
+    ctx.report_fix("StringSpanComparison", start..end, "A span compared to a string compares memory locations", Safety::Suggestion, vec![replace(node, text)]);
 }
 
 fn unassigned_readonly(ctx: &mut Ctx, node: Node) {
@@ -2664,8 +2665,11 @@ fn base_member_has_params(ctx: &mut Ctx, node: Node) {
     if !base.member.params.last().is_some_and(|p| p.is_params()) || m.params.last().is_some_and(|p| p.is_params()) {
         return;
     }
-    let Some(last) = m.params.last().and_then(|p| p.decl).and_then(Node::name) else { return };
-    ctx.report("BaseMemberHasParams", last, "The base member declares the last parameter with `params`");
+    let Some(parameter) = m.params.last().and_then(|p| p.decl) else { return };
+    let Some(last) = parameter.name() else { return };
+    let at = parameter.ty().map_or(last.start(), Node::start);
+    let edits = vec![insert(at, "params ")];
+    ctx.report_fix("BaseMemberHasParams", last, "The base member declares the last parameter with `params`", Safety::Safe, edits);
 }
 
 fn class_cannot_be_instantiated(ctx: &mut Ctx, node: Node) {
@@ -4080,7 +4084,16 @@ fn all_underscore_parameter(ctx: &mut Ctx, node: Node) {
     let Some(local) = ctx.model.declared(node) else { return };
     let used = owner.walk_same_function().any(|n| n.is(Kind::Identifier) && n != name && ctx.model.sym(n) == Sym::Local(local));
     if used {
-        ctx.report("AllUnderscoreLocalParameterName", name, "An all-underscore parameter is used; give it a real name");
+        let wanted = cslint_rules_base::edits::fresh_name(owner, "value");
+        let edits: Vec<Edit> = std::iter::once((name, wanted.as_str()))
+            .chain(
+                owner
+                    .walk_same_function()
+                    .filter_map(|n| (n.is(Kind::Identifier) && n != name && ctx.model.sym(n) == Sym::Local(local)).then_some((n, wanted.as_str()))),
+            )
+            .map(|(n, text)| replace(n, text))
+            .collect();
+        ctx.report_fix("AllUnderscoreLocalParameterName", name, "An all-underscore parameter is used; give it a real name", Safety::Safe, edits);
     }
 }
 
@@ -6454,7 +6467,13 @@ fn resource_returned(ctx: &mut Ctx, node: Node) {
     if m.kind != MemberKind::Method || m.attributes().iter().any(is_must_dispose_attr) {
         return;
     }
-    ctx.report("NotDisposedResourceIsReturned", expr, "Returned resource should be annotated with `[MustDisposeResource]` or disposed here");
+    let message = "Returned resource should be annotated with `[MustDisposeResource]` or disposed here";
+    let edits = if ctx.project.find_type("JetBrains.Annotations", "MustDisposeResourceAttribute", 0).is_some() {
+        cslint_rules_base::edits::with_attribute(ctx, owner, "JetBrains.Annotations", "MustDisposeResource")
+    } else {
+        vec![]
+    };
+    ctx.report_fix("NotDisposedResourceIsReturned", expr, message, Safety::Suggestion, edits);
 }
 
 fn property_value_expr(node: Node) -> Option<Node> {
@@ -6536,7 +6555,14 @@ fn duplicated_statements(ctx: &mut Ctx, node: Node) {
         return;
     }
     if stmts.iter().zip(after.iter()).all(|(a, b)| a.text() == b.text()) {
-        ctx.report("DuplicatedStatements", stmts.first().unwrap().start()..stmts.last().unwrap().end(), "These statements are duplicated after the `if`");
+        let edits: Vec<Edit> = after[..stmts.len()].iter().map(|s| delete(whole_lines(*s))).collect();
+        ctx.report_fix(
+            "DuplicatedStatements",
+            stmts.first().unwrap().start()..stmts.last().unwrap().end(),
+            "These statements are duplicated after the `if`",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 

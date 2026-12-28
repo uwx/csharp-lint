@@ -17,7 +17,7 @@ namespace Garden
     public sealed class Label : Attribute { }
     public interface Marker { }
     public class Tools { public static int Dig() => 1; }
-    internal sealed class HiddenFailure : Exception { }
+    public sealed class HiddenFailure : Exception { }
     public class Trouble : Exception { }
     public class SoilAttribute { public int Depth { get; set; } }
     public enum Season { None = 0, Spring = 1, Summer = 2, Warm = 2 }
