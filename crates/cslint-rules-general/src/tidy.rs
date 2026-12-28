@@ -144,8 +144,13 @@ fn catch_clause(ctx: &mut Ctx, node: Node) {
             .parent()
             .filter(|p| p.is(Kind::TryStatement) && std::ptr::eq(p.file(), ctx.file))
             .and_then(|try_stmt| {
-                let catches = try_stmt.find_all(Kind::CatchClause).count();
-                if catches == 1 && !try_stmt.has(Kind::FinallyClause) {
+                let empty_general = |c: Node| {
+                    c.find(Kind::CatchFilterClause).is_none()
+                        && c.find(Kind::CatchDeclaration).is_none_or(|d| d.ty().is_some_and(|t| ctx.model.ty(t).is_named("System", "Exception", 0)))
+                        && c.body().is_some_and(|b| b.is(Kind::Block) && b.first_named().is_none() && !b.has_comments())
+                };
+                let other = try_stmt.find_all(Kind::CatchClause).any(|c| c != node && !empty_general(c));
+                if !other && !try_stmt.has(Kind::FinallyClause) {
                     let body = try_stmt.children().find(|c| c.is(Kind::Block))?;
                     Some(vec![replace(try_stmt, body.text())])
                 } else {
