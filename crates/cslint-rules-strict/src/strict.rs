@@ -7048,10 +7048,13 @@ fn unused_positional_parameter(ctx: &mut Ctx, node: Node) {
         let Some(prop) = members.iter().find(|m| m.is(Kind::PropertyDeclaration) && m.name().is_some_and(|n| n.text() == pname.text())) else { continue };
         let initialized_from_param = prop.child(Field::Value).is_some_and(|value| value.walk().any(|n| n.is(Kind::Identifier) && n.text() == pname.text()));
         if !initialized_from_param {
-            ctx.report(
+            let edits = prop.child(Field::Value).filter(|v| std::ptr::eq(v.file(), ctx.file)).map(|v| vec![replace(v, pname.text())]).unwrap_or_default();
+            ctx.report_fix(
                 "UnusedPositionalParameterCompiler",
                 pname,
                 format!("Positional parameter `{}` is not used to initialize property `{}`", pname.text(), pname.text()),
+                Safety::Suggestion,
+                edits,
             );
         }
     }
