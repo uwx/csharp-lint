@@ -6,9 +6,9 @@ namespace More115;
 public class V
 {
     private volatile int _value;
-    public static void Update(ref int x) { }
+    public static void Update(out int x) { x = 0; }
     public void Test()
     {
-        var value = _value; Update(ref value);
+        var value = _value; Update(out value);
     }
 }

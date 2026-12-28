@@ -1,4 +1,4 @@
-// rules: CS0251 NegativeIndex CS0282 CS0458 CS0464 CS0469 CS0657 CS0658 CS0675 CS0824 CS1058 CS1066 CS1633 CS1634 CS1695 CS1696 CS1974 CS1981 CS7095 CS8073 CS8094 CS8123 CS8359 CS8360 CS8424 CS8500 CS8509 CS8519 CS8520 CS8524 CS8655 CS8656 CS8793 CS8794 CS8846 CS8851 CS8860 CS8981 CS9099 CS9100 CS9107 CS9113 CS9123 CS9181 CS9182 CS9191 CS9192 CS9193 CS9195 CS9216 CS9258
+// rules: CS0251 CS0282 CS0458 CS0464 CS0469 CS0657 CS0658 CS0675 CS0824 CS1058 CS1066 CS1633 CS1634 CS1695 CS1696 CS1974 CS1981 CS7095 CS8073 CS8094 CS8123 CS8359 CS8360 CS8424 CS8500 CS8509 CS8519 CS8520 CS8524 CS8655 CS8656 CS8793 CS8794 CS8846 CS8851 CS8860 CS8981 CS9099 CS9100 CS9107 CS9113 CS9123 CS9181 CS9182 CS9191 CS9192 CS9193 CS9195 CS9216 CS9258
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ public partial struct Part { public int A; } //~ CS0282
 public partial struct Part { public int B; }
 public class A1
 {
-    public void Neg(int[] a, List<int> l) { a[-1] = 1; Console.WriteLine(a[-2]); Console.WriteLine(l[-1]); } //~ CS0251 NegativeIndex
+    public void Neg(int[] a, List<int> l) { a[-1] = 1; Console.WriteLine(a[-2]); Console.WriteLine(l[-1]); } //~ CS0251
     public void Nul(int? q, int n) { var a = q + null; bool b = q < null; bool c = n > null; int? d = n * null; Console.WriteLine($"{a}{b}{c}{d}"); Console.WriteLine(q & null); Console.WriteLine(-(int?)null); } //~ CS0458 CS0464
     public long Sign(int a, long b, sbyte s, ulong u) { return b | a | (long)s; } //~ CS0675
     public ulong Sign2(sbyte s, uint x) => x | (ulong)s; //~ CS0675

@@ -1,4 +1,4 @@
-// rules: CS0197 CS0420 ByRefArgumentIsVolatileField CS0436 CS0440 CS0473 CS0728 CS1030 CS1690 CS4024 CS4025 CS4026 CS7023 CS7035 CS7080 CS7081 CS7082 CS8383 CS8387 CS8512 CS8513 CS8608 CS8612 CS8615 CS8633 CS8643 CS8670 CS8770 CS8825 CS8847 CS8897 CS8898 CS8907 CS8960 CS8961 CS8962 CS8963 CS8965 CS8966 CS8974 CS9080 CS9081 CS9088 CS9091 CS9124 CS9179 CS9183 CS9184 CS9196 CS9197 CS9198 CS9200 CS9256 CS9265 CS9266 CS9336
+// rules: CS0197 CS0420 CS0436 CS0440 CS0473 CS0728 CS1030 CS1690 CS4024 CS4025 CS4026 CS7023 CS7035 CS7080 CS7081 CS7082 CS8383 CS8387 CS8512 CS8513 CS8608 CS8612 CS8615 CS8633 CS8643 CS8670 CS8770 CS8825 CS8847 CS8897 CS8898 CS8907 CS8960 CS8961 CS8962 CS8963 CS8965 CS8966 CS8974 CS9080 CS9081 CS9088 CS9091 CS9124 CS9179 CS9183 CS9184 CS9196 CS9197 CS9198 CS9200 CS9256 CS9265 CS9266 CS9336
 #nullable enable
 using System;
 using System.Collections;
@@ -25,7 +25,7 @@ public class A1
     public void Inter(int n) { string s = $"{n}"; Console.WriteLine(s); }
     public async Task Aw() { } public async void Av() { } public async Task<int> Ai() { return 1; } public void Un() { Ai(); Task.Delay(1); }
     public void Coll() { HashSet<int> h = [with(1), 1]; List<int> l = [with(capacity: 3), 1]; Console.WriteLine($"{h}{l}"); }
-    public void Volat() { Interlocked.Increment(ref _v); var value = _v; Fo(ref value); } volatile int _v; static void Fo(ref int a) { }
+    public void Volat() { Interlocked.Increment(ref _v); Fo(ref _v); } volatile int _v; static void Fo(ref int a) { }
     public void Chk(object o) { if (o is int i && i is long) { } var x = o as string is null; Console.WriteLine(x); } public void Tp((int a, int b) t) { var (c, _) = t; if (t == (a: 1, z: 2)) { } if ((x: 1, y: 2) == (p: 1, 2)) { } }
     public void Nm(int[] a) { a.Contains(1); foreach (ref int q in a.AsSpan()) q = 1; } public int Swt(object o) { switch (o) { case string s: return 1; case int: return 2; default: return 3; } }
     public void Finalize() { } public void Wh() { lock (this) { } lock ("a") { } } public unsafe void Fx() { int* p = stackalloc int[2]; p[0] = 1; }

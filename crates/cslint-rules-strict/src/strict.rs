@@ -157,8 +157,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ReplaceObjectPatternWithVarPattern"], kinds: &[Kind::IsPatternExpression], run: object_pattern_to_var },
     Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
     Check { ids: &["ByRefArgumentIsVolatileField"], kinds: &[Kind::Argument], run: volatile_by_ref },
-    Check { ids: &["ConstructorInitializerLoop"], kinds: &[Kind::ConstructorDeclaration], run: constructor_loop },
-    Check { ids: &["NegativeIndex"], kinds: &[Kind::ElementAccessExpression], run: negative_index },
+    Check { ids: &["NegativeIndex"], kinds: &[Kind::InvocationExpression], run: negative_index },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
     Check { ids: &["NotResolvedInText"], kinds: &[Kind::Attribute], run: not_resolved_in_text },
@@ -2453,36 +2452,29 @@ fn zero_value_expression(ctx: &Ctx, expr: Node) -> bool {
 }
 
 fn negative_index(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.call(node) else { return };
+    let ns = m.container.namespace;
+    let name = m.name;
+    let relevant = matches!(
+        (ns, m.container.name, name),
+        ("System", "String", "Substring" | "Remove" | "Insert")
+            | ("System.Collections.Generic", "List`1" | "List", "RemoveAt" | "Insert" | "GetRange" | "RemoveRange")
+            | ("System.Linq", "Enumerable", "Skip" | "Take" | "ElementAt" | "ElementAtOrDefault")
+            | ("System", "Span`1" | "ReadOnlySpan`1" | "Span" | "ReadOnlySpan", "Slice")
+            | ("System.Text", "StringBuilder", "Remove" | "Insert")
+    );
+    if !relevant {
+        return;
+    }
     for arg in node.args().filter_map(Node::expr) {
         if ctx.model.constant(arg).and_then(cslint_lint::semantic::symbol::Const::as_int).is_some_and(|v| v < 0) {
-            ctx.report("NegativeIndex", arg, "A negative index is always out of range");
+            ctx.report("NegativeIndex", arg, "A negative index throws `ArgumentOutOfRangeException`");
         }
-    }
-}
-
-fn constructor_loop(ctx: &mut Ctx, node: Node) {
-    let Some(start) = ctx.model.member_at(node) else { return };
-    let mut current = start;
-    let mut seen = Vec::new();
-    loop {
-        if seen.contains(&current) {
-            ctx.report("ConstructorInitializerLoop", node, "The constructor initializers call each other in a loop");
-            return;
-        }
-        seen.push(current);
-        let Some(decl) = current.decl else { return };
-        let Some(init) = decl.find(Kind::ConstructorInitializer).filter(|i| i.has(Kind::This)) else { return };
-        let Some(next) = ctx.model.call(init) else { return };
-        if next == start {
-            ctx.report("ConstructorInitializerLoop", node, "The constructor initializers call each other in a loop");
-            return;
-        }
-        current = next;
     }
 }
 
 fn volatile_by_ref(ctx: &mut Ctx, node: Node) {
-    if !(node.has_modifier("ref") || node.has_modifier("out")) {
+    if !node.has_modifier("out") {
         return;
     }
     let Some(expr) = node.expr().filter(|e| e.is(Kind::Identifier)) else { return };
@@ -4995,7 +4987,7 @@ fn mistaken_cancellation(ctx: &mut Ctx, node: Node) {
 }
 
 fn optional_ref_out(ctx: &mut Ctx, node: Node) {
-    if !(node.has_modifier("ref") || node.has_modifier("out")) {
+    if !node.has_modifier("out") {
         return;
     }
     for list in node.find_all(Kind::AttributeList) {
