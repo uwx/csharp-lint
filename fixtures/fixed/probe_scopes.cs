@@ -121,16 +121,13 @@ public class Unr
 {
     public void U(string[] n)
     {
-        var a = true; foreach (var x in n) { if (!a) { a = true; Console.WriteLine(1); } else Console.WriteLine(x); }
-        var b = false; if (b) { b = false; Console.WriteLine(1); }
-        var c = false; if (c) { Console.WriteLine(1); } c = false; Console.WriteLine(c);
-        var d = true; if (d) Console.WriteLine(1); else { Console.WriteLine(2); } d = true; Console.WriteLine(d);
-        var e = false; if (e) Console.WriteLine(1); e = true; Console.WriteLine(e);
-        var f = false; if (f && n.Length > 1) { Console.WriteLine(1); } f = false; Console.WriteLine(f);
-        const bool k = false; if (!k) Console.WriteLine(1); else Console.WriteLine(2);
-        if (k) Console.WriteLine(3);
-        if (false) { Console.WriteLine(4); Console.WriteLine(5); }
-        while (k) { Console.WriteLine(6); }
+        var a = true; foreach (var x in n) { Console.WriteLine(x); }
+        var b = false; 
+        var c = false;  c = false; Console.WriteLine(c);
+        var d = true; Console.WriteLine(1); d = true; Console.WriteLine(d);
+        var e = false;  e = true; Console.WriteLine(e);
+        var f = false;  f = false; Console.WriteLine(f);
+        const bool k = false; Console.WriteLine(1);
     }
 }
 

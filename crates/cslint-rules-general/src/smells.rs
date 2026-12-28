@@ -379,7 +379,8 @@ fn known(ctx: &Ctx, node: Node, at: Node) -> Option<bool> {
 }
 
 fn dead_branch(ctx: &mut Ctx, node: Node) {
-    let Some(value) = node.condition().and_then(|c| known(ctx, c, node)) else { return };
+    let Some(condition) = node.condition() else { return };
+    let Some(value) = known(ctx, condition, node) else { return };
     let body = if node.is(Kind::WhileStatement) {
         node.body().filter(|_| !value)
     } else if value {
@@ -388,7 +389,8 @@ fn dead_branch(ctx: &mut Ctx, node: Node) {
         node.child(Field::Consequence)
     };
     let Some(body) = body else { return };
-    ctx.report("HeuristicUnreachableCode", body, "The condition is never met");
+    let edits = if node.is(Kind::WhileStatement) { vec![delete(whole_lines(node))] } else { cslint_rules_base::edits::settled(ctx, condition, value) };
+    ctx.report_fix("HeuristicUnreachableCode", body, "The condition is never met", Safety::Safe, edits);
     if let Some(first) = body.first_named().filter(|_| body.is(Kind::Block)) {
         ctx.report("HeuristicUnreachableCode", first, "The condition is never met");
     }

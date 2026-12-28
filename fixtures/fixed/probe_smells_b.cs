@@ -129,7 +129,7 @@ public class Unr
         var h = 1; if (h == 2) { Console.WriteLine(10); }
         object? o = null; if (o != null) { Console.WriteLine(11); }
         var i = false; if (i) { }
-        const bool k = false; if (k) { Console.WriteLine(12); }
+        const bool k = false; 
         var m = false; if (m) { Console.WriteLine(13); } else { Console.WriteLine(14); }
         bool q; q = false; if (q) { Console.WriteLine(15); }
     }

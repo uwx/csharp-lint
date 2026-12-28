@@ -96,8 +96,6 @@ namespace P
                 changed = false;
             if (!changed)
                 x++;
-            if (!done)
-                x--;
             return x;
         }
 
