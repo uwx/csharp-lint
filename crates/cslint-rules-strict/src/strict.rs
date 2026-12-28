@@ -153,6 +153,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["StringSpanComparison"], kinds: &[Kind::BinaryExpression], run: string_span_comparison },
     Check { ids: &["UnassignedReadonlyField.Compiler"], kinds: &[Kind::VariableDeclarator], run: unassigned_readonly },
     Check { ids: &["UselessBinaryOperation"], kinds: &[Kind::BinaryExpression], run: useless_binary_op },
+    Check { ids: &["RedundantOverflowCheckingContext"], kinds: &[Kind::CheckedExpression, Kind::CheckedStatement], run: redundant_overflow_context },
     Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
@@ -2456,6 +2457,28 @@ fn long_literal_suffix(ctx: &mut Ctx, node: Node) {
     fixed.pop();
     fixed.push('L');
     ctx.report_fix("LongLiteralEndingLowerL", node, "Use an uppercase `L` for a long literal", Safety::Safe, vec![replace(node, fixed)]);
+}
+
+fn redundant_overflow_context(ctx: &mut Ctx, node: Node) {
+    let keyword = node.first_leaf();
+    let text = keyword.text();
+    if !matches!(text, "checked" | "unchecked") {
+        return;
+    }
+    let nested = node
+        .ancestors()
+        .skip(1)
+        .take_while(|a| !a.kind().is_function_boundary())
+        .any(|a| a.is_any(&[Kind::CheckedExpression, Kind::CheckedStatement]) && a.first_leaf().text() == text);
+    if !nested {
+        return;
+    }
+    let edits = if node.is(Kind::CheckedStatement) {
+        node.children().find(|c| c.is(Kind::Block)).map(|b| vec![replace(node, b.text())]).unwrap_or_default()
+    } else {
+        node.named().next().map(|e| vec![replace(node, e.text())]).unwrap_or_default()
+    };
+    ctx.report_fix("RedundantOverflowCheckingContext", keyword, "The enclosing context already checks overflow the same way", Safety::Safe, edits);
 }
 
 fn useless_binary_op(ctx: &mut Ctx, node: Node) {
