@@ -52,7 +52,7 @@ namespace Unity.Entities { public interface IComponentData { } public interface 
 
 namespace U1
 {
-    public class Ev : MonoBehaviour {   void Awake() { Debug.Log(1); } void FixedUpdate(int a) { Debug.Log(a); } int LateUpdate() { return 1; } static void OnEnable() { Debug.Log(1); } void OnCollisionEnter(Collider c) { Debug.Log(c); } void OnTriggerEnter() { Debug.Log(1); } void OnDestroy<T>() { Debug.Log(1); } void OnMouseDown() { Debug.Log(1); } IEnumerator OnMouseUp() { yield return null; } }
+    public class Ev : MonoBehaviour {   void Awake() { Debug.Log(1); } void FixedUpdate(int a) { Debug.Log(a); } int LateUpdate() { return 1; } void OnEnable() { Debug.Log(1); } void OnCollisionEnter(Collider c) { Debug.Log(c); } void OnTriggerEnter() { Debug.Log(1); } void OnDestroy<T>() { Debug.Log(1); } void OnMouseDown() { Debug.Log(1); } IEnumerator OnMouseUp() { yield return null; } }
     public class Dup : MonoBehaviour { void Start() { Debug.Log(1); } IEnumerator Start(int a) { yield return a; } void OnCollisionEnter() { Debug.Log(1); } void OnCollisionEnter(Collision c) { Debug.Log(c); } }
     public class Tags : MonoBehaviour
     {
@@ -81,6 +81,6 @@ namespace U1
     [RequireComponent(typeof(Rigidbody))] public class Rq : MonoBehaviour { } [RequireComponent(typeof(Rigidbody))] public class Rq2 { } [RequireComponent(typeof(string))] public class Rq3 : MonoBehaviour { } [ExecuteInEditMode] public class Ex { } [AddComponentMenu("x")] public class Am { } [CreateAssetMenu] public class Ca : MonoBehaviour { } [DisallowMultipleComponent] public class Dm : ScriptableObject { } [CustomEditor(typeof(string))] public class Ce : Editor { } [CustomEditor(typeof(Ev))] public class Ce2 : Editor { }
     public class Il { } [InitializeOnLoad] public class Il2 { static Il2() { Debug.Log(1); } } [InitializeOnLoad] public static class Il3 { static Il3() { } }
     public class Pd : PropertyDrawer { public override void OnGUI(Rect p, SerializedProperty q, GUIContent l) { base.OnGUI(p, q, l); } } public class Pd2 : PropertyDrawer { public override void OnGUI(Rect p, SerializedProperty q, GUIContent l) { Debug.Log(1); } }
-    public class Menus { [MenuItem("A/B %g")] static void A() { } [MenuItem("A/C %g")] static void B() { } [MenuItem("A/D #x")] static void C() { } [MenuItem("A/E")] static void D(int a) { } [MenuItem("A/F")] void E() { } [MenuItem("A/B", true)] static void F() { } [InitializeOnLoadMethod] static void G(int a) { } [RuntimeInitializeOnLoadMethod] static int H() { return 1; } [RuntimeInitializeOnLoadMethod] void I() { } [UnityEditor.Callbacks.DidReloadScripts] static void J(int a) { } }
+    public class Menus { [MenuItem("A/B %g")] static void A() { } [MenuItem("A/C %g")] static void B() { } [MenuItem("A/D #x")] static void C() { } [MenuItem("A/E")] static void D(int a) { } [MenuItem("A/F")] void E() { } [MenuItem("A/B", true)] static void F() { } [InitializeOnLoadMethod] static void G(int a) { } [RuntimeInitializeOnLoadMethod] static int H() { return 1; } [RuntimeInitializeOnLoadMethod] static void I() { } [UnityEditor.Callbacks.DidReloadScripts] static void J(int a) { } }
     public class Gen : MonoBehaviour { void A() { AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/hero.prefab"); AssetDatabase.LoadAssetAtPath<GameObject>("Assets/nope.prefab"); } }
 }

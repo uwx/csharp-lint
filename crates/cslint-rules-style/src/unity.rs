@@ -134,8 +134,13 @@ fn signature(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node, is_static: boo
     }
     if wrong[0] {
         match node.modifiers().find(|x| x.text() == "static") {
-            Some(s) => ctx.report(id, s, "Unity calls this on an instance"),
-            None => ctx.report(id, name, "Unity only calls this if it is static"),
+            Some(s) => {
+                ctx.report_fix(id, s, "Unity calls this on an instance", Safety::Suggestion, vec![cslint_rules_base::edits::without_word(s)]);
+            }
+            None => {
+                let edits = node.ty().map(|t| vec![insert(t.start(), "static ")]).unwrap_or_default();
+                ctx.report_fix(id, name, "Unity only calls this if it is static", Safety::Suggestion, edits);
+            }
         }
     } else if wrong[1] {
         ctx.report(id, node.ty().unwrap_or(name), format!("Unity expects `{}` here", message.result.rsplit('.').next().unwrap_or("void")));
