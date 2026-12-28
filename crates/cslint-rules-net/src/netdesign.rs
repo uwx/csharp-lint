@@ -208,7 +208,8 @@ fn types(ctx: &mut Ctx, node: Node) {
                 && creates(ctx, t, m)
         });
         if owns {
-            ctx.report("CA1001", name, format!("`{}` owns disposable fields; implement `IDisposable`", t.name));
+            let edits = disposable_fix(ctx, t, node, name);
+            ctx.report_fix("CA1001", name, format!("`{}` owns disposable fields; implement `IDisposable`", t.name), Safety::Suggestion, edits);
         }
         return;
     }
@@ -225,6 +226,46 @@ fn brings_disposable(ctx: &Ctx, t: TypeRef) -> bool {
 }
 
 /// Whether this type assigns the field an object of its own.
+/// Implements `IDisposable` by disposing the fields this type created.
+fn disposable_fix(ctx: &Ctx, t: TypeRef, node: Node, name: Node) -> Vec<cslint_lint::Edit> {
+    if t.base().is_some_and(|b| !b.is_object()) || t.members().named("Dispose").iter().any(|m| m.params.is_empty()) {
+        return vec![];
+    }
+    let fields: Vec<MemberRef> = t
+        .members()
+        .all
+        .iter()
+        .copied()
+        .filter(|m| {
+            m.is_field()
+                && !m.is_static()
+                && ctx.project.is_disposable(m.ty)
+                && !m.ty.def().is_some_and(|d| matches!(d.name, "Task" | "ValueTask"))
+                && creates(ctx, t, m)
+        })
+        .collect();
+    if fields.is_empty() {
+        return vec![];
+    }
+    let interface = "System.IDisposable";
+    let mut edits = match node.find(Kind::BaseList) {
+        Some(list) => list.named().last().map(|last| vec![insert(last.end(), format!(", {interface}"))]),
+        None => node
+            .child(Field::Parameters)
+            .or_else(|| node.child(Field::TypeParameters))
+            .or(Some(name))
+            .map(|at| vec![insert(at.end(), format!(" : {interface}"))]),
+    }
+    .unwrap_or_default();
+    if edits.is_empty() {
+        return vec![];
+    }
+    let body: String = fields.iter().map(|f| format!("((System.IDisposable?){})?.Dispose(); ", f.name)).collect();
+    let method = format!("public void Dispose() {{ {body}}}");
+    edits.extend(cslint_rules_base::edits::new_members(ctx, node, &[method]));
+    edits
+}
+
 fn creates(ctx: &Ctx, t: TypeRef, field: MemberRef) -> bool {
     let made = |v: Node| v.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]);
     field.decl.and_then(|d| d.child(Field::Value)).is_some_and(made)

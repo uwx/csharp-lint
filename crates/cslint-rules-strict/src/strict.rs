@@ -1451,11 +1451,26 @@ fn certain_conditions(ctx: &mut Ctx, node: Node) {
         }
     }
     for (fact, at) in found.facts {
+        if fact == Fact::NullArgument {
+            let bang = at.is_any(&[
+                Kind::NullLiteral,
+                Kind::DefaultExpression,
+                Kind::Identifier,
+                Kind::MemberAccessExpression,
+                Kind::InvocationExpression,
+                Kind::ElementAccessExpression,
+                Kind::ParenthesizedExpression,
+            ]);
+            let edits = if bang { vec![replace(at, format!("{}!", at.text()))] } else { vec![] };
+            let message = "The method does not accept `null` for this parameter";
+            ctx.report_fix("AssignNullToNotNullAttribute", at, message, Safety::Safe, edits);
+            continue;
+        }
         let (id, message) = match fact {
             Fact::NullDereference => ("PossibleNullReferenceException", format!("`{}` may be `null` here", at.text())),
             Fact::EmptyNullable => ("PossibleInvalidOperationException", "The nullable may have no value here".to_string()),
             Fact::AlwaysNull => ("ExpressionIsAlwaysNull", format!("`{}` is always `null` here", at.text())),
-            Fact::NullArgument => ("AssignNullToNotNullAttribute", "The method does not accept `null` for this parameter".to_string()),
+            Fact::NullArgument => unreachable!(),
             Fact::Disallowed => ("CS8607", "This may be `null`, which `[DisallowNull]` forbids".to_string()),
             Fact::Overflow { checked: true } => ("IntVariableOverflowInCheckedContext", "The result does not fit its type, so this throws".to_string()),
             Fact::Overflow { checked: false } => ("IntVariableOverflowInUncheckedContext", "The result does not fit its type and wraps around".to_string()),

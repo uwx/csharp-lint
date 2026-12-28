@@ -29,7 +29,7 @@ public class P2
     public void NullRef8(Type t) { Use(t.GetMethod("x").Name); Use(System.IO.Path.GetDirectoryName("x").Length); Use(Console.ReadLine().Length); }
     public void AlwaysNull(string s) { if (s == null) { Use(s); var t = s; Use(t); Console.WriteLine(s + "x"); s = s; } string z = null; Use(z); Use(z ?? "a"); }
     public string AlwaysNull2(string s) { if (s == null) return s; return s; }
-    public void Assign(string s) { if (s == null) { int.Parse(s); "a".Contains(s); } int.Parse(null); string.Join(",", (string[])null); }
+    public void Assign(string s) { if (s == null) { int.Parse(s!); "a".Contains(s); } int.Parse(null!); string.Join(",", (string[])null); }
     public void InvOp(int? q) { if (q == null) Use(q.Value);  int? n = null; Use(n.Value); }
     public void InvCast(object o) { if (o is string) { var i = (int)o; Use(i); } object b = 5; Use((string)b); }
     public void Mod(List<int> l, Dictionary<int, int> d, HashSet<int> h) { foreach (var x in l) { if (x > 1) { l.Remove(x); break; } } foreach (var x in l) { l.Remove(x); return; } }

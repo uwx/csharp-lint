@@ -333,7 +333,8 @@ fn shift_count(ctx: &mut Ctx, node: Node) {
             if count % width == 0 {
                 ctx.report("ShiftExpressionRealShiftCountIsZero", node, "The real shift count is zero");
             } else if *count >= width {
-                ctx.report("ShiftExpressionRightOperandNotEqualRealCount", node, format!("The real shift count is {}", count % width));
+                let message = format!("The real shift count is {}", count % width);
+                ctx.report_fix("ShiftExpressionRightOperandNotEqualRealCount", node, message, Safety::Safe, vec![replace(r, (count % width).to_string())]);
             }
         }
         None if matches!(ctx.model.constant(l), Some(Const::Int(0))) => {

@@ -113,7 +113,10 @@ fn message_template(ctx: &mut Ctx, node: Node) {
     let broken = !stray.is_empty();
     for i in stray {
         let at = start + i as u32;
-        ctx.report("StructuredMessageTemplateProblem", at..at + 1, "This brace has no partner; double it to write a brace");
+        let brace = ctx.file.slice(at..at + 1).to_string();
+        let edits = vec![cslint_lint::Edit { range: at..at + 1, text: format!("{brace}{brace}") }];
+        let message = "This brace has no partner; double it to write a brace";
+        ctx.report_fix("StructuredMessageTemplateProblem", at..at + 1, message, Safety::Suggestion, edits);
     }
     let place = |h: &Hole| start + h.range.start as u32..start + h.range.end as u32;
     for (i, h) in holes.iter().enumerate() {

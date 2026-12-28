@@ -503,6 +503,42 @@ fn static_lambda(ctx: &mut Ctx, node: Node) {
     }
 }
 
+/// An explicit field for a primary constructor parameter used by members.
+fn capture_field(ctx: &Ctx, l: LocalRef, at: Node) -> Vec<Edit> {
+    let Some(owner) = l.function().filter(|f| f.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration])) else { return vec![] };
+    let Some(t) = ctx.model.type_at(owner) else { return vec![] };
+    if t.decls.get().is_none_or(|d| d.len() != 1) || l.decl.modifiers().next().is_some() {
+        return vec![];
+    }
+    let Some(ty) = l.decl.ty() else { return vec![] };
+    if !std::ptr::eq(ty.file(), ctx.file) {
+        return vec![];
+    }
+    let field = cslint_rules_base::edits::fresh_name(owner, &format!("_{}", l.name));
+    let mut edits = Vec::new();
+    for (n, _) in ctx.model.nodes().filter(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Local(l)) {
+        if n == at || n == l.decl {
+            continue;
+        }
+        let in_member = n.ancestors().take_while(|a| *a != owner).any(|a| {
+            a.is_any(&[Kind::MethodDeclaration, Kind::AccessorDeclaration, Kind::ConstructorDeclaration, Kind::OperatorDeclaration])
+                || a.is(Kind::ArrowExpressionClause) && a.parent().is_some_and(|p| p.is_any(&[Kind::PropertyDeclaration, Kind::IndexerDeclaration]))
+        });
+        let whole = cslint_lint::usage::access_expression(n);
+        let named = n.ancestors().take_while(|a| *a != owner).any(|a| a.is(Kind::InvocationExpression) && a.expr().is_some_and(|e| e.text() == "nameof"));
+        if !in_member || cslint_lint::usage::access_of(whole) != cslint_lint::usage::Access::Read || named {
+            return vec![];
+        }
+        edits.push(replace(whole, field.clone()));
+    }
+    if edits.is_empty() {
+        return vec![];
+    }
+    let field_decl = format!("private readonly {} {field} = {};", ty.text(), l.name);
+    edits.extend(cslint_rules_base::edits::new_members(ctx, owner, &[field_decl]));
+    edits
+}
+
 fn captured_parameters(ctx: &mut Ctx, _: Node) {
     let mut found: Vec<LocalRef> = Vec::new();
     for (n, i) in ctx.model.nodes() {
@@ -519,7 +555,9 @@ fn captured_parameters(ctx: &mut Ctx, _: Node) {
     }
     for l in found {
         let at = l.decl.name().unwrap_or(l.decl);
-        ctx.report("PrimaryConstructorParameterCaptureDisallowed", at, format!("`{}` becomes a hidden mutable field; store it in one of your own", l.name));
+        let edits = capture_field(ctx, l, at);
+        let message = format!("`{}` becomes a hidden mutable field; store it in one of your own", l.name);
+        ctx.report_fix("PrimaryConstructorParameterCaptureDisallowed", at, message, Safety::Suggestion, edits);
     }
 }
 
