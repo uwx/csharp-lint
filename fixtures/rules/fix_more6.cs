@@ -13,13 +13,13 @@ namespace More6
 
     public class Point : IEquatable<Point>
     {
-        bool IEquatable<Point>.Equals(Point? other) => true;
+        bool IEquatable<Point>.Equals(Point? other) => true; //~ CA1033
         public int Hash() => 1;
     }
 
     public class SealedPoint : IEquatable<SealedPoint>
     {
-        bool IEquatable<SealedPoint>.Equals(SealedPoint? other) => true;
+        bool IEquatable<SealedPoint>.Equals(SealedPoint? other) => true; //~ CA1033
     }
 
     [CannotApplyEqualityOperator]
