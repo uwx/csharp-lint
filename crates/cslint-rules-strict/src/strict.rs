@@ -6778,7 +6778,22 @@ fn cast_style_hint(ctx: &mut Ctx, node: Node) {
     let Some(param) = m.params.get(index + offset) else { return };
     if let cslint_lint::semantic::ty::TyKind::Param(p) = param.ty.kind {
         if m.type_params.contains(&p) {
-            ctx.report("CanReplaceCastWithTypeArgument", ty_node, "Use an explicit generic type argument instead of casting the argument");
+            let edits = (|| {
+                if m.type_params.len() != 1 {
+                    return None;
+                }
+                let callee = call.expr()?;
+                let name = if callee.is(Kind::MemberAccessExpression) { callee.name()? } else { callee };
+                Some(vec![replace(node, expr.text()), replace(name, format!("{}<{}>", name.text(), ty_node.text()))])
+            })()
+            .unwrap_or_default();
+            ctx.report_fix(
+                "CanReplaceCastWithTypeArgument",
+                ty_node,
+                "Use an explicit generic type argument instead of casting the argument",
+                Safety::Suggestion,
+                edits,
+            );
         }
     }
 }
