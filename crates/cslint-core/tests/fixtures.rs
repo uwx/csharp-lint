@@ -44,6 +44,15 @@ fn copy_of(path: &Path) -> PathBuf {
     std::fs::copy(root().join("rules/.editorconfig"), dir.join(".editorconfig")).expect("options");
     let name = path.file_name().expect("file name");
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    if let Ok(entries) = std::fs::read_dir(root().join("rules/ProjectSettings")) {
+        let settings = dir.join("ProjectSettings");
+        std::fs::create_dir_all(&settings).expect("settings dir");
+        for entry in entries.flatten() {
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), settings.join(entry.file_name())).expect("settings file");
+            }
+        }
+    }
     if !stem.starts_with("aspnet") {
         return dir.join(name);
     }

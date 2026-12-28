@@ -45,6 +45,7 @@ pub const CHECKS: &[Check] = &[
     },
     Check { ids: &["Unity.ParameterNotDerivedFromComponent"], kinds: &[Kind::MethodDeclaration], run: draw_gizmo_parameter },
     Check { ids: &["Unity.SharedStaticUnmanagedType"], kinds: &[Kind::InvocationExpression], run: shared_static },
+    Check { ids: &["Unity.UnknownTag"], kinds: &[Kind::InvocationExpression, Kind::BinaryExpression, Kind::AssignmentExpression], run: unknown_tag },
     Check { ids: &["Unity.DuplicateShortcut"], kinds: &[Kind::CompilationUnit], run: shortcuts },
     Check { ids: &["Unity.PerformanceCriticalCodeCameraMain", "Unity.PerformanceCriticalCodeInvocation"], kinds: NAMES, run: frequent_calls },
     Check {
@@ -85,6 +86,88 @@ pub const CHECKS: &[Check] = &[
         run: burst_load,
     },
 ];
+
+fn project_tags(ctx: &Ctx) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(ctx.project.info.dir.join("ProjectSettings").join("TagManager.asset")).ok()?;
+    let mut tags = vec![
+        "Untagged".to_string(),
+        "Respawn".to_string(),
+        "Finish".to_string(),
+        "EditorOnly".to_string(),
+        "MainCamera".to_string(),
+        "Player".to_string(),
+        "GameController".to_string(),
+    ];
+    let mut inside = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t == "tags:" {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("- ") {
+            tags.push(rest.trim().trim_matches('"').to_string());
+        } else if !t.is_empty() && !t.starts_with('#') {
+            break;
+        }
+    }
+    Some(tags)
+}
+
+fn unknown_tag(ctx: &mut Ctx, node: Node) {
+    let Some(tags) = project_tags(ctx) else { return };
+    let check = |ctx: &mut Ctx, at: Node, text: &str| {
+        if !tags.iter().any(|t| t == text) {
+            ctx.report("Unity.UnknownTag", at, format!("No tag `{text}` is defined in Tags & Layers"));
+        }
+    };
+    match node.kind() {
+        Kind::InvocationExpression => {
+            let Some(m) = ctx.model.call(node) else { return };
+            let api = m.container.is_named("UnityEngine", "Component") && m.name == "CompareTag"
+                || m.container.is_named("UnityEngine", "GameObject") && matches!(m.name, "FindWithTag" | "FindGameObjectsWithTag");
+            if api {
+                if let Some((e, text)) = literal(ctx, node) {
+                    check(ctx, e, text);
+                }
+            }
+        }
+        Kind::BinaryExpression if matches!(node.op(), "==" | "!=") => {
+            let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
+            let is_tag = |n: Node| {
+                n.is(Kind::Identifier) && n.text() == "tag" || n.is(Kind::MemberAccessExpression) && n.name().is_some_and(|name| name.text() == "tag")
+            };
+            let literal_side = if is_tag(l) {
+                r
+            } else if is_tag(r) {
+                l
+            } else {
+                return;
+            };
+            if literal_side.kind().is_string_literal() {
+                if let Some(text) = ctx.model.constant(literal_side).and_then(Const::as_str) {
+                    check(ctx, literal_side, text);
+                }
+            }
+        }
+        Kind::AssignmentExpression if node.op() == "=" => {
+            let Some(l) = node.left().filter(|l| {
+                l.is(Kind::Identifier) && l.text() == "tag" || l.is(Kind::MemberAccessExpression) && l.name().is_some_and(|name| name.text() == "tag")
+            }) else {
+                return;
+            };
+            let Some(r) = node.right().filter(|r| r.kind().is_string_literal()) else { return };
+            let _ = l;
+            if let Some(text) = ctx.model.constant(r).and_then(Const::as_str) {
+                check(ctx, r, text);
+            }
+        }
+        _ => {}
+    }
+}
 
 fn shared_static(ctx: &mut Ctx, node: Node) {
     if !ctx.model.call(node).is_some_and(|m| m.container.is_named("Unity.Burst", "SharedStatic")) {
