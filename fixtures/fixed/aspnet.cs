@@ -51,9 +51,9 @@ namespace K1
             app.MapGet("/d6/{id=1}", (int id) => id);
             app.MapGet("/d7/{id?}", ([FromRoute(Name = "id")] int q) => q);
             app.MapGet("/d8/{id?}", (int id = 1) => id);
-            app.MapGet("/e1/{x}", () => "");
-            app.MapGet("/e2/{x}/{y}", (int x) => x);
-            app.MapGet("/e3/{x:int}", (HttpContext c) => "");
+            app.MapGet("/e1/{x}", (string x) => "");
+            app.MapGet("/e2/{x}/{y}", (int x, string y) => x);
+            app.MapGet("/e3/{x:int}", (HttpContext c, int x) => "");
             app.MapGet("/e4/{x}", (string X) => X);
             app.MapGet("/f1/{c}", (Cx c) => "");
             app.MapGet("/f2/{c}", (Pz c) => "");
@@ -73,7 +73,7 @@ namespace K1
             if (app != null) { app.MapGet("/i8", () => ""); } else { app.MapGet("/i8", () => ""); }
             var g = app.MapGroup("/g"); g.MapGet("/i9", () => ""); app.MapGet("/i9", () => ""); g.MapGet("/i9", () => "");
             app.MapGet("/i10", () => ""); app.MapGet("/I10", () => ""); app.MapGet("/i11/", () => ""); app.MapGet("/i11", () => "");
-            app.MapGet("{", () => ""); app.MapGet("/a//b", () => ""); app.MapGet("/{a}{b}", () => ""); app.MapGet("/{a/", () => ""); app.MapGet("/{*a}/b", () => ""); app.MapGet("~/a", () => ""); app.MapGet("/{a}/{a}", () => ""); app.MapGet("/a?b", () => ""); app.MapGet("/{}", () => ""); app.MapGet("/}", () => "");
+            app.MapGet("{", () => ""); app.MapGet("/a//b", () => ""); app.MapGet("/{a}{b}", (string a, string b) => ""); app.MapGet("/{a/", (string a/) => ""); app.MapGet("/{*a}/b", (string a) => ""); app.MapGet("~/a", () => ""); app.MapGet("/{a}/{a}", (string a) => ""); app.MapGet("/a?b", () => ""); app.MapGet("/{}", () => ""); app.MapGet("/}", () => "");
             app.MapGet("/j1", async (HttpContext c) => { await Task.Yield(); return 1; }); app.MapGet("/j2", (HttpContext c) => Task.FromResult(1)); RequestDelegate rd = c => Task.FromResult(1); rd = c => { return Task.FromResult("a"); }; app.Run(c => Task.FromResult(1)); app.Use(next => c => Task.FromResult(1)); rd = Rd; rd = c => Task.CompletedTask; rd = async c => { await Task.Yield(); };
         }
         private Task<int> Rd(HttpContext c) => Task.FromResult(1);

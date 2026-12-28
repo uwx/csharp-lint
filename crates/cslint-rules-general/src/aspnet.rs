@@ -87,7 +87,40 @@ fn handlers(ctx: &mut Ctx, node: Node) {
         seen.push(p.text);
         let Some(input) = inputs.iter().find(|i| from_route(i.node, i.ty) && i.name.eq_ignore_ascii_case(p.text)) else {
             if !inputs.iter().any(|i| takes(i.node, i.ty, p.text)) {
-                ctx.report("ASP0018", route.place(&p.range), format!("The handler has no parameter `{}`", p.text));
+                let at = route.place(&p.range);
+                let message = format!("The handler has no parameter `{}`", p.text);
+                let edits = if handler.is(Kind::LambdaExpression)
+                    && std::ptr::eq(handler.file(), node.file())
+                    && !inputs.iter().any(|i| i.name.eq_ignore_ascii_case(p.text))
+                {
+                    let list = handler.child(cslint_lint::syntax::Field::Parameters).filter(|l| l.is(Kind::ParameterList));
+                    let typed = handler.params().all(|param| param.ty().is_some())
+                        && !handler.params().any(|param| param.has_modifier("params") || param.has_modifier("ref") || param.has_modifier("out"));
+                    list.filter(|_| typed)
+                        .map(|list| {
+                            let constraint = p.constraints.iter().find_map(|c| match c.name {
+                                "int" => Some("int"),
+                                "long" => Some("long"),
+                                "bool" => Some("bool"),
+                                "decimal" => Some("decimal"),
+                                "double" => Some("double"),
+                                "float" => Some("float"),
+                                "guid" => Some("System.Guid"),
+                                "datetime" => Some("System.DateTime"),
+                                _ => None,
+                            });
+                            let ty = constraint.unwrap_or("string");
+                            let value_type = !matches!(ty, "string" | "System.Guid" | "System.DateTime");
+                            let optional = p.optional && (value_type || ctx.model.nullable_at(handler).annotations);
+                            let ty = if optional { format!("{ty}?") } else { ty.to_string() };
+                            let comma = if inputs.is_empty() { "" } else { ", " };
+                            vec![insert(list.end() - 1, format!("{comma}{ty} {}", p.text))]
+                        })
+                        .unwrap_or_default()
+                } else {
+                    vec![]
+                };
+                ctx.report_fix("ASP0018", at, message, Safety::Suggestion, edits);
             }
             continue;
         };
