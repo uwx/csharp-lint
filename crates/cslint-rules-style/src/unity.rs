@@ -55,6 +55,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.Entities.NotUpdatedComponentLookup"], kinds: &[Kind::VariableDeclarator], run: lookups },
     Check { ids: &["Unity.BurstCreatingManagedType"], kinds: CREATIONS, run: burst_creation },
     Check { ids: &["Unity.BurstTypeofExpression"], kinds: &[Kind::TypeofExpression], run: burst_typeof },
+    Check { ids: &["Unity.BurstBoxingNotSupported"], kinds: &[Kind::CastExpression], run: burst_boxing },
     Check { ids: &["Unity.BurstForeachNotSupported"], kinds: &[Kind::ForeachStatement], run: burst_foreach },
     Check {
         ids: &["Unity.BurstStringFormatInvalidFormat", "Unity.BurstStringFormatInvalidArgument"],
@@ -668,6 +669,18 @@ fn burst_foreach(ctx: &mut Ctx, node: Node) {
 fn burst_try(ctx: &mut Ctx, node: Node) {
     if in_burst(ctx, node) {
         ctx.report("Unity.BurstTryNotSupported", node, "Burst does not support `try`");
+    }
+}
+
+fn burst_boxing(ctx: &mut Ctx, node: Node) {
+    if !in_burst(ctx, node) {
+        return;
+    }
+    let (Some(expr), Some(ty)) = (node.expr(), node.ty()) else { return };
+    let source = ctx.model.ty(expr);
+    let target = ctx.model.ty(ty);
+    if source.is_known() && source.is_value_type() && source.nullable_underlying().is_none() && target.is_reference_type() {
+        ctx.report("Unity.BurstBoxingNotSupported", node, "Burst does not support boxing");
     }
 }
 
