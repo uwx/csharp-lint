@@ -599,14 +599,10 @@ fn primary_parameters(ctx: &mut Ctx, node: Node) {
                     if !std::ptr::eq(list.file(), ctx.file) {
                         return None;
                     }
-                    let derived = ctx.model.nodes().any(|(n, _)| {
-                        n.kind().is_type_declaration()
-                            && n != node
-                            && ctx
-                                .model
-                                .type_at(n)
-                                .is_some_and(|other| other.self_ty() != t.self_ty() && ctx.project.base_chain(other.self_ty()).any(|b| b.def() == Some(t)))
-                    });
+                    let derived = ctx
+                        .model
+                        .declared_types()
+                        .any(|(n, other)| n != node && other.self_ty() != t.self_ty() && ctx.project.base_chain(other.self_ty()).any(|b| b.def() == Some(t)));
                     if derived {
                         return None;
                     }
