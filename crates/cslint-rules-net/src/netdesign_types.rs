@@ -13,6 +13,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1043"], kinds: &[Kind::IndexerDeclaration], run: indexer_argument },
     Check { ids: &["CA1054", "CA1055", "CA1056"], kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::PropertyDeclaration], run: text_uris },
     Check { ids: &["CA2226"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: operator_symmetry },
+    Check { ids: &["CA1047"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: sealed_protected },
     Check { ids: &["CA1058", "CA1844", "CA2237"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: bases },
     Check { ids: &["CA1508"], kinds: &[Kind::CompilationUnit], run: dead_conditions },
     Check { ids: &["CA1517"], kinds: &[Kind::Parameter], run: read_only_span },
@@ -253,6 +254,24 @@ fn operator_symmetry(ctx: &mut Ctx, node: Node) {
             let message = format!("Add the matching `{other}` operator");
             ctx.report_fix("CA2226", keyword, message, Safety::Suggestion, edits);
         }
+    }
+}
+
+fn sealed_protected(ctx: &mut Ctx, node: Node) {
+    let Some(t) = ctx.model.type_at(node).filter(|t| t.is_class() && t.is_sealed()) else { return };
+    let _ = t;
+    for member in node.walk().filter(|n| n.kind().is_member_declaration()) {
+        if member.modifiers().any(|m| m.text() == "override") || member.modifiers().any(|m| m.text() == "internal") {
+            continue;
+        }
+        let Some(protected) = member.modifiers().find(|m| m.text() == "protected") else { continue };
+        ctx.report_fix(
+            "CA1047",
+            protected,
+            "A sealed type cannot be derived from, so `protected` is unreachable",
+            Safety::Suggestion,
+            vec![replace(protected, "private")],
+        );
     }
 }
 
