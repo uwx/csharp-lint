@@ -1864,12 +1864,37 @@ fn extension_blocks(ctx: &mut Ctx, node: Node) {
     for method in methods {
         let (Some(first), Some(name)) = (method.params().next().filter(|p| p.has_modifier("this")), method.name()) else { continue };
         let modifiers = |p: Node| p.modifiers().map(Node::text).filter(|m| *m != "this").collect::<Vec<_>>();
-        let fits = blocks.iter().filter_map(|b| b.params().next()).any(|p| {
-            let same_type = p.ty().zip(first.ty()).is_some_and(|(a, b)| a.same_code(b));
-            same_type && p.name().map(Node::text) == first.name().map(Node::text) && modifiers(p) == modifiers(first)
+        let target = blocks.iter().find(|b| {
+            b.params().next().is_some_and(|p| {
+                let same_type = p.ty().zip(first.ty()).is_some_and(|(a, b)| a.same_code(b));
+                same_type && p.name().map(Node::text) == first.name().map(Node::text) && modifiers(p) == modifiers(first)
+            })
         });
-        if fits {
-            ctx.report("MoveToExtensionBlock", name, "An extension block for this receiver already exists");
+        if let Some(block) = target {
+            let edits = (|| {
+                let text = method.text();
+                let param_start = (first.start() - method.start()) as usize;
+                let param_end = (first.end() - method.start()) as usize;
+                let mut head = text[..param_start].to_string();
+                head = head.replacen("static ", "", 1);
+                let mut tail = &text[param_end..];
+                if let Some(rest) = tail.strip_prefix(',') {
+                    tail = rest.trim_start();
+                }
+                let moved = format!("{head}{tail}");
+                let close = block.last_leaf();
+                if close.text() != "}" {
+                    return None;
+                }
+                let line_start = ctx.file.text[..method.start() as usize].rfind('\n').map_or(0, |i| i + 1);
+                let line_end = ctx.file.text[method.end() as usize..].find('\n').map_or(ctx.file.text.len(), |i| method.end() as usize + i);
+                let only =
+                    ctx.file.text[line_start..method.start() as usize].trim().is_empty() && ctx.file.text[method.end() as usize..line_end].trim().is_empty();
+                let remove = if only { delete(line_start as u32..line_end as u32) } else { delete(method.range()) };
+                Some(vec![remove, insert(close.start(), format!("{moved} "))])
+            })()
+            .unwrap_or_default();
+            ctx.report_fix("MoveToExtensionBlock", name, "An extension block for this receiver already exists", Safety::Suggestion, edits);
         }
     }
 }

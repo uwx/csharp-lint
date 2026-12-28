@@ -48,5 +48,5 @@ public class P2
     public void Esc() { Use("\x41"); Use("\x0041b"); Use("\n"); Use("\n"); Use("\t"); Use('\u0000'); Use("\U0001F600"); Use('\U00000041'); Use($"\u0042{1}"); Use("\0"); Use("\0"); Use("\rz\a"); }
     public void Sign(int n, uint u, byte b) { if (n < 0) Use(Math.Sign(n)); if (n == 0) Use(Math.Sign(n)); if (n >= 0) Use(Math.Sign(n)); Use(Math.Sign(-3)); Use(Math.Sign(0)); if (n > 0) Use(Math.Abs(n)); Use(Math.Sign(b)); Use(Math.Sign(-2.5)); }
 }
-public static class E2 { extension(string s) { public int Len => s.Length; } public static int Twice(this int x) => x * 2; public static T Id<T>(this T x) => x; public static int Reg(int x) => x; internal static int Three(this string s, int a = 3) { return s.Length + a; } }
+public static class E2 { extension(string s) { public int Len => s.Length; internal int Three(int a = 3) { return s.Length + a; } } public static int Twice(this int x) => x * 2; public static T Id<T>(this T x) => x; public static int Reg(int x) => x;  }
 public static class E3 {  public static int Four(this ref int x) => x; }
