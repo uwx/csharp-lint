@@ -79,7 +79,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
     Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
     Check { ids: &["ShebangDirectiveBadPlacement"], kinds: &[Kind::CompilationUnit], run: shebang_directive },
-    Check { ids: &["CA2266"], kinds: &[Kind::CompilationUnit], run: file_based_entry },
+    Check { ids: &["CA2266", "CA2267"], kinds: &[Kind::CompilationUnit], run: file_based_entry },
     Check { ids: &["RedundantRecordClassKeyword"], kinds: &[Kind::RecordDeclaration], run: record_class_keyword },
     Check { ids: &["PureAttributeOnVoidMethod"], kinds: &[Kind::MethodDeclaration], run: pure_void_method },
     Check { ids: &["MathAbsMethodIsRedundant"], kinds: &[Kind::InvocationExpression], run: math_abs_redundant },
@@ -831,6 +831,46 @@ fn file_based_entry(ctx: &mut Ctx, node: Node) {
             .iter()
             .any(|d| d.kind == DirectiveKind::Other && file.text[d.start as usize..d.end as usize].trim_start_matches('\u{feff}').starts_with(prefix))
     };
+    for d in &file.directives {
+        let start = d.start as usize;
+        let end = d.end as usize;
+        let raw = file.text[start..end].split("//").next().unwrap_or("").trim_end();
+        let body = raw.strip_prefix("#:").unwrap_or("").trim_end();
+        let (kind, rest) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
+        let Some(rest_at) = raw.find(rest) else { continue };
+        let rest_start = start + rest_at;
+        let (value_start, value_end, spaced) = match kind {
+            "property" => {
+                let Some(eq) = rest.find('=') else { continue };
+                let after = &rest[eq + 1..];
+                let lead = after.len() - after.trim_start().len();
+                let value = after.trim();
+                (rest_start + eq + 1 + lead, rest_start + eq + 1 + lead + value.len(), after.contains(char::is_whitespace))
+            }
+            "package" => {
+                let Some(at) = rest.find('@') else { continue };
+                let after = &rest[at + 1..];
+                let lead = after.len() - after.trim_start().len();
+                let value = after.trim();
+                (rest_start + at + 1 + lead, rest_start + at + 1 + lead + value.len(), after.contains(char::is_whitespace))
+            }
+            "sdk" | "project" | "ref" | "include" | "exclude" => {
+                let lead = rest.len() - rest.trim_start().len();
+                let value = rest.trim();
+                (rest_start + lead, rest_start + lead + value.len(), value.contains(char::is_whitespace))
+            }
+            _ => continue,
+        };
+        let value = &file.text[value_start..value_end];
+        if spaced && !(value.starts_with('"') && value.ends_with('"')) {
+            ctx.report_directive_fix(
+                "CA2267",
+                value_start as u32..value_end as u32,
+                "Quote whitespace in a file-based program directive value",
+                vec![Edit { range: value_start as u32..value_end as u32, text: format!("\"{value}\"") }],
+            );
+        }
+    }
     if !directive("#:") || directive("#!") || !node.has(Kind::GlobalStatement) {
         return;
     }
