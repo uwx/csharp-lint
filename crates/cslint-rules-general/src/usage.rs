@@ -3,7 +3,7 @@ use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
 use cslint_lint::semantic::world::UsingTarget;
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access, access_of};
-use cslint_lint::{Check, Ctx, Safety, delete};
+use cslint_lint::{Check, Ctx, Safety, delete, replace};
 use cslint_rules_base::statements::whole_lines;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -47,6 +47,37 @@ fn without_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
     let mentions = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && Some(*n) != local.decl.name());
     let statements: Option<Vec<Node>> = mentions.map(|(n, _)| own(n.parent().and_then(Node::parent), Kind::ExpressionStatement)).collect();
     statements.map_or(vec![], |all| all.into_iter().chain([declaration]).map(|s| delete(whole_lines(s))).collect())
+}
+
+/// Turns every write to an unused local into a discard.
+fn discard_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
+    let Some(declaration) = local
+        .decl
+        .parent()
+        .filter(|d| d.find_all(Kind::VariableDeclarator).count() == 1)
+        .and_then(Node::parent)
+        .filter(|s| s.is(Kind::LocalDeclarationStatement) && s.find(Kind::AttributeList).is_none() && !s.has_modifier("using") && !s.has_modifier("ref"))
+    else {
+        return vec![];
+    };
+    let mut edits = Vec::new();
+    match local.decl.child(Field::Value) {
+        Some(value) => edits.push(replace(declaration, format!("_ = {};", value.text()))),
+        None => edits.push(delete(whole_lines(declaration))),
+    }
+    for (n, _) in ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && Some(*n) != local.decl.name()) {
+        let Some(statement) = n.parent().and_then(Node::parent).filter(|p| p.is(Kind::ExpressionStatement)) else { return vec![] };
+        let Some(expr) = statement.expr() else { return vec![] };
+        if expr.is(Kind::AssignmentExpression) && expr.op() == "=" {
+            let Some(right) = expr.right() else { return vec![] };
+            edits.push(replace(statement, format!("_ = {};", right.text())));
+        } else if expr.is_any(&[Kind::PostfixUnaryExpression, Kind::PrefixUnaryExpression]) && matches!(expr.op(), "++" | "--") {
+            edits.push(delete(whole_lines(statement)));
+        } else {
+            return vec![];
+        }
+    }
+    edits
 }
 
 fn variables(ctx: &mut Ctx, _: Node) {
@@ -142,7 +173,8 @@ fn variables(ctx: &mut Ctx, _: Node) {
         } else if value.is_none() && writes_only_through_out(ctx, local) {
             // `NotAccessedOutParameterVariable`.
         } else if written {
-            ctx.report("NotAccessedVariable", name, format!("`{}` is assigned but never read", local.name));
+            let edits = discard_variable(ctx, local);
+            ctx.report_fix("NotAccessedVariable", name, format!("`{}` is assigned but never read", local.name), Safety::Suggestion, edits);
         } else if !named_unused(local.name) {
             ctx.report("UnusedVariable", name, format!("The value of `{}` is never used", local.name));
         }

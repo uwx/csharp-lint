@@ -1466,8 +1466,22 @@ fn certain_conditions(ctx: &mut Ctx, node: Node) {
             ctx.report_fix("AssignNullToNotNullAttribute", at, message, Safety::Safe, edits);
             continue;
         }
+        if fact == Fact::NullDereference {
+            let inner = at.unparen();
+            let direct = inner.is(Kind::Identifier)
+                || inner.kind().is_literal()
+                || inner.is_any(&[Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ElementAccessExpression, Kind::ConditionalAccessExpression]);
+            let ty = ctx.model.ty(at);
+            let promised = ty.ann == Ann::NotNull || ty.is_type_param() && ty.ann != Ann::Nullable;
+            let nonnull = promised && ty.is_reference_type() && !ty.has_error();
+            let text = if direct { format!("{}!", inner.text()) } else { format!("({})!", inner.text()) };
+            let forgiven = at.text().ends_with('!') || at.is(Kind::PostfixUnaryExpression) && at.op() == "!";
+            let edits = if nonnull || forgiven { vec![] } else { vec![replace(at, text)] };
+            ctx.report_fix("PossibleNullReferenceException", at, format!("`{}` may be `null` here", at.text()), Safety::Suggestion, edits);
+            continue;
+        }
         let (id, message) = match fact {
-            Fact::NullDereference => ("PossibleNullReferenceException", format!("`{}` may be `null` here", at.text())),
+            Fact::NullDereference => unreachable!(),
             Fact::EmptyNullable => ("PossibleInvalidOperationException", "The nullable may have no value here".to_string()),
             Fact::AlwaysNull => ("ExpressionIsAlwaysNull", format!("`{}` is always `null` here", at.text())),
             Fact::NullArgument => unreachable!(),

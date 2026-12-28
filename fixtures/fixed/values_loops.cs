@@ -15,7 +15,7 @@ class Loops
             d = e;
             e = null;
         }
-        return a.Length + e.Length;
+        return a!.Length + e!.Length;
     }
 
     static void Grow()

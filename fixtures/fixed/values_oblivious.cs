@@ -19,14 +19,14 @@ public class P2
 {
     private readonly List<int> _f = new();
     public static void Use(object o) => Console.WriteLine(o);
-    public void NullRef(object o) { var s = o as string; Use(s.Length); Use(s.Length); }
-    public void NullRef2(string s) { if (s == null) Use(1); Use(s.Length); }
-    public void NullRef3(Dictionary<int, string> d) { d.TryGetValue(1, out var v); Use(v.Length); }
-    public void NullRef4(List<string> l) { Use(l.FirstOrDefault().Length); string n = null; n.ToString(); }
-    public void NullRef5(string s) { if (s != null) Use(1); Use(s.Trim()); if (s?.Length > 1) Use(s.Length); }
-    public void NullRef6(string s, int[] a) { Use(s?.Length); Use(s.Length); var t = "x"; Use(t.Length); Use(a?.Length); Use(a[0]); foreach (var x in a) Use(x); }
-    public void NullRef7(string s) { if (s == null) Use(s.Length); if (s.Length > 1) Use(s.Length); }
-    public void NullRef8(Type t) { Use(t.GetMethod("x").Name); Use(System.IO.Path.GetDirectoryName("x").Length); Use(Console.ReadLine().Length); }
+    public void NullRef(object o) { var s = o as string; Use(s!.Length); Use(s.Length); }
+    public void NullRef2(string s) { if (s == null) Use(1); Use(s!.Length); }
+    public void NullRef3(Dictionary<int, string> d) { d.TryGetValue(1, out var v); Use(v!.Length); }
+    public void NullRef4(List<string> l) { Use(l.FirstOrDefault()!.Length); string n = null; n!.ToString(); }
+    public void NullRef5(string s) { if (s != null) Use(1); Use(s!.Trim()); if (s?.Length > 1) Use(s.Length); }
+    public void NullRef6(string s, int[] a) { Use(s?.Length); Use(s!.Length); var t = "x"; Use(t.Length); Use(a?.Length); Use(a![0]); foreach (var x in a) Use(x); }
+    public void NullRef7(string s) { if (s == null) Use(s!.Length); if (s.Length > 1) Use(s.Length); }
+    public void NullRef8(Type t) { Use(t.GetMethod("x")!.Name); Use(System.IO.Path.GetDirectoryName("x")!.Length); Use(Console.ReadLine()!.Length); }
     public void AlwaysNull(string s) { if (s == null) { Use(s); var t = s; Use(t); Console.WriteLine(s + "x"); s = s; } string z = null; Use(z); Use(z ?? "a"); }
     public string AlwaysNull2(string s) { if (s == null) return s; return s; }
     public void Assign(string s) { if (s == null) { int.Parse(s!); "a".Contains(s); } int.Parse(null!); string.Join(",", (string[])null); }
