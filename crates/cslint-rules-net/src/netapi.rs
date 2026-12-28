@@ -603,8 +603,33 @@ fn guards(ctx: &mut Ctx, node: Node) {
         }
         if ty.is_named("System", "ObjectDisposedException", 0) && helper("ThrowIf") && node.ancestors().any(|a| a.kind().is_type_declaration()) {
             let instance = node.ancestors().find(|a| a.kind().is_member_declaration()).is_some_and(|m| !m.has_modifier("static"));
-            let plain = instance && arguments(exception).len() == 1 && !node.has_comments() && cslint_rules_base::edits::one_target(ctx);
-            let text = format!("{}.ThrowIf({}, this);", cslint_rules_base::edits::type_name(ctx, node, "System", "ObjectDisposedException"), c.text());
+            let null_object = if instance {
+                Some("this".to_string())
+            } else {
+                let stable = |e: Node| e.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) && ctx.model.ty(e).is_reference_type();
+                if c.is(Kind::BinaryExpression) && c.op() == "==" {
+                    let (l, r) = (c.left(), c.right());
+                    let is_null = |e: Option<Node>| e.is_some_and(|e| ctx.model.constant(e) == Some(&Const::Null));
+                    match (l, r) {
+                        (Some(a), Some(b)) if is_null(Some(b)) => Some(a),
+                        (Some(a), Some(b)) if is_null(Some(a)) => Some(b),
+                        _ => None,
+                    }
+                    .filter(|e| stable(*e))
+                    .map(|e| e.unparen().text().to_string())
+                } else if c.is(Kind::IsPatternExpression) && c.child(Field::Pattern).is_some_and(|p| p.is(Kind::ConstantPattern) && p.text() == "null") {
+                    c.expr().filter(|e| stable(*e)).map(|e| e.unparen().text().to_string())
+                } else {
+                    None
+                }
+            };
+            let plain = null_object.is_some() && arguments(exception).len() == 1 && !node.has_comments() && cslint_rules_base::edits::one_target(ctx);
+            let text = format!(
+                "{}.ThrowIf({}, {});",
+                cslint_rules_base::edits::type_name(ctx, node, "System", "ObjectDisposedException"),
+                c.text(),
+                null_object.unwrap_or_else(|| "this".to_string())
+            );
             let edits = if plain { vec![replace(node, text)] } else { vec![] };
             ctx.report_fix("CA1513", node, "Use `ObjectDisposedException.ThrowIf`", Safety::Suggestion, edits);
         }
