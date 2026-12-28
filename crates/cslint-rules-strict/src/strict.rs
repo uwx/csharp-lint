@@ -4843,7 +4843,23 @@ fn using_object_initializer(ctx: &mut Ctx, node: Node) {
         None => true,
     };
     if may_throw {
-        ctx.report("UsingStatementResourceInitializationExpression", node.range(), "Move this call before `using` so the resource is disposed if it throws");
+        let using = node.ancestors().find(|a| a.is(Kind::UsingStatement));
+        let edits = using
+            .map(|u| {
+                let name = cslint_rules_base::edits::fresh_name(u, "value");
+                let line = ctx.file.line_range(u.line());
+                let indent = ctx.file.indent_at(u.start());
+                let nl = ctx.file.newline();
+                vec![insert(line.start, format!("{indent}var {name} = {};{nl}", node.text())), replace(node, name.as_str())]
+            })
+            .unwrap_or_default();
+        ctx.report_fix(
+            "UsingStatementResourceInitializationExpression",
+            node.range(),
+            "Move this call before `using` so the resource is disposed if it throws",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
@@ -6100,7 +6116,15 @@ fn redundant_fixed_pointer(ctx: &mut Ctx, node: Node) {
         }
     }
     if used > 0 {
-        ctx.report("RedundantFixedPointerDeclaration", *v, "A fixed buffer can be indexed directly without pinning it");
+        let Some(body) = node.body() else { return };
+        let mut edits: Vec<Edit> = ctx
+            .model
+            .nodes()
+            .filter(|(n, info)| info.sym == Sym::Local(local) && n.is(Kind::Identifier) && body.contains(*n))
+            .map(|(n, _)| replace(n, init.text()))
+            .collect();
+        edits.push(delete(node.start()..body.start()));
+        ctx.report_fix("RedundantFixedPointerDeclaration", *v, "A fixed buffer can be indexed directly without pinning it", Safety::Safe, edits);
     }
 }
 
