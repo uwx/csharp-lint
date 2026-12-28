@@ -335,6 +335,11 @@ pub const CHECKS: &[Check] = &[
         run: invalid_inheritdoc,
     },
     Check { ids: &["UnusedPositionalParameterCompiler"], kinds: &[Kind::RecordDeclaration], run: unused_positional_parameter },
+    Check {
+        ids: &["TypeWithSuspiciousEqualityIsUsedInRecord.Global", "TypeWithSuspiciousEqualityIsUsedInRecord.Local"],
+        kinds: &[Kind::RecordDeclaration],
+        run: suspicious_record_equality,
+    },
 ];
 
 fn suffix(access: Access) -> &'static str {
@@ -7468,6 +7473,21 @@ fn invalid_inheritdoc(ctx: &mut Ctx, node: Node) {
             }
             search = end;
         }
+    }
+}
+
+fn suspicious_record_equality(ctx: &mut Ctx, node: Node) {
+    let Some(t) = ctx.model.type_at(node) else { return };
+    let suspicious = |ty: cslint_lint::semantic::ty::Ty| ty.element().is_some();
+    let params = node.child(Field::Parameters).filter(|p| p.is(Kind::ParameterList));
+    let from_params = params.is_some_and(|ps| ps.find_all(Kind::Parameter).any(|p| p.ty().is_some_and(|ty| suspicious(ctx.model.ty(ty)))));
+    let from_members = direct_members(node).any(|m| {
+        m.kind().is_member_declaration() && m.ty().is_some_and(|ty| suspicious(ctx.model.ty(ty))) && !m.has_modifier("static") && !m.has_modifier("const")
+    });
+    if from_params || from_members {
+        let Some(name) = node.name() else { return };
+        let id = if t.is_externally_visible() { "TypeWithSuspiciousEqualityIsUsedInRecord.Global" } else { "TypeWithSuspiciousEqualityIsUsedInRecord.Local" };
+        ctx.report(id, name, "A record compares this member by reference, not by value");
     }
 }
 
