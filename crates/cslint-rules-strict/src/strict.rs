@@ -3471,7 +3471,20 @@ fn copy_anonymous_with(ctx: &mut Ctx, node: Node) {
         let prefix = format!("{}.", member.receiver);
         let has_changed_ref = members.iter().enumerate().any(|(j, other)| j != i && !other.direct && other.expr_text.contains(&prefix));
         if has_changed_ref {
-            ctx.report("UseWithExpressionToCopyAnonymousObject", member.node.range(), "Copy the anonymous object with a `with` expression instead");
+            let same = members.iter().filter(|m| m.direct && !m.receiver.is_empty()).all(|m| m.receiver == member.receiver);
+            let changed: Option<Vec<String>> =
+                members.iter().filter(|m| !m.direct).map(|m| Some(format!("{} = {}", m.node.name()?.text(), m.node.expr()?.text()))).collect();
+            let edits = changed
+                .filter(|_| same)
+                .map(|changed| vec![replace(node, format!("{} with {{ {} }}", member.receiver, changed.join(", ")))])
+                .unwrap_or_default();
+            ctx.report_fix(
+                "UseWithExpressionToCopyAnonymousObject",
+                member.node.range(),
+                "Copy the anonymous object with a `with` expression instead",
+                Safety::Safe,
+                edits,
+            );
         }
     }
 }
