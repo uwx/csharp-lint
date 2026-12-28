@@ -1,6 +1,6 @@
 //! ReSharper's rules for Unity projects. The library is recognized by its type names.
-use cslint_lint::semantic::symbol::{Const, Flags, MemberKind, MemberRef, TypeRef};
-use cslint_lint::semantic::ty::Ty;
+use cslint_lint::semantic::symbol::{Const, Flags, MemberKind, MemberRef, Special, TypeKind, TypeRef};
+use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::unity::{self, Message, derives, function, is_managed, is_object, is_serialized};
 use cslint_lint::usage::{Access, access_expression, access_of};
@@ -44,6 +44,7 @@ pub const CHECKS: &[Check] = &[
         run: attributes,
     },
     Check { ids: &["Unity.ParameterNotDerivedFromComponent"], kinds: &[Kind::MethodDeclaration], run: draw_gizmo_parameter },
+    Check { ids: &["Unity.SharedStaticUnmanagedType"], kinds: &[Kind::InvocationExpression], run: shared_static },
     Check { ids: &["Unity.DuplicateShortcut"], kinds: &[Kind::CompilationUnit], run: shortcuts },
     Check { ids: &["Unity.PerformanceCriticalCodeCameraMain", "Unity.PerformanceCriticalCodeInvocation"], kinds: NAMES, run: frequent_calls },
     Check {
@@ -84,6 +85,39 @@ pub const CHECKS: &[Check] = &[
         run: burst_load,
     },
 ];
+
+fn shared_static(ctx: &mut Ctx, node: Node) {
+    if !ctx.model.call(node).is_some_and(|m| m.container.is_named("Unity.Burst", "SharedStatic")) {
+        return;
+    }
+    let Some(arg) = node.expr().and_then(Node::expr).and_then(|e| e.find(Kind::TypeArgumentList)).and_then(Node::first_named) else { return };
+    let ty = ctx.model.ty(arg);
+    if ty.is_known() && is_managed_type(ty, 0) {
+        ctx.report("Unity.SharedStaticUnmanagedType", arg, "`SharedStatic<T>` requires `T` to be unmanaged");
+    }
+}
+
+fn is_managed_type(ty: Ty, depth: u32) -> bool {
+    if ty.is_pointer() || matches!(ty.kind, TyKind::FnPointer(_)) || !ty.is_known() || ty.is_void() {
+        return false;
+    }
+    if let TyKind::Param(p) = ty.kind {
+        return !p.constraints().unmanaged;
+    }
+    if let Some(elements) = ty.tuple_elements() {
+        return elements.iter().any(|e| is_managed_type(*e, depth + 1));
+    }
+    let Some(d) = ty.def() else { return ty.is_reference_type() };
+    if d.kind != TypeKind::Struct || d.special != Special::None || depth > 8 {
+        return ty.is_reference_type();
+    }
+    d.is_source()
+        && d.members()
+            .all
+            .iter()
+            .filter(|m| !m.is_static() && (m.is_field() || m.is_property() && m.flags.has(Flags::AUTO)))
+            .any(|m| is_managed_type(m.ty, depth + 1))
+}
 
 fn draw_gizmo_parameter(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.member_at(node) else { return };
