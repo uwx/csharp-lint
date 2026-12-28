@@ -172,6 +172,22 @@ public class NoDispose { private readonly MemoryStream _s = new(); public int L 
 public sealed class Both : IComparable
 {
     public int CompareTo(object? o) => 0;
+
+    public override bool Equals(object obj) => obj is Both other && CompareTo(other) == 0;
+
+    public override int GetHashCode() => 0;
+
+    public static bool operator ==(Both left, Both right) => left.CompareTo(right) == 0;
+
+    public static bool operator !=(Both left, Both right) => left.CompareTo(right) != 0;
+
+    public static bool operator <(Both left, Both right) => left.CompareTo(right) < 0;
+
+    public static bool operator >(Both left, Both right) => left.CompareTo(right) > 0;
+
+    public static bool operator <=(Both left, Both right) => left.CompareTo(right) <= 0;
+
+    public static bool operator >=(Both left, Both right) => left.CompareTo(right) >= 0;
 }
 
 public struct Pair : IEquatable<Pair>

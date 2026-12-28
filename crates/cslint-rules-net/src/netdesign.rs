@@ -162,7 +162,35 @@ fn types(ctx: &mut Ctx, node: Node) {
         && visible
         && !(overrides_equals && ["op_Equality", "op_Inequality", "op_LessThan", "op_GreaterThan"].iter().all(|o| declares(o)))
     {
-        ctx.report("CA1036", name, format!("`{}` is ordered; override `Equals` and the comparison operators", t.name));
+        let comparable_method =
+            t.members().named("CompareTo").iter().any(|m| !m.is_static() && m.params.len() == 1 && m.access == cslint_lint::semantic::symbol::Access::Public);
+        let edits = if comparable_method {
+            let own = format!("{}{}", name.text(), node.child(Field::TypeParameters).map_or("", Node::text));
+            let optional = if ctx.model.nullable_at(node).annotations { "?" } else { "" };
+            let mut members = Vec::new();
+            if !overrides_equals {
+                members.push(format!("public override bool Equals(object{optional} obj) => obj is {own} other && CompareTo(other) == 0;"));
+            }
+            if !declares("GetHashCode") {
+                members.push("public override int GetHashCode() => 0;".to_string());
+            }
+            for (op, symbol, cmp) in [
+                ("op_Equality", "==", "=="),
+                ("op_Inequality", "!=", "!="),
+                ("op_LessThan", "<", "<"),
+                ("op_GreaterThan", ">", ">"),
+                ("op_LessThanOrEqual", "<=", "<="),
+                ("op_GreaterThanOrEqual", ">=", ">="),
+            ] {
+                if !declares(op) {
+                    members.push(format!("public static bool operator {symbol}({own} left, {own} right) => left.CompareTo(right) {cmp} 0;"));
+                }
+            }
+            cslint_rules_base::edits::new_members(ctx, node, &members)
+        } else {
+            vec![]
+        };
+        ctx.report_fix("CA1036", name, format!("`{}` is ordered; override `Equals` and the comparison operators", t.name), Safety::Suggestion, edits);
     }
     if t.is_enum() {
         let members: Vec<MemberRef> = t.members().all.iter().copied().filter(|m| m.kind == MemberKind::EnumMember).collect();
