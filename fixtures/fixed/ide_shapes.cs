@@ -114,7 +114,7 @@ public class Expr
         Console.WriteLine();
         return Task.CompletedTask;
 }
-    public Task<int> NoAw2() { return 1; }
+    public async Task<int> NoAw2() { return 1; }
     public void NameG() {
         Console.WriteLine(nameof(List<>));
         Console.WriteLine(typeof(List<int>).Name); }

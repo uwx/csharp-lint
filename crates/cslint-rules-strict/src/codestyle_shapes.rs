@@ -654,28 +654,32 @@ fn idle_async(ctx: &mut Ctx, node: Node) {
         return;
     }
     let message = "Nothing in here is awaited, so it can run synchronously";
-    let mut edits = vec![delete(node.start()..node.next_leaf().map_or(node.end(), Node::start))];
     let ty = owner.ty().map(|t| ctx.model.ty(t));
-    if let (Some(t), Some(block)) = (ty, body.is(Kind::Block).then_some(body)) {
-        let task = t.is_named("System.Threading.Tasks", "Task", 0);
-        let value_task = t.is_named("System.Threading.Tasks", "ValueTask", 0);
-        if task || value_task {
+    let task = ty.is_some_and(|t| t.is_named("System.Threading.Tasks", "Task", 0));
+    let value_task = ty.is_some_and(|t| t.is_named("System.Threading.Tasks", "ValueTask", 0));
+    let remove = delete(node.start()..node.next_leaf().map_or(node.end(), Node::start));
+    let mut edits = vec![];
+    if !owner.is(Kind::MethodDeclaration) {
+    } else if ty.is_some_and(|t| t.is_void()) {
+        edits.push(remove);
+    } else if task || value_task {
+        if let Some(block) = body.is(Kind::Block).then_some(body) {
             let returns: Vec<Node> = block.walk_same_function().filter(|n| n.is(Kind::ReturnStatement)).collect();
-            if returns.iter().any(|r| r.expr().is_some()) {
-                return;
-            }
-            let value = if task { format!("{}.CompletedTask", owner.ty().map_or("Task".into(), Node::text)) } else { "default".to_string() };
-            for r in &returns {
-                edits.push(replace(*r, format!("return {value};")));
-            }
-            let last = block.named().last();
-            if !last.is_some_and(|n| n.is_any(&[Kind::ReturnStatement, Kind::ThrowStatement])) {
-                let close = block.last_leaf();
-                let line = ctx.file.line_range(close.line());
-                let indent = ctx.file.indent_at(close.start());
-                let step = if indent.starts_with('\t') { "\t" } else { "    " };
-                let at = if ctx.file.slice(line.clone()).trim_start().starts_with('}') { line.start } else { close.start() };
-                edits.push(insert(at, format!("{indent}{step}return {value};{}", ctx.file.newline())));
+            if returns.iter().all(|r| r.expr().is_none()) {
+                let value = if task { format!("{}.CompletedTask", owner.ty().map_or("Task", Node::text)) } else { "default".to_string() };
+                edits.push(remove);
+                for r in &returns {
+                    edits.push(replace(*r, format!("return {value};")));
+                }
+                let last = block.named().last();
+                if !last.is_some_and(|n| n.is_any(&[Kind::ReturnStatement, Kind::ThrowStatement])) {
+                    let close = block.last_leaf();
+                    let line = ctx.file.line_range(close.line());
+                    let indent = ctx.file.indent_at(close.start());
+                    let step = if indent.starts_with('\t') { "\t" } else { "    " };
+                    let at = if ctx.file.slice(line.clone()).trim_start().starts_with('}') { line.start } else { close.start() };
+                    edits.push(insert(at, format!("{indent}{step}return {value};{}", ctx.file.newline())));
+                }
             }
         }
     }

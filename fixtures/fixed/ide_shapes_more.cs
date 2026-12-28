@@ -60,10 +60,9 @@ public class Expr
     public int Pa { get; set; } public int Pb { get; set; } public int Pc { get; set; } public int Pd { get; set { Console.WriteLine(); field = value; } } public int Pe { get; private set; } public int Pf { get; }
     public unsafe int U1() { int* p = null; return *p; } public unsafe void U2(int* p) { } public struct U3 { public int A; } public class U4 { public void F() { } } public void U5() { unsafe { Console.WriteLine(); } } public void U6() { unsafe { int* p = null; } } public delegate void U7(int a);
     public async Task A1() { await Task.Yield(); } public Task A2() {         return Task.CompletedTask;
-} public void A3() { } public Task<int> A4() => 1; public Task A5() => Console.WriteLine(); public virtual Task A6() {         return Task.CompletedTask;
+} public void A3() { } public async Task<int> A4() => 1; public async Task A5() => Console.WriteLine(); public virtual Task A6() {         return Task.CompletedTask;
 } public ValueTask A7() {         return default;
-} public ValueTask<int> A8() { if (Pa > 1) return 1; return 2; } public void A9() { Func<Task> f = () => { }; Func<Task<int>> g = () => 1; Task Lo() {         return Task.CompletedTask;
-} f(); g(); Lo(); } public IAsyncEnumerable<int> Aa() { yield return 1; } public Task Ab() { throw new Exception(); }
+} public async ValueTask<int> A8() { if (Pa > 1) return 1; return 2; } public void A9() { Func<Task> f = async () => { }; Func<Task<int>> g = async () => 1; async Task Lo() { } f(); g(); Lo(); } public async IAsyncEnumerable<int> Aa() { yield return 1; } public Task Ab() { throw new Exception(); }
     public void Di(object o) { switch (o) { case string: break; case int when true: break; } if (o is string && true) { } var a = o switch { int => 1, string => 2, _ => 3 }; Console.WriteLine(a); int.TryParse("1", out _); if (o is (string)) { } if (o is List<int> { Count: int }) { } if (o is not string) { } }
     public string Su(string s, string? n, List<string> l) { var a = s!; var b = n!; var c = l[0]!.Length; Console.WriteLine(a! + b + c); return n!; }
 }
