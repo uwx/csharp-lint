@@ -27,6 +27,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA5360"], kinds: &[Kind::MethodDeclaration, Kind::DestructorDeclaration], run: dangerous_callback },
     Check { ids: &["CA5390", "CA2100"], kinds: &[Kind::AssignmentExpression], run: assignments },
     Check { ids: &["CA5393"], kinds: &[Kind::MethodDeclaration], run: search_path },
+    Check { ids: &["CA2356"], kinds: &[Kind::MethodDeclaration], run: web_method_data },
 ];
 
 fn is_xml_reader(ctx: &Ctx, ty: Ty) -> bool {
@@ -98,6 +99,16 @@ pub fn stored<'a>(ctx: &'a Ctx, local: LocalRef, property: &'a str, before: Node
     later.sort_by_key(|n| n.start());
     found.extend(later);
     found
+}
+
+fn web_method_data(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.member_at(node) else { return };
+    if m.attribute("WebMethodAttribute").is_none() && m.attribute("OperationContractAttribute").is_none() {
+        return;
+    }
+    if m.params.iter().any(|p| holds_data(p.ty, 3)) {
+        ctx.report("CA2356", node.name().unwrap_or(node), "A web method parameter can carry a `DataSet` or `DataTable`");
+    }
 }
 
 fn calls(ctx: &mut Ctx, node: Node) {
