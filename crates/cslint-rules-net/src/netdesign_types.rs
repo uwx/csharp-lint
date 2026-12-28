@@ -14,6 +14,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1054", "CA1055", "CA1056"], kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::PropertyDeclaration], run: text_uris },
     Check { ids: &["CA2226"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: operator_symmetry },
     Check { ids: &["CA1047"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: sealed_protected },
+    Check { ids: &["CA1014", "CA1017"], kinds: &[Kind::CompilationUnit], run: assembly_attributes },
     Check { ids: &["CA1058", "CA1844", "CA2237"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: bases },
     Check { ids: &["CA1508"], kinds: &[Kind::CompilationUnit], run: dead_conditions },
     Check { ids: &["CA1517"], kinds: &[Kind::Parameter], run: read_only_span },
@@ -254,6 +255,36 @@ fn operator_symmetry(ctx: &mut Ctx, node: Node) {
             let message = format!("Add the matching `{other}` operator");
             ctx.report_fix("CA2226", keyword, message, Safety::Suggestion, edits);
         }
+    }
+}
+
+fn assembly_attributes(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
+        return;
+    }
+    let (mut cls, mut com) = (false, false);
+    for f in &ctx.project.files {
+        for list in f.root().find_all(Kind::AttributeList) {
+            if list.first_leaf().next_leaf().map(Node::text) != Some("assembly") {
+                continue;
+            }
+            for a in list.find_all(Kind::Attribute) {
+                let name = a.name().map(Node::text).unwrap_or("");
+                if matches!(name, "CLSCompliant" | "CLSCompliantAttribute") {
+                    cls = true;
+                }
+                if matches!(name, "ComVisible" | "ComVisibleAttribute") {
+                    com = true;
+                }
+            }
+        }
+    }
+    let at = node.first_leaf();
+    if !cls {
+        ctx.report("CA1014", at, "Mark assemblies with `CLSCompliant`");
+    }
+    if !com {
+        ctx.report("CA1017", at, "Mark assemblies with `ComVisible`");
     }
 }
 
