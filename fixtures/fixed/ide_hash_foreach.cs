@@ -13,10 +13,7 @@ namespace P
 
         public override int GetHashCode()
         {
-            var hashCode = 339610899;
-            hashCode = hashCode * -1521134295 + _field.GetHashCode();
-            hashCode = hashCode * -1521134295 + _writtenOnce.GetHashCode();
-            return hashCode;
+            return System.HashCode.Combine(_field, _writtenOnce);
         }
 
         public void Walk(List<Base> items)

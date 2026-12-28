@@ -3697,7 +3697,16 @@ fn tuple_hashcode_combine(ctx: &mut Ctx, node: Node) {
     let ty = ctx.model.ty(receiver);
     if ty.tuple_elements().is_some_and(|els| els.len() >= 2) {
         if let Some(name) = callee.name() {
-            ctx.report("CanUseHashCodeCombine", name, "Use `HashCode.Combine` instead of tuple hash code");
+            let args: Vec<Node> = receiver.named().filter(|a| a.name().is_none()).collect();
+            let simple = receiver.is(Kind::TupleExpression) && args.len() >= 2 && args.iter().all(|a| a.expr().is_some());
+            let edits = if simple {
+                let helper = cslint_rules_base::edits::type_name(ctx, node, "System", "HashCode");
+                let values: Vec<String> = args.iter().filter_map(|a| a.expr().map(|e| e.text().to_string())).collect();
+                vec![replace(node, format!("{helper}.Combine({})", values.join(", ")))]
+            } else {
+                vec![]
+            };
+            ctx.report_fix("CanUseHashCodeCombine", name, "Use `HashCode.Combine` instead of tuple hash code", Safety::Suggestion, edits);
         }
     }
 }

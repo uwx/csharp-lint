@@ -452,7 +452,24 @@ fn equality(ctx: &mut Ctx, node: Node) {
     }
     if is_hash_code_combiner(ctx, node, m) {
         if let Some(name) = node.name() {
-            ctx.report("IDE0070", name, "Hash code combining can use `HashCode.Combine`");
+            let edits = (|| {
+                let body = node.body()?;
+                let statements: Vec<Node> = body.named().collect();
+                let mut values = Vec::new();
+                for s in &statements[1..statements.len() - 1] {
+                    let r = s.expr()?.right()?;
+                    let g = r.right()?;
+                    let value = if g.is(Kind::InvocationExpression) { g.expr()?.expr()?.text().to_string() } else { g.text().to_string() };
+                    values.push(value);
+                }
+                let helper = cslint_rules_base::edits::type_name(ctx, node, "System", "HashCode");
+                let indent = ctx.file.indent_at(node.start());
+                let step = if indent.starts_with('\t') { "\t" } else { "    " };
+                let nl = ctx.file.newline();
+                Some(vec![replace(body, format!("{{{nl}{indent}{step}return {helper}.Combine({});{nl}{indent}}}", values.join(", ")))])
+            })()
+            .unwrap_or_default();
+            ctx.report_fix("IDE0070", name, "Hash code combining can use `HashCode.Combine`", Safety::Suggestion, edits);
         }
     }
     if let Some(name) = base_call("GetHashCode").and_then(Node::name) {
