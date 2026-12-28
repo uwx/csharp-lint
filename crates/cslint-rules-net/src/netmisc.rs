@@ -109,7 +109,28 @@ fn calls(ctx: &mut Ctx, node: Node) {
     let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
     let reads = matches!(m.name, "SizeOf" | "OffsetOf" | "StructureToPtr" | "PtrToStructure");
     if reads && m.container.is_named("System.Runtime.InteropServices", "Marshal") && marshalling_is_off(ctx, node) {
-        ctx.report("CA1421", node, format!("`{}` still marshals, although the assembly turns that off", m.name));
+        let message = format!("`{}` still marshals, although the assembly turns that off", m.name);
+        let type_arg = if m.name == "SizeOf" {
+            let from_typeof = args.first().and_then(|a| {
+                let text = a.unparen().text();
+                text.strip_prefix("typeof(")?.strip_suffix(')').map(str::to_string)
+            });
+            let from_generic = node
+                .expr()
+                .and_then(|e| e.name().or(Some(e)))
+                .and_then(|c| c.find(Kind::TypeArgumentList))
+                .map(|list| list.text().trim_start_matches('<').trim_end_matches('>').to_string());
+            from_typeof.or(from_generic)
+        } else {
+            None
+        };
+        let edits = type_arg
+            .map(|ty| {
+                let helper = cslint_rules_base::edits::type_name(ctx, node, "System.Runtime.CompilerServices", "Unsafe");
+                vec![replace(node, format!("{helper}.SizeOf<{ty}>()"))]
+            })
+            .unwrap_or_default();
+        ctx.report_fix("CA1421", node, message, Safety::Suggestion, edits);
         return;
     }
     if matches!(m.name, "WhenAll" | "WaitAll") && m.container.is_named("System.Threading.Tasks", "Task") {

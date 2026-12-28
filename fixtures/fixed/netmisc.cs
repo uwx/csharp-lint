@@ -46,7 +46,7 @@ public static unsafe class Pi
     [DllImport("x", PreserveSig = false)] internal static extern int D(int a);
     [DllImport("x")] internal static extern bool E(int a);
     [DllImport("x")] internal static extern int F(delegate* unmanaged<int> a);
-    public static void G() { A(1); B("a"); var i = 1; C(ref i); D(1); E(1); Marshal.GetLastWin32Error(); Marshal.SizeOf<Ia>(); Marshal.GetDelegateForFunctionPointer<Action>(0); Marshal.PtrToStructure<Ia>(0); }
+    public static void G() { A(1); B("a"); var i = 1; C(ref i); D(1); E(1); Marshal.GetLastWin32Error(); Unsafe.SizeOf<Ia>(); Marshal.GetDelegateForFunctionPointer<Action>(0); Marshal.PtrToStructure<Ia>(0); }
 }
 [InlineArray(4)] public struct Ia { private int _a; }
 public class Corrupt { [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions] public void M() { try { Console.WriteLine(1); } catch (Exception) { } } [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions] public void N() { try { Console.WriteLine(1); } catch (Exception) { throw; } } [System.Runtime.ExceptionServices.HandleProcessCorruptedStateExceptions] public void O() { try { Console.WriteLine(1); } catch (AccessViolationException) { } } }
