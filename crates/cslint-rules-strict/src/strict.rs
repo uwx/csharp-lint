@@ -1738,8 +1738,17 @@ fn modified_while_enumerated(ctx: &mut Ctx, node: Node) {
         })
         .filter(|n| !leaves(*n))
         .collect();
-    let edits = if source.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) && ctx.project.has_type("System.Linq.Enumerable") {
-        vec![replace(source, format!("System.Linq.Enumerable.ToList({})", source.text()))]
+    let edits = if source.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) {
+        ctx.model
+            .ty(source)
+            .args()
+            .first()
+            .copied()
+            .map(|elem| {
+                let ty = cslint_rules_base::edits::spell_type(ctx, source, elem);
+                vec![replace(source, format!("new System.Collections.Generic.List<{ty}>({})", source.text()))]
+            })
+            .unwrap_or_default()
     } else {
         vec![]
     };
