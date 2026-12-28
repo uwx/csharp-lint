@@ -201,7 +201,15 @@ fn empty_contract(ctx: &mut Ctx, node: Node) {
     let marked = |a: &cslint_lint::semantic::symbol::Attr, n: &str| a.ty.def().is_some_and(|d| d.namespace == "System.ServiceModel" && d.name == n);
     let contract = t.attributes().iter().any(|a| marked(a, "ServiceContractAttribute"));
     if contract && !t.members().all.iter().any(|m| m.attributes().iter().any(|a| marked(a, "OperationContractAttribute"))) {
-        ctx.report("ServiceContractWithoutOperations", name, format!("Clients see no operation of `{}`; add `[OperationContract]`", t.name));
+        let message = format!("Clients see no operation of `{}`; add `[OperationContract]`", t.name);
+        let edits = node
+            .children()
+            .chain(node.child(cslint_lint::syntax::Field::Body).into_iter().flat_map(Node::children))
+            .find(|m| m.is(Kind::MethodDeclaration))
+            .filter(|_| ctx.project.find_type("System.ServiceModel", "OperationContractAttribute", 0).is_some())
+            .map(|m| cslint_rules_base::edits::with_attribute(ctx, m, "System.ServiceModel", "OperationContract"))
+            .unwrap_or_default();
+        ctx.report_fix("ServiceContractWithoutOperations", name, message, Safety::Suggestion, edits);
     }
 }
 

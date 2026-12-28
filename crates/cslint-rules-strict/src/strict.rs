@@ -6022,7 +6022,13 @@ fn return_task_of_using(ctx: &mut Ctx, node: Node) {
         || m.ty.is_named("System.Threading.Tasks", "ValueTask", 0)
         || m.ty.is_named("System.Threading.Tasks", "ValueTask", 1);
     if task {
-        ctx.report("ReturnOfTaskProducedByUsingVariable", callee, format!("The returned task may need `{}` after it is disposed", local.name));
+        let message = format!("The returned task may need `{}` after it is disposed", local.name);
+        let async_fn = expr
+            .ancestors()
+            .find(|a| a.is_any(&[Kind::MethodDeclaration, Kind::LocalFunctionStatement, Kind::LambdaExpression, Kind::AnonymousMethodExpression]))
+            .is_some_and(|f| f.has_modifier("async"));
+        let edits = if async_fn { vec![replace(expr, format!("await {}", expr.text()))] } else { vec![] };
+        ctx.report_fix("ReturnOfTaskProducedByUsingVariable", callee, message, Safety::Safe, edits);
     }
 }
 
