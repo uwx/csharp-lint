@@ -6,7 +6,7 @@ use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{Kind, Node};
 use cslint_lint::usage::access_expression;
 use cslint_lint::values::unset_outputs;
-use cslint_lint::{Check, Ctx};
+use cslint_lint::{Check, Ctx, Safety};
 use cslint_rules_base::compiler::obsolete;
 use cslint_rules_base::compiler_signatures::attribute_is;
 use cslint_rules_base::nullable_types::{annotations_differ, loses};
@@ -177,7 +177,16 @@ fn obsolete_add(ctx: &mut Ctx, node: Node) {
         let only = fitting.next().filter(|_| fitting.next().is_none());
         let Some(add) = adds.iter().find(|m| taken(m, &exact)).or(only) else { continue };
         if let Some(explained) = obsolete(add.attribute("ObsoleteAttribute")) {
-            ctx.report(if explained { "CS1062" } else { "CS1064" }, e, "The `Add` method that this calls is obsolete");
+            let edits = add
+                .attributes()
+                .iter()
+                .find(|a| a.is("ObsoleteAttribute"))
+                .and_then(|a| a.decl)
+                .filter(|d| std::ptr::eq(d.file(), ctx.file))
+                .map(|d| vec![cslint_rules_base::edits::without_attribute(d)])
+                .unwrap_or_default();
+            let id = if explained { "CS1062" } else { "CS1064" };
+            ctx.report_fix(id, e, "The `Add` method that this calls is obsolete", Safety::Suggestion, edits);
         }
     }
 }

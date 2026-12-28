@@ -14,8 +14,8 @@ public class Hidden : IEnumerable<int>
 
 public class Old : IEnumerable
 {
-    [Obsolete] public void Add(int a) { }
-    [Obsolete("Use the other one")] public void Add(string a) { }
+    public void Add(int a) { }
+    public void Add(string a) { }
     public void Add(char a) { }
     public IEnumerator GetEnumerator() => null!;
 }
