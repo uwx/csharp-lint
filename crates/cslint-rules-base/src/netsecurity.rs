@@ -11,7 +11,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         ids: &[
             "CA2300", "CA2301", "CA2302", "CA2350", "CA2351", "CA3076", "CA5361", "CA5366", "CA5369", "CA5371", "CA5373", "CA5378", "CA5380", "CA5381",
-            "CA5387", "CA5388", "CA2354", "CA5389", "CA5401",
+            "CA5387", "CA5388", "CA2354", "CA5389", "CA5401", "CA5402",
         ],
         kinds: &[Kind::InvocationExpression],
         run: calls,
@@ -101,7 +101,10 @@ pub fn stored<'a>(ctx: &'a Ctx, local: LocalRef, property: &'a str, before: Node
 }
 
 fn calls(ctx: &mut Ctx, node: Node) {
-    let Some(m) = ctx.model.call(node).filter(|m| !m.container.is_source()) else { return };
+    let Some(m) = ctx.model.call(node) else { return };
+    if m.container.is_source() && !m.container.is_named("System.Security.Cryptography", "SymmetricAlgorithm") {
+        return;
+    }
     let owner = (m.container.namespace, m.container.name);
     let first = node.args().next().and_then(Node::expr);
     match (owner, m.name) {
@@ -206,6 +209,9 @@ fn calls(ctx: &mut Ctx, node: Node) {
             let chosen = receiver(node).and_then(|r| local_of(ctx, r)).is_some_and(|l| !stored(ctx, l, "IV", node).is_empty());
             if node.args().count() == 2 || chosen {
                 ctx.report("CA5401", node, "A chosen initialization vector may repeat; keep the generated one");
+            }
+            if node.args().nth(1).and_then(Node::expr).is_some_and(|iv| iv.is(Kind::Identifier)) {
+                ctx.report("CA5402", node, "This initialization vector may repeat; keep the generated one");
             }
         }
         _ => {}
