@@ -467,7 +467,14 @@ fn frequent_operators(ctx: &mut Ctx, node: Node) {
         let compared = if null(r) { l } else { r };
         if (null(l) || null(r)) && is_object(ctx.project, ctx.model.ty(compared)) {
             if let Some(o) = node.operator() {
-                ctx.report("Unity.PerformanceCriticalCodeNullComparison", o, "Unity's `==` is slow; test once and keep the answer");
+                let text = if op == "==" { format!("!({})", compared.text()) } else { format!("({})", compared.text()) };
+                ctx.report_fix(
+                    "Unity.PerformanceCriticalCodeNullComparison",
+                    o,
+                    "Unity's `==` is slow; test once and keep the answer",
+                    Safety::Suggestion,
+                    vec![replace(node, text)],
+                );
             }
         }
         return;
