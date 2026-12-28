@@ -339,7 +339,9 @@ fn global_suppression(ctx: &mut Ctx, node: Node) {
     let target = value(at);
     let Some(id) = target.strip_prefix('~') else {
         if matches!(scope.as_str(), "member" | "type") {
-            ctx.report("IDE0077", at, "Write the target as a documentation id: `~T:Name`");
+            let message = "Write the target as a documentation id: `~T:Name`";
+            let edits = if scope == "type" { vec![replace(at, format!("\"~T:{target}\""))] } else { vec![] };
+            ctx.report_fix("IDE0077", at, message, Safety::Suggestion, edits);
         }
         return;
     };

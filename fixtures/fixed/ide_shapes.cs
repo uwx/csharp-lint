@@ -9,7 +9,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
-[assembly: SuppressMessage("a", "b", Scope = "type", Target = "i1.Q9")]
+[assembly: SuppressMessage("a", "b", Scope = "type", Target = "~T:i1.Q9")]
 
 namespace i1;
 #nullable restore

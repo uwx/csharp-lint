@@ -172,7 +172,14 @@ fn types(ctx: &mut Ctx, node: Node) {
             let bits = values.iter().filter(|v| **v > 0 && (**v & (**v - 1)) == 0).fold(0i128, |a, v| a | *v);
             let valid = values.iter().all(|v| *v >= 0 && (*v & !bits) == 0);
             if !valid {
-                ctx.report("CA2217", name, format!("`{}` is marked as flags but has a value that is not made of its single-bit members", t.name));
+                let message = format!("`{}` is marked as flags but has a value that is not made of its single-bit members", t.name);
+                let edits = node
+                    .walk()
+                    .filter(|a| a.is(Kind::Attribute) && cslint_rules_base::compiler_signatures::attribute_is(*a, "Flags"))
+                    .map(|a| vec![cslint_rules_base::edits::without_attribute(a)])
+                    .next()
+                    .unwrap_or_default();
+                ctx.report_fix("CA2217", name, message, Safety::Suggestion, edits);
             }
         }
         let prefixed = |m: &MemberRef| {
