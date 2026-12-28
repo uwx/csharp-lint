@@ -16,7 +16,11 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::InvocationExpression],
         run: calls,
     },
-    Check { ids: &["CA2100", "CA2355", "CA5370", "CA5372", "CA5374", "CA5379", "CA5385", "CA5389", "CA2328", "CA2330"], kinds: CREATIONS, run: creations },
+    Check {
+        ids: &["CA2100", "CA2355", "CA5370", "CA5372", "CA5374", "CA5379", "CA5385", "CA5389", "CA2328", "CA2330", "CA5383"],
+        kinds: CREATIONS,
+        run: creations,
+    },
     Check { ids: &["CA2352", "CA2353", "CA5367"], kinds: &[Kind::VariableDeclarator, Kind::PropertyDeclaration], run: serialized_members },
     Check { ids: &["CA5358", "CA5364", "CA5386", "CA5397", "CA5398"], kinds: &[Kind::MemberAccessExpression, Kind::CastExpression], run: weak_values },
     Check { ids: &["CA5359"], kinds: &[Kind::LambdaExpression, Kind::AnonymousMethodExpression], run: accepting_callback },
@@ -224,7 +228,8 @@ fn creations(ctx: &mut Ctx, node: Node) {
     let first = node.args().next().and_then(Node::expr);
     let Some(d) = ty.def() else { return };
     let json = d.namespace == "Newtonsoft.Json" && matches!(d.name, "JsonSerializerSettings" | "JsonSerializer");
-    if d.is_source() && !json {
+    let cookie = d.namespace == "Microsoft.AspNetCore.Http" && d.name == "CookieOptions";
+    if d.is_source() && !(json || cookie) {
         return;
     }
     let query = ctx.model.call(node).and_then(|m| m.params.first()).is_some_and(|p| matches!(p.name, "cmdText" | "selectCommandText"));
@@ -232,6 +237,19 @@ fn creations(ctx: &mut Ctx, node: Node) {
         ctx.report("CA2100", node, "Make sure that no user input ends up in this query; use parameters");
     }
     match (d.namespace, d.name) {
+        ("Microsoft.AspNetCore.Http", "CookieOptions") => {
+            if let Some(init) = node.walk().find(|n| n.is(Kind::InitializerExpression)) {
+                let insecure = init.walk().any(|n| {
+                    n.is(Kind::AssignmentExpression)
+                        && n.parent_kind() == Kind::InitializerExpression
+                        && n.left().is_some_and(|l| l.text().trim() == "Secure")
+                        && n.right().is_some_and(|r| ctx.model.constant(r) == Some(&Const::Bool(false)))
+                });
+                if insecure {
+                    ctx.report("CA5383", node, "Cookies should be marked `Secure`");
+                }
+            }
+        }
         ("Newtonsoft.Json", "JsonSerializerSettings" | "JsonSerializer") => {
             let id = if d.name == "JsonSerializerSettings" { "CA2328" } else { "CA2330" };
             if let Some(init) = node.walk().find(|n| n.is(Kind::InitializerExpression)) {
