@@ -4769,8 +4769,29 @@ fn extract_common_pattern(ctx: &mut Ctx, node: Node) {
         let key = prefix.text().to_string();
         if seen.contains(&key) {
             if !reported.contains(&key) {
-                let _ = &mut reported;
-                ctx.report("ExtractCommonPropertyPattern", prefix.range(), format!("Extract the common property pattern `{key}`"));
+                let subs: Vec<Node> = node.find_all(Kind::Subpattern).collect();
+                let edits = (|| {
+                    let parts: Option<Vec<String>> = subs
+                        .iter()
+                        .map(|sub| {
+                            let name = sub.name().filter(|n| n.is(Kind::MemberAccessExpression))?;
+                            let prefix = name.expr()?;
+                            if prefix.text() != key {
+                                return None;
+                            }
+                            let text = sub.text();
+                            let rest = text.strip_prefix(&key)?.strip_prefix('.')?;
+                            Some(rest.to_string())
+                        })
+                        .collect();
+                    let parts = parts?;
+                    if parts.len() < 2 {
+                        return None;
+                    }
+                    Some(vec![replace(node, format!("{{ {key}: {{ {} }} }}", parts.join(", ")))])
+                })()
+                .unwrap_or_default();
+                ctx.report_fix("ExtractCommonPropertyPattern", prefix.range(), format!("Extract the common property pattern `{key}`"), Safety::Safe, edits);
                 reported.push(key);
             }
         } else {
