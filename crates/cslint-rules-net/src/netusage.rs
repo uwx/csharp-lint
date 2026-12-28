@@ -251,10 +251,20 @@ fn conditions(ctx: &mut Ctx, node: Node) {
             let (x, y): (Vec<Node>, Vec<Node>) = (n.args().collect(), condition.args().collect());
             a.same_code(b) && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.same_code(q))
         };
-        let matched = node.child(Field::Consequence).into_iter().flat_map(Node::walk).filter(|n| n.is(Kind::InvocationExpression));
-        let repeated = matched.filter(|n| ctx.model.call(*n).is_some_and(|c| c.is("System.Text.RegularExpressions", "Regex", "Match"))).any(same);
-        if repeated {
-            ctx.report("CA2028", condition, "Call `Match` once and look at its `Success`");
+        let repeated: Vec<Node> = node
+            .child(Field::Consequence)
+            .into_iter()
+            .flat_map(Node::walk)
+            .filter(|n| {
+                n.is(Kind::InvocationExpression) && ctx.model.call(*n).is_some_and(|c| c.is("System.Text.RegularExpressions", "Regex", "Match")) && same(*n)
+            })
+            .collect();
+        if !repeated.is_empty() {
+            let name = cslint_rules_base::edits::fresh_name(condition, &format!("match{}", condition.line()));
+            let call = format!("{} is {{ Success: true }} {name}", repeated[0].text());
+            let mut edits = vec![replace(condition, call)];
+            edits.extend(repeated.iter().map(|n| replace(*n, name.as_str())));
+            ctx.report_fix("CA2028", condition, "Call `Match` once and look at its `Success`", Safety::Suggestion, edits);
         }
     }
     if !m.is("System", "String", "IsNullOrEmpty") || node.child(Field::Alternative).is_some() {
