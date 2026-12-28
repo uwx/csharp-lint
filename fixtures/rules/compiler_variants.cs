@@ -1,4 +1,4 @@
-// rules: CS0251 CS0282 CS0458 CS0464 CS0469 CS0657 CS0658 CS0675 CS0824 CS1058 CS1066 CS1633 CS1634 CS1695 CS1696 CS1974 CS1981 CS7095 CS8073 CS8094 CS8123 CS8359 CS8360 CS8424 CS8500 CS8509 CS8519 CS8520 CS8524 CS8655 CS8656 CS8793 CS8794 CS8846 CS8851 CS8860 CS8981 CS9099 CS9100 CS9107 CS9113 CS9123 CS9181 CS9182 CS9191 CS9192 CS9193 CS9195 CS9216 CS9258
+// rules: CS0251 NegativeIndex CS0282 CS0458 CS0464 CS0469 CS0657 CS0658 CS0675 CS0824 CS1058 CS1066 CS1633 CS1634 CS1695 CS1696 CS1974 CS1981 CS7095 CS8073 CS8094 CS8123 CS8359 CS8360 CS8424 CS8500 CS8509 CS8519 CS8520 CS8524 CS8655 CS8656 CS8793 CS8794 CS8846 CS8851 CS8860 CS8981 CS9099 CS9100 CS9107 CS9113 CS9123 CS9181 CS9182 CS9191 CS9192 CS9193 CS9195 CS9216 CS9258
 #nullable enable
 #pragma warning //~ CS1634
 #pragma warning disable CS9999
@@ -22,7 +22,7 @@ public enum E1 { A, B } [Flags] public enum E2 { A = 1, B = 2 }
 public class V
 {
     const int Neg = -3; const bool T = true;
-    public void Idx(int[] a, int[,] m, Span<int> s) { a[Neg] = 1; Console.WriteLine(m[0, -1]); Console.WriteLine(s[-1]); a[0] = 2; } //~ CS0251
+    public void Idx(int[] a, int[,] m, Span<int> s) { a[Neg] = 1; Console.WriteLine(m[0, -1]); Console.WriteLine(s[-1]); a[0] = 2; } //~ CS0251 NegativeIndex
     public void Nul(int? q, bool? b, long l) { q += null; q = +q; var x = b & null; var y = b | null; var z = q == null; var w = null <= q; var v = l - null; var u = q << null; Console.WriteLine($"{x}{y}{z}{w}{v}{u}"); var t = ~(int?)null; var r = !(bool?)null; var dd = q + default(int?); Console.WriteLine($"{t}{r}{dd}"); } //~ CS0458 CS0464
     public void Se(int a, uint b, long c, short d, byte e, sbyte f) { long r = c | a; r |= a; uint k = b | (uint)d; int j = a | d; int i = a | e; ulong n = (ulong)a | b; r = (long)a | (uint)d; long g = c | (long)(uint)a; long h = c | 5; r = c ^ a; Console.WriteLine($"{r}{k}{j}{i}{n}{g}{h}{f | 1L}{(uint)f | b}"); } //~ CS0675
     public void Ca() { try { } catch { } try { } catch (Exception e) when (e.Message == "") { } catch { } try { } catch (ArgumentException) { } catch { } try { } catch (Exception) when (T) { } try { } catch (Exception) when (!T) { } catch { } try { } catch (Exception) when (false) { } finally { } } //~ CS7095 CS8359

@@ -158,6 +158,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
     Check { ids: &["ByRefArgumentIsVolatileField"], kinds: &[Kind::Argument], run: volatile_by_ref },
     Check { ids: &["ConstructorInitializerLoop"], kinds: &[Kind::ConstructorDeclaration], run: constructor_loop },
+    Check { ids: &["NegativeIndex"], kinds: &[Kind::ElementAccessExpression], run: negative_index },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
     Check { ids: &["NotResolvedInText"], kinds: &[Kind::Attribute], run: not_resolved_in_text },
@@ -2449,6 +2450,14 @@ fn zero_value_expression(ctx: &Ctx, expr: Node) -> bool {
     }
     let zero = |n: Option<Node>| n.and_then(|n| ctx.model.constant(n)).is_some_and(cslint_lint::semantic::symbol::Const::is_zero);
     zero(expr.left()) || zero(expr.right())
+}
+
+fn negative_index(ctx: &mut Ctx, node: Node) {
+    for arg in node.args().filter_map(Node::expr) {
+        if ctx.model.constant(arg).and_then(cslint_lint::semantic::symbol::Const::as_int).is_some_and(|v| v < 0) {
+            ctx.report("NegativeIndex", arg, "A negative index is always out of range");
+        }
+    }
 }
 
 fn constructor_loop(ctx: &mut Ctx, node: Node) {
