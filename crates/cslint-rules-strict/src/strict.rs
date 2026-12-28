@@ -1650,7 +1650,24 @@ fn unmatched_checked_operator(ctx: &mut Ctx, node: Node) {
     for (keyword, checked, symbol, arity) in &operators {
         let checkable = matches!((*symbol, *arity), ("+" | "-" | "*" | "/", 2) | ("-" | "++" | "--", 1));
         if checkable && !checked && !operators.iter().any(|o| o.1 && o.2 == *symbol && o.3 == *arity) {
-            ctx.report("OperatorWithoutMatchedCheckedOperator", *keyword, format!("Other operators have a `checked` version, `{symbol}` has none"));
+            let decl = keyword.ancestors().find(|a| a.is(Kind::OperatorDeclaration));
+            let edits = decl
+                .filter(|d| std::ptr::eq(d.file(), ctx.file))
+                .map(|d| {
+                    let text = d.text();
+                    let checked_text = text.replacen("operator ", "operator checked ", 1);
+                    let indent = ctx.file.indent_at(d.start());
+                    let nl = ctx.file.newline();
+                    vec![insert(d.end(), format!("{nl}{indent}{checked_text}"))]
+                })
+                .unwrap_or_default();
+            ctx.report_fix(
+                "OperatorWithoutMatchedCheckedOperator",
+                *keyword,
+                format!("Other operators have a `checked` version, `{symbol}` has none"),
+                Safety::Suggestion,
+                edits,
+            );
         }
     }
 }

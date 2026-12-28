@@ -12,7 +12,9 @@ public class H1 : IHas { public int Req { get; set; } private int Stat; public s
 public class H2 : H3 { public int Size; }
 public class H3 : IHas { public int Req => 1; }
 enum En { A } interface II { }; delegate void Dl(); class Cl { void M() { } int P { get; set; } }
-public struct Op1 { public static Op1 operator checked ++(Op1 a) => a; public static Op1 operator ++(Op1 a) => a; public static Op1 operator *(Op1 a, Op1 b) => a; public static Op1 operator %(Op1 a, Op1 b) => a; public static bool operator ==(Op1 a, Op1 b) => true; public static bool operator !=(Op1 a, Op1 b) => true; public static explicit operator int(Op1 a) => 1; public static Op1 operator >>(Op1 a, int b) => a; public static Op1 operator -(Op1 a) => a; }
+public struct Op1 { public static Op1 operator checked ++(Op1 a) => a; public static Op1 operator ++(Op1 a) => a; public static Op1 operator *(Op1 a, Op1 b) => a;
+public static Op1 operator checked *(Op1 a, Op1 b) => a; public static Op1 operator %(Op1 a, Op1 b) => a; public static bool operator ==(Op1 a, Op1 b) => true; public static bool operator !=(Op1 a, Op1 b) => true; public static explicit operator int(Op1 a) => 1; public static Op1 operator >>(Op1 a, int b) => a; public static Op1 operator -(Op1 a) => a;
+public static Op1 operator checked -(Op1 a) => a; }
 public struct Op2 { public static Op2 operator -(Op2 a, Op2 b) => b; }
 
 public class P2
