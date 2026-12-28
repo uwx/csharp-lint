@@ -400,7 +400,36 @@ fn frequent_calls(ctx: &mut Ctx, node: Node) {
     let called = expression.parent().is_some_and(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(expression));
     let slow = if let Some(m) = ctx.model.member(node) {
         if unity::is_main_camera(m) {
-            ctx.report("Unity.PerformanceCriticalCodeCameraMain", expression, "This searches the scene; keep the camera in a field");
+            let edits = (|| {
+                let holder = expression.ancestors().find(|a| a.kind().is_type_declaration())?;
+                let close = holder.last_leaf();
+                if close.text() != "}" {
+                    return None;
+                }
+                let ty = cslint_rules_base::edits::spell_type(ctx, expression, ctx.model.ty(expression));
+                let field_name = cslint_rules_base::edits::fresh_name(expression, "_mainCamera");
+                let field = format!("private static {ty} {field_name} = {};", expression.text());
+                let mut edits = cslint_rules_base::edits::new_members(ctx, holder, std::slice::from_ref(&field));
+                if edits.is_empty() {
+                    edits.push(insert(close.start(), format!("{field} ")));
+                }
+                for n in holder
+                    .descendants()
+                    .filter(|n| n.is(Kind::MemberAccessExpression) && *n != expression && ctx.model.member(*n).is_some_and(unity::is_main_camera))
+                {
+                    edits.push(replace(n, field_name.clone()));
+                }
+                edits.push(replace(expression, field_name));
+                Some(edits)
+            })()
+            .unwrap_or_default();
+            ctx.report_fix(
+                "Unity.PerformanceCriticalCodeCameraMain",
+                expression,
+                "This searches the scene; keep the camera in a field",
+                Safety::Suggestion,
+                edits,
+            );
         }
         called && (unity::is_slow(m) || m.is_method() && m.decl.is_some_and(|d| ctx.unity.slow.contains(&d)))
     } else {

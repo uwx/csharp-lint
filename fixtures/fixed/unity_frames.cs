@@ -61,19 +61,21 @@ namespace U1
             an.SetFloat("x", 1); mat.SetFloat("_X", 1); mat.SetColor("_X", default); Shader.SetGlobalFloat("_Y", 1); an.Play("Nope"); an.SetTrigger("t"); an.SetBool("x", true); an.SetFloat(X, 1); cs.SetFloat("z", 1);
             if (go.tag == "Enemy") Use(1); if (tag != "Player") Use(1); if ("Enemy" == tag) Use(1); if (go.tag.Equals("Enemy")) Use(1); if (go.tag == null) Use(1);
             Use(r1); Use(r2); Use(r3); Use(r4); Use(r5); Use(r6); Use(r7);
-            go.SetActive(true); Use(GetComponentInChildren<Rigidbody>()); Use(GetComponentsInChildren<Rigidbody>()); Use(TryGetComponent(out Rigidbody _)); go.AddComponent<Rigidbody>(); Invoke("Zed", 1); Destroy(go); Instantiate(go); print(1); Use(Camera.main); Debug.LogWarning(1); Debug.LogError(1); Debug.LogFormat("a"); Debug.Assert(true); Resources.Load("x"); GameObject.FindWithTag("Enemy"); GameObject.FindGameObjectsWithTag("Enemy"); FindObjectsOfType<Rigidbody>(); new GameObject("x"); go.GetComponent<Rigidbody>(); gameObject.SendMessage("x"); transform.Find("a"); Use(go != null ? 1 : 2); Use(!go); Use(null == go); Use(go == gameObject); Use(go.Equals(null));
-            Action z = () => { Use(Camera.main); }; z(); Other.Stat(); new Other().Inst(); Prop = 1; Local(); void Local() { Use(Camera.main); } foreach (var e in new List<int>()) { Use(e); } if (go == null) return; Cold();
+            go.SetActive(true); Use(GetComponentInChildren<Rigidbody>()); Use(GetComponentsInChildren<Rigidbody>()); Use(TryGetComponent(out Rigidbody _)); go.AddComponent<Rigidbody>(); Invoke("Zed", 1); Destroy(go); Instantiate(go); print(1); Use(_mainCamera); Debug.LogWarning(1); Debug.LogError(1); Debug.LogFormat("a"); Debug.Assert(true); Resources.Load("x"); GameObject.FindWithTag("Enemy"); GameObject.FindGameObjectsWithTag("Enemy"); FindObjectsOfType<Rigidbody>(); new GameObject("x"); go.GetComponent<Rigidbody>(); gameObject.SendMessage("x"); transform.Find("a"); Use(go != null ? 1 : 2); Use(!go); Use(null == go); Use(go == gameObject); Use(go.Equals(null));
+            Action z = () => { Use(_mainCamera); }; z(); Other.Stat(); new Other().Inst(); Prop = 1; Local(); void Local() { Use(_mainCamera); } foreach (var e in new List<int>()) { Use(e); } if (go == null) return; Cold();
         }
-        int Prop { get => 1; set { Use(Camera.main); } }
-        void Zed() { Use(Camera.main); }
+        int Prop { get => 1; set { Use(_mainCamera); } }
+        void Zed() { Use(_mainCamera); }
         void Use(object o) { }
-        [ContextMenu("x")] void Cold() { Use(Camera.main); }
-        void FixedUpdate() { Virt(); } protected virtual void Virt() { Use(Camera.main); }
-        void Start() { Use(Camera.main); Use(GetComponent<Rigidbody>()); StartCoroutine(Co()); StartCoroutine("Co2"); } IEnumerator Co() { Use(Camera.main); yield return null; } IEnumerator Co2() { Use(Camera.main); yield return null; }
-        void OnGUI() { Use(Camera.main); } void OnPreRender() { Use(Camera.main); } void OnTriggerStay(Collider c) { Use(Camera.main); } void OnMouseOver() { Use(Camera.main); } void OnBecameVisible() { Use(Camera.main); } void OnDrawGizmos() { Use(Camera.main); } void OnAnimatorMove() { Use(Camera.main); } void OnWillRenderObject() { Use(Camera.main); } void OnRenderObject() { Use(Camera.main); } void OnParticleUpdateJobScheduled() { Use(Camera.main); } void OnCollisionStay(Collision c) { Use(Camera.main); } void Awake() { Use(Camera.main); } void LateUpdate() { Use(Camera.main); } void OnValidate() { Use(Camera.main); } void OnAnimatorIK(int l) { Use(Camera.main); } void OnRenderImage(RenderTexture a, RenderTexture b) { Use(Camera.main); }
+        [ContextMenu("x")] void Cold() { Use(_mainCamera); }
+        void FixedUpdate() { Virt(); } protected virtual void Virt() { Use(_mainCamera); }
+        void Start() { Use(_mainCamera); Use(GetComponent<Rigidbody>()); StartCoroutine(Co()); StartCoroutine("Co2"); } IEnumerator Co() { Use(_mainCamera); yield return null; } IEnumerator Co2() { Use(_mainCamera); yield return null; }
+        void OnGUI() { Use(_mainCamera); } void OnPreRender() { Use(_mainCamera); } void OnTriggerStay(Collider c) { Use(_mainCamera); } void OnMouseOver() { Use(_mainCamera); } void OnBecameVisible() { Use(_mainCamera); } void OnDrawGizmos() { Use(_mainCamera); } void OnAnimatorMove() { Use(_mainCamera); } void OnWillRenderObject() { Use(_mainCamera); } void OnRenderObject() { Use(_mainCamera); } void OnParticleUpdateJobScheduled() { Use(_mainCamera); } void OnCollisionStay(Collision c) { Use(_mainCamera); } void Awake() { Use(_mainCamera); } void LateUpdate() { Use(_mainCamera); } void OnValidate() { Use(_mainCamera); } void OnAnimatorIK(int l) { Use(_mainCamera); } void OnRenderImage(RenderTexture a, RenderTexture b) { Use(_mainCamera); }
+
+        private static Camera _mainCamera = Camera.main;
     }
     public class RenderTexture { }
-    public class Other { public static void Stat() { Console.WriteLine(Camera.main); } public void Inst() { Console.WriteLine(Camera.main); } }
-    public class Derived : Hot { protected override void Virt() { Console.WriteLine(Camera.main); } }
-    public class Ed : UnityEditor.Editor { public override void OnInspectorGUI() { Console.WriteLine(Camera.main); } } public class Ew : UnityEditor.EditorWindow { void OnGUI() { Console.WriteLine(Camera.main); } void Update() { Console.WriteLine(Camera.main); } }
+    public class Other { public static void Stat() { Console.WriteLine(_mainCamera); } public void Inst() { Console.WriteLine(_mainCamera); } private static Camera _mainCamera = Camera.main; }
+    public class Derived : Hot { protected override void Virt() { Console.WriteLine(_mainCamera); } private static Camera _mainCamera = Camera.main; }
+    public class Ed : UnityEditor.Editor { public override void OnInspectorGUI() { Console.WriteLine(_mainCamera); } private static Camera _mainCamera = Camera.main; } public class Ew : UnityEditor.EditorWindow { void OnGUI() { Console.WriteLine(_mainCamera); } void Update() { Console.WriteLine(_mainCamera); } private static Camera _mainCamera = Camera.main; }
 }
