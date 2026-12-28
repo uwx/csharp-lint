@@ -150,13 +150,13 @@ public class Misc
 }
 public class Ext1 : Stat, IExt { public void Dispose() { } } public interface IExt : IDisposable; public class ObjB : object; public class EmptyBody; public record RB(int A); public struct SB;
 public class Hide { private int _field1; public void M(int field1) {  Console.WriteLine(field1); } public int Prop; }
-public static class Exts { public static int E1(this string s)
+public static class Exts {   extension(string s) { public int E1()
 {
     return 1;
-} public static int E2(this string s, int a)
+} public int E2(int a)
 {
     return a;
-} }
+} } }
 public class Commented
 {
     public int[] Powers = [

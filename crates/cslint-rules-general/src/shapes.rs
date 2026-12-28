@@ -234,14 +234,72 @@ fn type_shape(ctx: &mut Ctx, node: Node) {
         }
     }
     if ctx.project.info.lang_version.at_least(14) && t.is_static() {
-        let extensions: Vec<MemberRef> =
-            t.members().all.iter().copied().filter(|m| m.is_extension() && m.decl.is_some_and(|d| d.is(Kind::MethodDeclaration) && node.contains(d))).collect();
+        let extensions: Vec<MemberRef> = t
+            .members()
+            .all
+            .iter()
+            .copied()
+            .filter(|m| {
+                m.is_extension()
+                    && m.decl.is_some_and(|d| {
+                        d.is(Kind::MethodDeclaration) && node.contains(d) && !d.ancestors().take_while(|a| *a != node).any(|a| a.is(Kind::ExtensionDeclaration))
+                    })
+            })
+            .collect();
         let receiver = |m: MemberRef| m.params.first().map(|p| p.ty);
         for (i, m) in extensions.iter().enumerate() {
             let same = |o: &MemberRef| receiver(o).zip(receiver(m)).is_some_and(|(a, b)| a.same(b));
             if !extensions[..i].iter().any(same) && extensions[i + 1..].iter().any(same) {
                 if let Some(name) = m.decl.and_then(Node::name) {
-                    ctx.report("ConvertToExtensionBlock", name, "Extension methods on the same type can share an `extension` block");
+                    let edits = (|| {
+                        let close = node.last_leaf();
+                        if close.text() != "}" {
+                            return None;
+                        }
+                        let shape = |o: &MemberRef| -> Option<(String, String, Vec<String>)> {
+                            let p = o.params.first()?.decl.filter(|d| d.is(Kind::Parameter) && std::ptr::eq(d.file(), ctx.file))?;
+                            let ty = p.ty()?.text().to_string();
+                            let name = p.name()?.text().to_string();
+                            let mods = p.modifiers().map(|n| n.text().to_string()).filter(|m| m != "this").collect::<Vec<_>>();
+                            Some((ty, name, mods))
+                        };
+                        let target = shape(m)?;
+                        if extensions.iter().filter(|o| same(o)).any(|o| shape(o) != Some(target.clone())) {
+                            return None;
+                        }
+                        let mut converted = Vec::new();
+                        let mut edits = Vec::new();
+                        for member in extensions.iter().filter(|o| same(o)) {
+                            let method = member.decl.filter(|d| d.is(Kind::MethodDeclaration) && std::ptr::eq(d.file(), ctx.file))?;
+                            let first = method.params().next().filter(|p| p.has_modifier("this"))?;
+                            let text = method.text();
+                            let param_start = (first.start() - method.start()) as usize;
+                            let param_end = (first.end() - method.start()) as usize;
+                            let head = text[..param_start].replacen("static ", "", 1);
+                            let mut tail = &text[param_end..];
+                            if let Some(rest) = tail.strip_prefix(',') {
+                                tail = rest.trim_start();
+                            }
+                            converted.push(format!("{head}{tail}"));
+                            edits.push(delete(method.range()));
+                        }
+                        let receiver_param = m.params.first().and_then(|p| p.decl).filter(|d| d.is(Kind::Parameter) && std::ptr::eq(d.file(), ctx.file))?;
+                        let ty = receiver_param.ty()?;
+                        let pname = receiver_param.name()?.text().to_string();
+                        let mods = receiver_param.modifiers().map(Node::text).filter(|m| *m != "this").collect::<Vec<_>>();
+                        let receiver = if mods.is_empty() { format!("{} {pname}", ty.text()) } else { format!("{} {} {pname}", mods.join(" "), ty.text()) };
+                        let block = format!("extension({receiver}) {{ {} }}", converted.join(" "));
+                        edits.push(insert(close.start(), format!("{block} ")));
+                        Some(edits)
+                    })()
+                    .unwrap_or_default();
+                    ctx.report_fix(
+                        "ConvertToExtensionBlock",
+                        name,
+                        "Extension methods on the same type can share an `extension` block",
+                        Safety::Suggestion,
+                        edits,
+                    );
                 }
             }
         }

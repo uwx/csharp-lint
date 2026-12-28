@@ -1492,7 +1492,7 @@ fn base_default_param(ctx: &mut Ctx, node: Node) {
 
 fn captured_primary_param(ctx: &mut Ctx, node: Node) {
     let Some(list) = node.parent().filter(|p| p.is(Kind::ParameterList)) else { return };
-    let Some(ctype) = list.parent().filter(|t| t.kind().is_type_declaration() && !t.is(Kind::RecordDeclaration)) else { return };
+    let Some(ctype) = list.parent().filter(|t| t.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration])) else { return };
     let Some(local) = ctx.model.declared(node) else { return };
     let mutated =
         ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && ctype.contains(n) && n != node && access_of(n) != Use::Read);
