@@ -2725,7 +2725,7 @@ fn interface_member_ambiguity(ctx: &mut Ctx, node: Node) {
     let derived_from = |a: cslint_lint::semantic::symbol::TypeRef, b: cslint_lint::semantic::symbol::TypeRef| -> bool {
         a != b && ctx.project.all_interfaces(a.self_ty()).iter().any(|i| i.def() == Some(b))
     };
-    let mut conflict: Option<&'static str> = None;
+    let mut conflict: Option<cslint_lint::semantic::symbol::MemberRef> = None;
     'outer: for (i, a) in bases.iter().enumerate() {
         for b in bases.iter().skip(i + 1) {
             if derived_from(*a, *b) || derived_from(*b, *a) {
@@ -2734,16 +2734,36 @@ fn interface_member_ambiguity(ctx: &mut Ctx, node: Node) {
             for ma in own(*a) {
                 for mb in own(*b) {
                     if same_member_sig(ma, mb) {
-                        conflict = Some(ma.name);
+                        conflict = Some(ma);
                         break 'outer;
                     }
                 }
             }
         }
     }
-    if let Some(name) = conflict {
+    if let Some(member) = conflict {
+        if own(t).iter().any(|m| same_member_sig(*m, member)) {
+            return;
+        }
         if let Some(decl) = node.name() {
-            ctx.report("PossibleInterfaceMemberAmbiguity", decl, format!("`{name}` is inherited ambiguously through two base interfaces"));
+            let edits = member
+                .decl
+                .filter(|d| std::ptr::eq(d.file(), ctx.file))
+                .and_then(|d| {
+                    let close = node.last_leaf();
+                    if close.text() != "}" {
+                        return None;
+                    }
+                    Some(vec![insert(close.start(), format!("new {} ", d.text()))])
+                })
+                .unwrap_or_default();
+            ctx.report_fix(
+                "PossibleInterfaceMemberAmbiguity",
+                decl,
+                format!("`{}` is inherited ambiguously through two base interfaces", member.name),
+                Safety::Suggestion,
+                edits,
+            );
         }
     }
 }
