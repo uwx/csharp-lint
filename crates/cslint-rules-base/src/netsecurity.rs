@@ -11,7 +11,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         ids: &[
             "CA2300", "CA2301", "CA2302", "CA2350", "CA2351", "CA3076", "CA5361", "CA5366", "CA5369", "CA5371", "CA5373", "CA5378", "CA5380", "CA5381",
-            "CA5387", "CA5388", "CA2354", "CA5389", "CA5401", "CA5402",
+            "CA5387", "CA5388", "CA2354", "CA5389", "CA5401", "CA5402", "CA2361",
         ],
         kinds: &[Kind::InvocationExpression],
         run: calls,
@@ -21,7 +21,7 @@ pub const CHECKS: &[Check] = &[
         kinds: CREATIONS,
         run: creations,
     },
-    Check { ids: &["CA2352", "CA2353", "CA5367"], kinds: &[Kind::VariableDeclarator, Kind::PropertyDeclaration], run: serialized_members },
+    Check { ids: &["CA2352", "CA2353", "CA2362", "CA5367"], kinds: &[Kind::VariableDeclarator, Kind::PropertyDeclaration], run: serialized_members },
     Check { ids: &["CA5358", "CA5364", "CA5386", "CA5397", "CA5398"], kinds: &[Kind::MemberAccessExpression, Kind::CastExpression], run: weak_values },
     Check { ids: &["CA5359"], kinds: &[Kind::LambdaExpression, Kind::AnonymousMethodExpression], run: accepting_callback },
     Check { ids: &["CA5360"], kinds: &[Kind::MethodDeclaration, Kind::DestructorDeclaration], run: dangerous_callback },
@@ -142,6 +142,15 @@ fn calls(ctx: &mut Ctx, node: Node) {
         (("System.Data", "DataSet"), "ReadXml" | "ReadXmlSchema") => {
             if m.name == "ReadXml" {
                 ctx.report("CA2351", node, "Untrusted XML can make a `DataSet` create objects of its choice");
+                let generated = node
+                    .ancestors()
+                    .find(|a| a.is(Kind::MethodDeclaration))
+                    .and_then(|d| ctx.model.member_at(d))
+                    .filter(|d| d.name == "ReadXmlSerializable" && d.attribute("DebuggerNonUserCodeAttribute").is_some())
+                    .is_some_and(|d| d.container.attribute("DesignerCategoryAttribute").is_some());
+                if generated {
+                    ctx.report("CA2361", node, "This generated `ReadXml` reads XML that may be untrusted");
+                }
             }
             if !first.is_some_and(|e| is_xml_reader(ctx, ctx.model.ty(e))) {
                 ctx.report("CA5366", node, "Pass an `XmlReader`, which can refuse document type definitions");
@@ -337,7 +346,8 @@ fn serialized_members(ctx: &mut Ctx, node: Node) {
         return;
     }
     if serializable {
-        ctx.report("CA2352", if m.is_property() { node } else { name }, "Untrusted data can make this type create objects of its choice");
+        let id = if owner.attribute("DesignerCategoryAttribute").is_some() { "CA2362" } else { "CA2352" };
+        ctx.report(id, if m.is_property() { node } else { name }, "Untrusted data can make this type create objects of its choice");
         return;
     }
     let xml = |x: &cslint_lint::semantic::symbol::Attr| {
