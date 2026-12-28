@@ -4412,7 +4412,26 @@ fn lambda_capture_context(ctx: &mut Ctx, node: Node) {
         }
         let Some(idx) = expr.text().find("=>") else { continue };
         let start = expr.start() + idx as u32;
-        ctx.report("LambdaShouldNotCaptureContext", start..start + 2, "A lambda for a static delegate parameter must not capture context");
+        let edits = param
+            .decl
+            .filter(|d| std::ptr::eq(d.file(), ctx.file))
+            .and_then(|d| {
+                d.walk().filter(|n| n.is(Kind::Attribute)).find(|a| {
+                    a.name().is_some_and(|n| {
+                        let t = n.text();
+                        t == "RequireStaticDelegate" || t.ends_with("RequireStaticDelegateAttribute")
+                    })
+                })
+            })
+            .map(|a| vec![without_attribute(a)])
+            .unwrap_or_default();
+        ctx.report_fix(
+            "LambdaShouldNotCaptureContext",
+            start..start + 2,
+            "A lambda for a static delegate parameter must not capture context",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
