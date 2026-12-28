@@ -182,12 +182,12 @@ class Flow
     }
 
     static void Tail(int n)
-    {
+    { while (true) {
         if (n > 0)
         {
-            Tail(n - 1);
+            { n = n - 1; continue; }
         }
-    }
+    } }
 
     static void NotTail(int n)
     {
@@ -196,10 +196,10 @@ class Flow
     }
 
     static int TailReturn(int n)
-    {
+    { while (true) {
         if (n == 0) return 0;
-        return TailReturn(n - 1);
-    }
+        { n = n - 1; continue; }
+    } }
 
     static void InLoop(int n)
     {

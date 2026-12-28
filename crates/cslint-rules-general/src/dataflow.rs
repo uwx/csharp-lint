@@ -2,7 +2,7 @@
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access, access_of};
-use cslint_lint::{Check, Ctx, Safety, delete, flow, replace};
+use cslint_lint::{Check, Ctx, Safety, delete, flow, insert, replace};
 use cslint_rules_base::statements::whole_lines;
 use rustc_hash::FxHashMap;
 
@@ -135,7 +135,41 @@ fn tail_call(ctx: &mut Ctx, node: Node) {
     };
     let name = node.expr().and_then(|e| e.name().or(Some(e)));
     if let Some(n) = name.filter(|_| tail) {
-        ctx.report("TailRecursiveCall", n, format!("This recursive call to `{}` comes last and can become a loop", callee.name));
+        let message = format!("This recursive call to `{}` comes last and can become a loop", callee.name);
+        let edits = (|| {
+            if !owner.is(Kind::MethodDeclaration) && !owner.is(Kind::LocalFunctionStatement) {
+                return None;
+            }
+            let body = owner.body().filter(|b| b.is(Kind::Block))?;
+            let params: Vec<Node> = owner.params().collect();
+            if params.is_empty() || params.iter().any(|p| p.modifiers().next().is_some() || p.name().is_none()) {
+                return None;
+            }
+            let args: Vec<Node> = node.args().collect();
+            if args.len() != params.len() || args.iter().any(|a| a.name().is_some()) {
+                return None;
+            }
+            let exprs: Vec<Node> = args.iter().filter_map(|a| a.expr()).collect();
+            if exprs.len() != params.len() {
+                return None;
+            }
+            let same_call = |c: Node| ctx.model.call(c) == Some(callee);
+            if owner.walk_same_function().filter(|c| c.is(Kind::InvocationExpression) && *c != node && same_call(*c)).next().is_some() {
+                return None;
+            }
+            let names: Vec<String> = params.iter().filter_map(|p| p.name()).map(|n| n.text().to_string()).collect();
+            let values: Vec<String> = exprs.iter().map(|e| e.text().to_string()).collect();
+            let assignment =
+                if names.len() == 1 { format!("{} = {};", names[0], values[0]) } else { format!("({}) = ({});", names.join(", "), values.join(", ")) };
+            let replacement = format!("{{ {assignment} continue; }}");
+            let close = body.last_leaf();
+            if close.text() != "}" {
+                return None;
+            }
+            Some(vec![insert(body.start() + 1, " while (true) {"), insert(close.start(), "} "), replace(statement, replacement)])
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("TailRecursiveCall", n, message, Safety::Suggestion, edits);
     }
 }
 
