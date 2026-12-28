@@ -175,9 +175,38 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
     let takes = |m: MemberRef| m.params.first().is_some_and(|p| p.ty.same(managed));
     let missing_out = out && !method("ConvertToUnmanaged").is_some_and(takes);
     let missing_back = back && !["ConvertToManaged", "ConvertToManagedFinally"].iter().any(|n| method(n).is_some_and(|m| m.ty.same(managed)));
+    let special = managed.special();
+    let simple = special.is_numeric() && special != cslint_lint::semantic::symbol::Special::Decimal
+        || matches!(special, cslint_lint::semantic::symbol::Special::Boolean | cslint_lint::semantic::symbol::Special::Char);
     for (missing, name) in [(missing_out, "ConvertToUnmanaged"), (missing_back, "ConvertToManaged")] {
         if missing {
-            ctx.report("SYSLIB1057", at, format!("`{}` needs a method `{name}` for `{}`", shape.name, managed.display()));
+            let edits = if simple && std::ptr::eq(node.file(), ctx.file) {
+                shape
+                    .decls
+                    .get()
+                    .and_then(|d| d.first())
+                    .filter(|owner| std::ptr::eq(owner.file(), ctx.file))
+                    .and_then(|owner| {
+                        let close = owner.last_leaf();
+                        if close.text() != "}" {
+                            return None;
+                        }
+                        let ty = cslint_rules_base::edits::spell_type(ctx, at, managed);
+                        let out = format!("public static {ty} ConvertToUnmanaged({ty} managed) => managed;");
+                        let back = format!("public static {ty} ConvertToManaged({ty} unmanaged) => unmanaged;");
+                        let members: Vec<String> =
+                            [(missing_out, &out), (missing_back, &back)].into_iter().filter_map(|(needed, text)| needed.then(|| text.clone())).collect();
+                        let mut edits = cslint_rules_base::edits::new_members(ctx, *owner, &members);
+                        if edits.is_empty() {
+                            edits.push(insert(close.start(), format!("{} ", members.join(" "))));
+                        }
+                        Some(edits)
+                    })
+                    .unwrap_or_default()
+            } else {
+                vec![]
+            };
+            ctx.report_fix("SYSLIB1057", at, format!("`{}` needs a method `{name}` for `{}`", shape.name, managed.display()), Safety::Suggestion, edits);
         }
     }
 }
