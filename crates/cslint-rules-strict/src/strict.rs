@@ -6778,7 +6778,20 @@ fn struct_member_modification(ctx: &mut Ctx, node: Node) {
     }
     let Sym::Member(m) = ctx.model.sym(receiver) else { return };
     if m.is_field() && m.flags.has(Flags::READONLY) && (m.ty.is_type_param() || m.ty.is_value_type()) {
-        ctx.report("PossibleStructMemberModificationOfNonVariableStruct", receiver, "The written value may be lost if the qualifier is a struct copy");
+        let edits = m
+            .decl
+            .and_then(|d| d.ancestors().find(|a| a.is(Kind::FieldDeclaration)))
+            .filter(|d| std::ptr::eq(d.file(), ctx.file))
+            .and_then(|d| d.modifiers().find(|x| x.text() == "readonly"))
+            .map(|m| vec![without_word(m)])
+            .unwrap_or_default();
+        ctx.report_fix(
+            "PossibleStructMemberModificationOfNonVariableStruct",
+            receiver,
+            "The written value may be lost if the qualifier is a struct copy",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
