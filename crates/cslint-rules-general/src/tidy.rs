@@ -1204,8 +1204,9 @@ fn stream_read_ignored(ctx: &mut Ctx, node: Node) {
     let stream = ctx.project.base_chain(m.container.self_ty()).any(|t| t.is_named("System.IO", "Stream", 0));
     if stream && m.name == "Read" && m.ty.is(Special::Int32) {
         if let Some(name) = callee.name() {
-            ctx.report("StreamReadReturnValueIgnored", name, "`Read` can return fewer bytes than asked for");
-            ctx.report("MustUseReturnValue", name, "The number of bytes read is ignored");
+            let edits = vec![replace(node, format!("_ = {};", call.text()))];
+            ctx.report_fix("StreamReadReturnValueIgnored", name, "`Read` can return fewer bytes than asked for", Safety::Safe, edits.clone());
+            ctx.report_fix("MustUseReturnValue", name, "The number of bytes read is ignored", Safety::Safe, edits);
         }
     }
 }
