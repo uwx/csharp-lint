@@ -12,6 +12,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1027", "CA1700"], kinds: &[Kind::EnumDeclaration], run: enums },
     Check { ids: &["CA1043"], kinds: &[Kind::IndexerDeclaration], run: indexer_argument },
     Check { ids: &["CA1054", "CA1055", "CA1056"], kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::PropertyDeclaration], run: text_uris },
+    Check { ids: &["CA2226"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: operator_symmetry },
     Check { ids: &["CA1058", "CA1844", "CA2237"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: bases },
     Check { ids: &["CA1508"], kinds: &[Kind::CompilationUnit], run: dead_conditions },
     Check { ids: &["CA1517"], kinds: &[Kind::Parameter], run: read_only_span },
@@ -202,6 +203,57 @@ fn uri_overload(ctx: &Ctx, node: Node, m: MemberRef, index: usize) -> Option<Vec
     let nl = ctx.file.newline();
     let indent = ctx.file.indent_at(node.start());
     Some(vec![cslint_lint::insert(node.end(), format!("{nl}{indent}{declaration}"))])
+}
+
+fn operator_symmetry(ctx: &mut Ctx, node: Node) {
+    let Some(t) = ctx.model.type_at(node) else { return };
+    let ops: Vec<MemberRef> =
+        t.members().all.iter().copied().filter(|m| m.kind == MemberKind::Operator && m.params.len() == 2 && m.ty.special() == Special::Boolean).collect();
+    let name_of = |m: MemberRef| match m.name {
+        "op_Equality" => "==",
+        "op_Inequality" => "!=",
+        "op_LessThan" => "<",
+        "op_GreaterThan" => ">",
+        "op_LessThanOrEqual" => "<=",
+        "op_GreaterThanOrEqual" => ">=",
+        _ => "",
+    };
+    let pairs = [("==", "!="), ("!=", "=="), ("<", ">"), (">", "<"), ("<=", ">="), (">=", "<=")];
+    for (name, other) in pairs {
+        for m in ops.iter().copied().filter(|m| name_of(m) == name) {
+            let has = ops
+                .iter()
+                .any(|o| name_of(*o) == other && o.params.iter().zip(m.params.iter()).all(|(a, b)| a.ty.same(b.ty)) && o.params.len() == m.params.len());
+            if has {
+                continue;
+            }
+            let Some(decl) = m.decl.filter(|d| d.is(Kind::OperatorDeclaration) && std::ptr::eq(d.file(), ctx.file)) else { continue };
+            let Some(keyword) = decl.leaves().find(|l| l.text() == "operator") else { continue };
+            if keyword.next_leaf().is_some_and(|l| l.text() == "checked") {
+                continue;
+            }
+            let prefix = ctx.file.slice(decl.start()..keyword.start());
+            let params: Vec<Node> = decl.params().collect();
+            let Some(a) = params.first().copied().and_then(Node::name).map(Node::text) else { continue };
+            let Some(b) = params.get(1).copied().and_then(Node::name).map(Node::text) else { continue };
+            let body = match name {
+                "==" => format!("!({a} == {b})"),
+                "!=" => format!("!({a} != {b})"),
+                "<" => format!("{b} > {a}"),
+                ">" => format!("{b} < {a}"),
+                "<=" => format!("{b} >= {a}"),
+                ">=" => format!("{b} <= {a}"),
+                _ => continue,
+            };
+            let rendered = params.iter().map(|p| p.text()).collect::<Vec<_>>().join(", ");
+            let declaration = format!("{prefix}operator {other}({rendered}) => {body};");
+            let nl = ctx.file.newline();
+            let indent = ctx.file.indent_at(decl.start());
+            let edits = vec![cslint_lint::insert(decl.end(), format!("{nl}{indent}{declaration}"))];
+            let message = format!("Add the matching `{other}` operator");
+            ctx.report_fix("CA2226", keyword, message, Safety::Suggestion, edits);
+        }
+    }
 }
 
 fn bases(ctx: &mut Ctx, node: Node) {
