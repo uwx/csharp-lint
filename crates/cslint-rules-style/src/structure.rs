@@ -2,14 +2,14 @@
 use cslint_lint::semantic::bind::{LocalKind, Sym};
 use cslint_lint::semantic::symbol::Const;
 use cslint_lint::semantic::symbol::Special;
-use cslint_lint::semantic::world::Named;
+use cslint_lint::semantic::world::{Named, UsingTarget};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, insert, replace};
 
 pub const CHECKS: &[Check] = &[
     Check { ids: &["ArrangeRedundantParentheses", "IDE0047"], kinds: &[Kind::ParenthesizedExpression], run: parentheses },
     Check {
-        ids: &["RedundantNameQualifier", "RedundantBaseQualifier"],
+        ids: &["RedundantNameQualifier", "RedundantBaseQualifier", "UseSymbolAlias"],
         kinds: &[Kind::QualifiedName, Kind::MemberAccessExpression, Kind::AliasQualifiedName],
         run: name_qualifier,
     },
@@ -110,8 +110,40 @@ fn parentheses(ctx: &mut Ctx, node: Node) {
     }
 }
 
+fn use_symbol_alias(ctx: &mut Ctx, node: Node) -> bool {
+    if node.ancestor(Kind::UsingDirective).is_some() {
+        return false;
+    }
+    let sym = ctx.model.sym(node);
+    let ty = if matches!(sym, Sym::Type(_)) { Some(ctx.model.ty(node)) } else { None };
+    let mut scope = Some(ctx.project.scope_at(node));
+    while let Some(i) = scope {
+        let Some(s) = ctx.project.scopes_of(node.file()).get(i) else { break };
+        for u in s.usings.get().into_iter().flatten() {
+            let Some(alias) = u.alias else { continue };
+            if node.text() == alias || node.text().len() <= alias.len() {
+                continue;
+            }
+            let same = match (&sym, &u.target, ty) {
+                (Sym::Namespace(n), UsingTarget::Namespace(target), _) => n == target,
+                (Sym::Type(_), UsingTarget::Type(target), Some(t)) => t.is_known() && t.same(*target),
+                _ => false,
+            };
+            if same {
+                ctx.report_fix("UseSymbolAlias", node, format!("The alias `{alias}` already names this symbol"), Safety::Safe, vec![replace(node, alias)]);
+                return true;
+            }
+        }
+        scope = s.parent;
+    }
+    false
+}
+
 fn name_qualifier(ctx: &mut Ctx, node: Node) {
     let Some(name) = node.name() else { return };
+    if use_symbol_alias(ctx, node) {
+        return;
+    }
     if node.is(Kind::MemberAccessExpression) && node.expr().is_some_and(|e| e.is(Kind::Base)) {
         redundant_base(ctx, node, name);
         return;
