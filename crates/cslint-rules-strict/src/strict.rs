@@ -156,6 +156,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["RedundantOverflowCheckingContext"], kinds: &[Kind::CheckedExpression, Kind::CheckedStatement], run: redundant_overflow_context },
     Check { ids: &["ReplaceObjectPatternWithVarPattern"], kinds: &[Kind::IsPatternExpression], run: object_pattern_to_var },
     Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
+    Check { ids: &["ByRefArgumentIsVolatileField"], kinds: &[Kind::Argument], run: volatile_by_ref },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
     Check { ids: &["NotResolvedInText"], kinds: &[Kind::Attribute], run: not_resolved_in_text },
@@ -2447,6 +2448,34 @@ fn zero_value_expression(ctx: &Ctx, expr: Node) -> bool {
     }
     let zero = |n: Option<Node>| n.and_then(|n| ctx.model.constant(n)).is_some_and(cslint_lint::semantic::symbol::Const::is_zero);
     zero(expr.left()) || zero(expr.right())
+}
+
+fn volatile_by_ref(ctx: &mut Ctx, node: Node) {
+    if !(node.has_modifier("ref") || node.has_modifier("out")) {
+        return;
+    }
+    let Some(expr) = node.expr().filter(|e| e.is(Kind::Identifier)) else { return };
+    let Some(member) = ctx.model.member(expr).filter(|m| m.is_field() && m.flags.has(Flags::VOLATILE)) else { return };
+    let Some(call) = node.ancestors().find(|a| a.is(Kind::InvocationExpression)) else { return };
+    if let Some(m) = ctx.model.call(call) {
+        if m.container.is_named("System.Threading", "Interlocked") || m.container.is_named("System.Threading", "Volatile") {
+            return;
+        }
+    }
+    let Some(stmt) =
+        node.ancestors().take_while(|a| !a.kind().is_function_boundary()).find(|a| a.parent().is_some_and(|p| p.is_any(&[Kind::Block, Kind::SwitchSection])))
+    else {
+        return;
+    };
+    let name = cslint_rules_base::edits::fresh_name(node, "value");
+    let edits = vec![insert(stmt.start(), format!("var {name} = {}; ", expr.text())), replace(expr, name)];
+    ctx.report_fix(
+        "ByRefArgumentIsVolatileField",
+        node,
+        format!("Passing volatile field `{}` by reference drops its guarantees", member.name),
+        Safety::Suggestion,
+        edits,
+    );
 }
 
 fn long_literal_suffix(ctx: &mut Ctx, node: Node) {
