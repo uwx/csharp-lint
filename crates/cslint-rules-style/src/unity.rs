@@ -43,6 +43,7 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::Attribute],
         run: attributes,
     },
+    Check { ids: &["Unity.ParameterNotDerivedFromComponent"], kinds: &[Kind::MethodDeclaration], run: draw_gizmo_parameter },
     Check { ids: &["Unity.DuplicateShortcut"], kinds: &[Kind::CompilationUnit], run: shortcuts },
     Check { ids: &["Unity.PerformanceCriticalCodeCameraMain", "Unity.PerformanceCriticalCodeInvocation"], kinds: NAMES, run: frequent_calls },
     Check {
@@ -83,6 +84,20 @@ pub const CHECKS: &[Check] = &[
         run: burst_load,
     },
 ];
+
+fn draw_gizmo_parameter(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.member_at(node) else { return };
+    if !m.attributes().iter().any(|a| a.ty.def().is_some_and(|d| d.namespace == "UnityEditor" && matches!(d.name, "DrawGizmo" | "DrawGizmoAttribute"))) {
+        return;
+    }
+    let Some(param) = m.params.first() else { return };
+    let Some(ty) = param.ty.def() else { return };
+    if derives(ctx.project, ty, "UnityEngine", "Component") {
+        return;
+    }
+    let range = node.params().next().and_then(|p| p.find(Kind::Identifier).map(Node::range)).unwrap_or_else(|| node.name().map_or(node.range(), Node::range));
+    ctx.report("Unity.ParameterNotDerivedFromComponent", range, "`DrawGizmo` expects its first parameter to derive from `Component`");
+}
 
 fn literal(ctx: &Ctx, call: Node) -> Option<(Node, &'static str)> {
     let e = call.args().next()?.expr()?.unparen();
