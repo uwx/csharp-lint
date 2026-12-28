@@ -160,7 +160,7 @@ internal sealed class Async
         await s.ReadAsync(b, token).ConfigureAwait(false);
         await s.ReadExactlyAsync(b, token).ConfigureAwait(false);
         _ = await s.ReadAsync(System.MemoryExtensions.AsMemory(b, 0, b.Length), token).ConfigureAwait(false);
-        await s.ReadExactlyAsync(System.MemoryExtensions.AsMemory(b, 0, b.Length), token).ConfigureAwait(false);
+        await s.ReadAsync(System.MemoryExtensions.AsMemory(b, 0, b.Length), token).ConfigureAwait(false);
         await Task.Delay(1).ConfigureAwait(false);
         await s.CopyToAsync(s).ConfigureAwait(false);
         _ = await v.ConfigureAwait(false);

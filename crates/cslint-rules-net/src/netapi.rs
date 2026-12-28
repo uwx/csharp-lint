@@ -153,17 +153,20 @@ fn calls(ctx: &mut Ctx, node: Node) {
             ctx.report_fix("CA1835", node, "The `Memory<byte>` overload avoids an allocation", Safety::Safe, edits);
         }
         // A short read goes unnoticed when the count is thrown away.
-        let discarded =
-            node.parent().map(|p| if p.is(Kind::AwaitExpression) { p.parent().unwrap_or(p) } else { p }).is_some_and(|p| p.is(Kind::ExpressionStatement));
-        if stream && discarded && matches!(m.name, "Read" | "ReadAsync") {
+        let statement =
+            node.parent().map(|p| if p.is(Kind::AwaitExpression) { p.parent().unwrap_or(p) } else { p }).filter(|p| p.is(Kind::ExpressionStatement));
+        if stream && statement.is_some() && matches!(m.name, "Read" | "ReadAsync") {
             let replacement = if m.name == "Read" { "ReadExactly" } else { "ReadExactlyAsync" };
             let exists = ctx.project.find_type("System.IO", "Stream", 0).is_some_and(|t| !t.members().named(replacement).is_empty());
-            let edits = node
-                .expr()
-                .filter(|c| c.is(Kind::MemberAccessExpression))
-                .and_then(|c| c.name())
-                .filter(|_| exists)
-                .map(|n| vec![replace(n, replacement)])
+            let edits = statement
+                .filter(|s| std::ptr::eq(s.file(), ctx.file) && exists)
+                .and_then(|stmt| {
+                    let method = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)).and_then(|c| c.name())?;
+                    let offset = (method.start() - stmt.start()) as usize;
+                    let mut text = stmt.text().to_string();
+                    text.replace_range(offset..offset + method.text().len(), replacement);
+                    Some(vec![replace(stmt, text)])
+                })
                 .unwrap_or_default();
             ctx.report_fix("CA2022", node, format!("`{}` may read fewer bytes than asked for", m.name), Safety::Suggestion, edits);
         }
