@@ -6496,7 +6496,12 @@ fn not_disposed_resource(ctx: &mut Ctx, node: Node) {
     }
     if !disposed {
         if let Some(name) = node.name() {
-            ctx.report("NotDisposedResource", name, format!("Resource `{}` is never disposed", local.name));
+            let statement = node.parent().and_then(Node::parent).filter(|s| s.is(Kind::LocalDeclarationStatement));
+            let async_using = ctx.project.implements(local.ty, "System", "IDisposable", 0).is_none()
+                && ctx.project.implements(local.ty, "System", "IAsyncDisposable", 0).is_some()
+                && statement.is_some_and(|s| s.ancestors().find(|a| a.kind().is_function_boundary()).is_some_and(|f| f.has_modifier("async")));
+            let edits = statement.map(|s| vec![insert(s.start(), if async_using { "await using " } else { "using " })]).unwrap_or_default();
+            ctx.report_fix("NotDisposedResource", name, format!("Resource `{}` is never disposed", local.name), Safety::Suggestion, edits);
         }
     }
 }
