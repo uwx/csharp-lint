@@ -2,7 +2,7 @@
 use cslint_lint::semantic::symbol::{Access, Attr, AttrValue, Const, MemberKind};
 use cslint_lint::semantic::ty::Ty;
 use cslint_lint::syntax::{Field, Kind, Node};
-use cslint_lint::{Check, Ctx, Safety, delete};
+use cslint_lint::{Check, Ctx, Safety, delete, insert};
 use cslint_rules_style::codestyle::is_captured_name_only;
 
 const TYPES: &[Kind] = &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::InterfaceDeclaration, Kind::RecordDeclaration];
@@ -133,11 +133,44 @@ fn required_base(ctx: &mut Ctx, node: Node) {
             if !inherits {
                 let keyword = name.prev_leaf().unwrap_or(name);
                 let end = node.find(Kind::BaseList).map_or(name.end(), Node::end);
-                ctx.report(
-                    "RequiredBaseTypesIsNotInherited",
-                    keyword.start()..end,
-                    format!("`{}` is meant for types derived from `{}`", d.name, base.display()),
-                );
+                let message = format!("`{}` is meant for types derived from `{}`", d.name, base.display());
+                let special = base.def().filter(|b| b.namespace == "System" && b.arity == 0 && matches!(b.name, "IDisposable" | "IAsyncDisposable"));
+                let edits = special
+                    .filter(|_| !t.is_interface() && !t.is_static() && !t.is_enum() && !t.is_delegate())
+                    .and_then(|b| {
+                        let has =
+                            |n: &str| t.members().named(n).iter().any(|m| m.params.is_empty() && m.access == Access::Public && m.explicit_interface.is_none());
+                        let method = match b.name {
+                            "IDisposable" if !has("Dispose") => Some("public void Dispose() { }".to_string()),
+                            "IAsyncDisposable" if !has("DisposeAsync") => {
+                                Some("public System.Threading.Tasks.ValueTask DisposeAsync() => default;".to_string())
+                            }
+                            _ => None,
+                        };
+                        let base_text = cslint_rules_base::edits::spell_type(ctx, node, *base);
+                        let mut edits = match node.find(Kind::BaseList) {
+                            Some(list) => vec![insert(list.end(), format!(", {base_text}"))],
+                            None => node
+                                .child(Field::Parameters)
+                                .or_else(|| node.child(Field::TypeParameters))
+                                .or(Some(name))
+                                .map(|at| vec![insert(at.end(), format!(" : {base_text}"))])
+                                .unwrap_or_default(),
+                        };
+                        if edits.is_empty() {
+                            return None;
+                        }
+                        if let Some(method) = method {
+                            let added = cslint_rules_base::edits::new_members(ctx, node, &[method]);
+                            if added.is_empty() {
+                                return None;
+                            }
+                            edits.extend(added);
+                        }
+                        Some(edits)
+                    })
+                    .unwrap_or_default();
+                ctx.report_fix("RequiredBaseTypesIsNotInherited", keyword.start()..end, message, Safety::Suggestion, edits);
             }
         }
     }
