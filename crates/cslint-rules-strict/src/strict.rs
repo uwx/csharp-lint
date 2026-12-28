@@ -892,7 +892,13 @@ fn operation_contract(ctx: &mut Ctx, node: Node) {
             let compact: String = a.text().chars().filter(|c| !c.is_whitespace()).collect();
             if compact.contains("IsOneWay=true") && !m.ty.is_void() {
                 if let Some(ty) = node.ty() {
-                    ctx.report("OneWayOperationContractWithReturnType", ty, "A one-way operation cannot return a value");
+                    let edits = a
+                        .walk()
+                        .filter(|n| n.is(Kind::AttributeArgument))
+                        .find(|arg| arg.text().chars().filter(|c| !c.is_whitespace()).collect::<String>().contains("IsOneWay=true"))
+                        .map(|arg| vec![without_element(arg)])
+                        .unwrap_or_default();
+                    ctx.report_fix("OneWayOperationContractWithReturnType", ty, "A one-way operation cannot return a value", Safety::Suggestion, edits);
                 }
             }
         }
@@ -6045,7 +6051,15 @@ fn move_variable_into_loop_condition(ctx: &mut Ctx, node: Node) {
         return;
     }
     if let Some(name) = node.name() {
-        ctx.report("MoveVariableDeclarationInsideLoopCondition", name, "Declare this variable directly in the loop condition");
+        let edits = if local.ty.is_reference_type() && !local.ty.is_type_param() {
+            assign
+                .right()
+                .map(|value| vec![replace(cond, format!("{} is {{ }} {}", value.text(), name.text())), delete(whole_lines(local_decl))])
+                .unwrap_or_default()
+        } else {
+            vec![]
+        };
+        ctx.report_fix("MoveVariableDeclarationInsideLoopCondition", name, "Declare this variable directly in the loop condition", Safety::Safe, edits);
     }
 }
 
