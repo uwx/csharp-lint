@@ -39,6 +39,7 @@ pub const CHECKS: &[Check] = &[
             "Unity.RedundantFormerlySerializedAsAttribute",
             "Unity.PossibleMisapplicationOfAttributeToMultipleFields",
             "Unity.RedundantInitializeOnLoadAttribute",
+            "Unity.RedundantAttributeOnTarget",
         ],
         kinds: &[Kind::Attribute],
         run: attributes,
@@ -563,6 +564,47 @@ fn attributes(ctx: &mut Ctx, node: Node) {
     let list = node.parent().filter(|l| l.find_all(Kind::Attribute).count() == 1);
     let whole = list.unwrap_or(node);
     let edits = if list.is_some() { vec![delete(whole.start()..whole.next_leaf().map_or(whole.end(), Node::start))] } else { vec![] };
+    let attr = d.name.strip_suffix("Attribute").unwrap_or(d.name);
+    let expected = match (d.namespace, attr) {
+        (
+            "UnityEngine",
+            "SerializeField" | "HideInInspector" | "Range" | "Min" | "Header" | "Space" | "Tooltip" | "Multiline" | "TextArea" | "ColorUsage" | "GradientUsage"
+            | "SerializeReference",
+        )
+        | ("UnityEngine.Serialization", "FormerlySerializedAs") => "field",
+        ("UnityEngine", "ContextMenu" | "RuntimeInitializeOnLoadMethod")
+        | ("UnityEditor", "InitializeOnLoadMethod" | "MenuItem")
+        | ("UnityEditor.Callbacks", "DidReloadScripts")
+        | ("UnityEditor", "DrawGizmo") => "method",
+        (
+            "UnityEngine",
+            "ExecuteInEditMode"
+            | "ExecuteAlways"
+            | "RequireComponent"
+            | "AddComponentMenu"
+            | "DisallowMultipleComponent"
+            | "SelectionBase"
+            | "HelpURL"
+            | "CreateAssetMenu",
+        )
+        | ("UnityEditor", "CustomEditor" | "CanEditMultipleObjects") => "class",
+        _ => "",
+    };
+    if !expected.is_empty() {
+        let actual = if owner.is(Kind::FieldDeclaration) {
+            "field"
+        } else if owner.is_any(&[Kind::MethodDeclaration, Kind::ConstructorDeclaration]) {
+            "method"
+        } else if owner.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration]) {
+            "class"
+        } else {
+            "other"
+        };
+        if actual != expected {
+            ctx.report_fix("Unity.RedundantAttributeOnTarget", node, format!("Unity ignores `{}` on this declaration", d.name), Safety::Safe, edits.clone());
+            return;
+        }
+    }
     if (d.namespace, d.name) == ("UnityEditor", "InitializeOnLoadAttribute") {
         let runs = ctx.model.type_at(owner).is_some_and(|t| t.members().all.iter().any(|m| m.kind == MemberKind::Constructor && m.is_static()));
         let starts = owner.walk().any(|n| n.is(Kind::ConstructorDeclaration) && n.has_modifier("static"));
