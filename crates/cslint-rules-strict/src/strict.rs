@@ -277,7 +277,11 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration],
         run: inconsistent_lock_order,
     },
-    Check { ids: &["ReadAccessInDoubleCheckLocking"], kinds: &[Kind::LockStatement], run: read_access_double_check },
+    Check {
+        ids: &["ReadAccessInDoubleCheckLocking", "NonVolatileFieldInDoubleCheckLocking", "PossibleMultipleWriteAccessInDoubleCheckLocking"],
+        kinds: &[Kind::LockStatement],
+        run: read_access_double_check,
+    },
     Check { ids: &["RedundantOverload.Global", "RedundantOverload.Local"], kinds: &[Kind::MethodDeclaration], run: redundant_overload },
     Check { ids: &["UseFormatSpecifierInFormatString"], kinds: &[Kind::InvocationExpression], run: format_specifier_in_string },
     Check { ids: &["ConvertClosureToMethodGroup"], kinds: &[Kind::LambdaExpression, Kind::AnonymousMethodExpression], run: convert_closure_method_group },
@@ -5597,6 +5601,17 @@ fn read_access_double_check(ctx: &mut Ctx, node: Node) {
             .any(|x| x.is(Kind::IfStatement) && x.start() < node.start() && x.condition().is_some_and(|c| lock_body_mentions_field(ctx, c, m)));
         if !inner_check || !outer_check {
             continue;
+        }
+        let writes = body
+            .walk()
+            .filter(|x| x.is(Kind::AssignmentExpression) && x.op() == "=" && x.left().map(Node::unparen).is_some_and(|l| ctx.model.sym(l) == Sym::Member(m)))
+            .count();
+        if !m.flags.has(Flags::VOLATILE) || writes > 1 {
+            ctx.report(
+                "PossibleMultipleWriteAccessInDoubleCheckLocking",
+                left.range(),
+                "The checked field must be volatile or assigned from a local after a memory barrier",
+            );
         }
         for (r, ri) in ctx.model.nodes() {
             if ri.sym == Sym::Member(m) && r.is(Kind::Identifier) && r.start() > n.end() && body.contains(r) && access_of(r) == Use::Read {
