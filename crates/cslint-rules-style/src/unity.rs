@@ -21,6 +21,8 @@ pub const CHECKS: &[Check] = &[
         ids: &[
             "Unity.PreferGenericMethodOverload",
             "Unity.UnresolvedComponentOrScriptableObject",
+            "Unity.ExpectedComponent",
+            "Unity.ExpectedScriptableObject",
             "Unity.IncorrectMethodSignatureInStringLiteral",
             "Unity.PreferNonAllocApi",
             "Unity.PropertyDrawerOnGUIBase",
@@ -237,12 +239,16 @@ fn late_parent(ctx: &mut Ctx, node: Node) {
 }
 
 /// The component or asset class a string names.
-fn class_named(ctx: &Ctx, name: &str, base: &str) -> Option<TypeRef> {
+fn type_named(ctx: &Ctx, name: &str) -> Option<TypeRef> {
     let (namespace, short) = name.rsplit_once('.').unwrap_or(("", name));
-    let found = |t: TypeRef| derives(ctx.project, t, "UnityEngine", base);
-    let own =
-        ctx.project.types.get().into_iter().flatten().copied().find(|t| t.name == short && (namespace.is_empty() || t.namespace == namespace) && found(t));
-    own.or_else(|| ctx.project.find_type(if namespace.is_empty() { "UnityEngine" } else { namespace }, short, 0).filter(|t| found(t)))
+    ctx.project
+        .types
+        .get()
+        .into_iter()
+        .flatten()
+        .copied()
+        .find(|t| t.name == short && (namespace.is_empty() || t.namespace == namespace))
+        .or_else(|| ctx.project.find_type(if namespace.is_empty() { "UnityEngine" } else { namespace }, short, 0))
 }
 
 fn calls(ctx: &mut Ctx, node: Node) {
@@ -252,8 +258,8 @@ fn calls(ctx: &mut Ctx, node: Node) {
         ("UnityEngine", "GameObject" | "Component" | "ScriptableObject", "GetComponent" | "AddComponent" | "CreateInstance") => {
             let Some((e, text)) = literal(ctx, node) else { return };
             let base = if m.name == "CreateInstance" { "ScriptableObject" } else { "Component" };
-            match class_named(ctx, text, base) {
-                Some(t) => {
+            match type_named(ctx, text) {
+                Some(t) if derives(ctx.project, t, "UnityEngine", base) => {
                     let visible = ctx.model.enclosing_type(node).is_some_and(|c| c.namespace == t.namespace) || t.namespace == "UnityEngine";
                     let edits =
                         if visible && name.is(Kind::Identifier) { vec![insert(name.end(), format!("<{}>", t.name)), delete(e.range())] } else { vec![] };
@@ -264,6 +270,16 @@ fn calls(ctx: &mut Ctx, node: Node) {
                         Safety::Suggestion,
                         edits,
                     );
+                }
+                Some(t) => {
+                    let (id, expected) = if m.name == "CreateInstance" {
+                        ("Unity.ExpectedScriptableObject", "ScriptableObject")
+                    } else if t.is_source() {
+                        ("Unity.ExpectedComponent", "MonoBehaviour")
+                    } else {
+                        ("Unity.ExpectedComponent", "Component")
+                    };
+                    ctx.report(id, content(e), format!("`{}` is not a `{expected}`", t.name));
                 }
                 None => ctx.report("Unity.UnresolvedComponentOrScriptableObject", content(e), format!("There is no `{base}` called `{text}`")),
             }
