@@ -100,7 +100,7 @@ internal static class NativeP { [DllImport("x")] internal static extern IntPtr G
 public class Ch { public Ch? N; public int V; public static void F(Ch a, Ch b, int i, int[] arr) { ArgumentNullException.ThrowIfNull(a); a.N = a = b; a.V = i = 1; a = b = a; arr[i] = i = 2; b.N!.N = b = a; a.N = b = a; Console.WriteLine($"{a}{b}{i}{arr}"); } }
 public static class Lst { public static void A(string p, IEnumerable<int> e, Regex r, string s, Task t) { foreach (var x in e) { } foreach (var x in e.AsParallel().Where(y => y > 1)) { } foreach (var x in e.Where(y => y > 1)) { }
   Console.WriteLine(Path.Combine(p, "a", "b")); Console.WriteLine(Path.Combine("a", p, "a")); Console.WriteLine(Path.Join(p, "a", "b")); Console.WriteLine(Path.Join(Path.Combine(p, "a"), "b"));
-  if (r.Match(s) is { Success: true } match102) { var m = match102; Console.WriteLine(m); } if (Regex.Match(s, "a") is { Success: true } match102) { Console.WriteLine(match102.Value); } }
+  if (r.Match(s) is { Success: true } match12106) { var m = match12106; Console.WriteLine(m); } if (Regex.Match(s, "a") is { Success: true } match12170) { Console.WriteLine(match12170.Value); } }
   public static async Task B(Task t) { await Task.WhenAny(t, Task.Delay(100)).ConfigureAwait(false); var d = Task.Delay(5); if (await Task.WhenAny(t, d).ConfigureAwait(false) == d) { Console.WriteLine(); } await Task.WhenAll(new[] { t }).ConfigureAwait(false); Task.WaitAll(new[] { t }); }
   public static Task C() { using var m = new MemoryStream(); return Task.Run(() => m.WriteByte(1)); }
 }

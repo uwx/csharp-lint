@@ -8,14 +8,14 @@ public static class Regexes
 {
     public static void Run(Regex r, string s)
     {
-        if (r.Match(s) is { Success: true } match10)
+        if (r.Match(s) is { Success: true } match183)
         {
-            var m = match10;
+            var m = match183;
             Console.WriteLine(m);
         }
-        if (Regex.Match(s, "a") is { Success: true } match15)
+        if (Regex.Match(s, "a") is { Success: true } match295)
         {
-            Console.WriteLine(match15.Value);
+            Console.WriteLine(match295.Value);
         }
     }
 }

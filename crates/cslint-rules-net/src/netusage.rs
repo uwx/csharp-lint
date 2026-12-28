@@ -260,7 +260,7 @@ fn conditions(ctx: &mut Ctx, node: Node) {
             })
             .collect();
         if !repeated.is_empty() {
-            let name = cslint_rules_base::edits::fresh_name(condition, &format!("match{}", condition.line()));
+            let name = cslint_rules_base::edits::fresh_name(condition, &format!("match{}", condition.start()));
             let call = format!("{} is {{ Success: true }} {name}", repeated[0].text());
             let mut edits = vec![replace(condition, call)];
             edits.extend(repeated.iter().map(|n| replace(*n, name.as_str())));
