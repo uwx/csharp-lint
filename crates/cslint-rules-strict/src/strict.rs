@@ -278,7 +278,7 @@ pub const CHECKS: &[Check] = &[
         run: inconsistent_lock_order,
     },
     Check {
-        ids: &["ReadAccessInDoubleCheckLocking", "NonVolatileFieldInDoubleCheckLocking", "PossibleMultipleWriteAccessInDoubleCheckLocking"],
+        ids: &["ReadAccessInDoubleCheckLocking", "PossibleMultipleWriteAccessInDoubleCheckLocking"],
         kinds: &[Kind::LockStatement],
         run: read_access_double_check,
     },
