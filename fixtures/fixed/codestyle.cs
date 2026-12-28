@@ -162,7 +162,7 @@ namespace Styles
         private void PrivateUnusedParameter(int unused) { }
         public void Nullables(int? n, Animal a) { var v = n ?? 0; if (a is Animal { Next.Age: 1 }) { Console.WriteLine(v); } PrivateUnusedParameter(1); s_counter++; }
         public string Interp(int n) { return "a" + n.ToString() + "b"; }
-        public byte[] Bytes() { return [65, 66, 67]; }
+        public byte[] Bytes() { return "ABC"u8.ToArray(); }
         public IEnumerable<int> Query(List<int> xs) { return xs.Where(x => x > 1).ToList().Select(x => x); }
         public bool AnyMatch(List<int> xs) { return xs.Any(x => x > 1); }
         public int[] Arr() { return []; }

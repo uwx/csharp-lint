@@ -1608,7 +1608,17 @@ fn arrays(ctx: &mut Ctx, node: Node) {
     }
     let ascii = !values.is_empty() && values.iter().all(|v| ctx.model.constant(*v).and_then(Const::as_int).is_some_and(|c| (32..127).contains(&c)));
     if element.is(Special::Byte) && ascii && !bare && prefers(ctx, "csharp_style_prefer_utf8_string_literals", true) {
-        ctx.report("IDE0230", node.first_leaf(), "These bytes are text; use a UTF-8 literal");
+        let mut text = String::from("\"");
+        for v in &values {
+            let c = ctx.model.constant(*v).and_then(Const::as_int).and_then(|i| u8::try_from(i).ok()).unwrap_or(0);
+            match c {
+                b'"' => text.push_str("\\\""),
+                b'\\' => text.push_str("\\\\"),
+                _ => text.push(c as char),
+            }
+        }
+        text.push_str("\"u8.ToArray()");
+        ctx.report_fix("IDE0230", node.first_leaf(), "These bytes are text; use a UTF-8 literal", Safety::Safe, vec![replace(node, text)]);
     }
 }
 

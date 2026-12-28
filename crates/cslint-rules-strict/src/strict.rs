@@ -3542,7 +3542,9 @@ fn span_default_compare(ctx: &mut Ctx, node: Node) {
         ty.is(Special::Span) || ty.is(Special::ReadOnlySpan)
     };
     if (span(left) && right.is(Kind::DefaultExpression)) || (span(right) && left.is(Kind::DefaultExpression)) {
-        ctx.report("CA2265", node.range(), "Comparing a span with `default` may not do what you expect");
+        let value = if span(left) { left } else { right };
+        let text = if node.op() == "!=" { format!("!{}.IsEmpty", value.text()) } else { format!("{}.IsEmpty", value.text()) };
+        ctx.report_fix("CA2265", node.range(), "Comparing a span with `default` may not do what you expect", Safety::Safe, vec![replace(node, text)]);
     }
 }
 
