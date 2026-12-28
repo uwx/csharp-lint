@@ -56,7 +56,11 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.BurstCreatingManagedType"], kinds: CREATIONS, run: burst_creation },
     Check { ids: &["Unity.BurstTypeofExpression"], kinds: &[Kind::TypeofExpression], run: burst_typeof },
     Check { ids: &["Unity.BurstForeachNotSupported"], kinds: &[Kind::ForeachStatement], run: burst_foreach },
-    Check { ids: &["Unity.BurstStringFormatInvalidFormat"], kinds: &[Kind::InvocationExpression], run: burst_string_format },
+    Check {
+        ids: &["Unity.BurstStringFormatInvalidFormat", "Unity.BurstStringFormatInvalidArgument"],
+        kinds: &[Kind::InvocationExpression],
+        run: burst_string_format,
+    },
     Check { ids: &["Unity.BurstTryNotSupported"], kinds: &[Kind::TryStatement], run: burst_try },
     Check { ids: &["Unity.BurstAccessingManagedIndexer"], kinds: &[Kind::ElementAccessExpression], run: burst_indexer },
     Check { ids: &["Unity.BurstLocalStringVariableDeclaration"], kinds: &[Kind::VariableDeclarator], run: burst_string },
@@ -638,41 +642,20 @@ fn burst_string_format(ctx: &mut Ctx, node: Node) {
         return;
     }
     let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
-    let Some(format) = args.first().and_then(|a| ctx.model.constant(*a)).and_then(Const::as_str) else { return };
-    let supplied = args.len().saturating_sub(1);
-    let bytes = format.as_bytes();
-    let mut i = 0;
-    let mut invalid = false;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'{' if i + 1 < bytes.len() && bytes[i + 1] == b'{' => i += 2,
-            b'}' if i + 1 < bytes.len() && bytes[i + 1] == b'}' => i += 2,
-            b'{' => {
-                let start = i + 1;
-                let mut end = start;
-                while end < bytes.len() && bytes[end].is_ascii_digit() {
-                    end += 1;
-                }
-                if end == start || end >= bytes.len() || bytes[end] != b'}' {
-                    invalid = true;
-                    break;
-                }
-                let index: usize = format[start..end].parse().unwrap_or(usize::MAX);
-                if index >= supplied {
-                    invalid = true;
-                    break;
-                }
-                i = end + 1;
-            }
-            b'}' => {
-                invalid = true;
-                break;
-            }
-            _ => i += 1,
-        }
+    let Some(format) = args.first().copied() else { return };
+    let constant = ctx.model.constant(format).and_then(Const::as_str).is_some();
+    let interpolated = format.unparen().is(Kind::InterpolatedStringExpression);
+    if !constant && !interpolated {
+        ctx.report("Unity.BurstStringFormatInvalidFormat", format, "Burst only accepts literal or constant format strings");
     }
-    if invalid {
-        ctx.report("Unity.BurstStringFormatInvalidFormat", node, "Burst does not accept this format string");
+    for arg in args.iter().skip(1) {
+        let ty = ctx.model.ty(*arg);
+        if !ty.is_known() || ty.has_error() {
+            continue;
+        }
+        if !ty.is_value_type() || ty.is_string() {
+            ctx.report("Unity.BurstStringFormatInvalidArgument", *arg, "Burst only accepts value-type arguments to `string.Format`");
+        }
     }
 }
 
