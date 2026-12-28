@@ -530,7 +530,9 @@ fn suspicious_interpolation(ctx: &mut Ctx, node: Node) {
     let named: Vec<Node> = node.named().filter(|n| n.is_any(&[Kind::Interpolation, Kind::StringContent])).collect();
     if let [only] = named[..] {
         if only.is(Kind::Interpolation) && only.expr().is_some_and(|e| e.is(Kind::IntegerLiteral)) {
-            ctx.report("PossiblyMistakenUseOfInterpolatedStringInsert", only, "`{1}` looks like a format placeholder");
+            let text = node.text();
+            let edits = if text.starts_with('$') { vec![replace(node, text.replacen('$', "", 1))] } else { vec![] };
+            ctx.report_fix("PossiblyMistakenUseOfInterpolatedStringInsert", only, "`{1}` looks like a format placeholder", Safety::Suggestion, edits);
         }
     }
 }
