@@ -45,7 +45,7 @@ namespace P
 
     public class Enumerable : IEnumerable
     {
-        IEnumerator IEnumerable.GetEnumerator() => null;
+        public IEnumerator GetEnumerator() => null;
     }
 
     public static class Http

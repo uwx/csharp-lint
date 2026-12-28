@@ -63,7 +63,10 @@ fn equality(ctx: &mut Ctx, node: Node) {
         let ty = ctx.model.ty(e);
         let marked = |t: Ty| t.def().is_some_and(|d| d.attributes().iter().any(|a| is_annotation(a, "CannotApplyEqualityOperatorAttribute")));
         if !ty.is_type_param() && (ctx.project.base_chain(ty).any(marked) || ctx.project.all_interfaces(ty).into_iter().any(marked)) {
-            ctx.report("CannotApplyEqualityOperatorToType", e, format!("Compare `{}` with `Equals`; its author ruled operators out", ty.display()));
+            let (negate, call) = if node.op() == "!=" { ("!", "object.Equals") } else { ("", "object.Equals") };
+            let edits = vec![cslint_lint::replace(node, format!("{negate}{call}({}, {})", l.text(), r.text()))];
+            let message = format!("Compare `{}` with `Equals`; its author ruled operators out", ty.display());
+            ctx.report_fix("CannotApplyEqualityOperatorToType", e, message, Safety::Suggestion, edits);
         }
     }
 }

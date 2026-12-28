@@ -406,7 +406,23 @@ fn finalizer(ctx: &mut Ctx, node: Node) {
 fn methods(ctx: &mut Ctx, node: Node) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if explicit_contract(ctx, m, node) {
-        ctx.report("CA1033", name, format!("`{}` implements an interface member explicitly; derived types cannot call it", m.name));
+        let specifier = node.find(Kind::ExplicitInterfaceSpecifier);
+        let access: Vec<Node> = node.modifiers().filter(|x| matches!(x.text(), "public" | "private" | "protected" | "internal")).collect();
+        let edits = match (specifier, node.ty()) {
+            (Some(spec), Some(ty)) => {
+                let mut edits = vec![delete(spec.start()..name.start())];
+                if let Some(first) = access.first() {
+                    edits.push(replace(*first, "public"));
+                    edits.extend(access[1..].iter().map(|m| cslint_rules_base::edits::without_word(*m)));
+                } else {
+                    edits.push(insert(ty.start(), "public "));
+                }
+                edits
+            }
+            _ => vec![],
+        };
+        let message = format!("`{}` implements an interface member explicitly; derived types cannot call it", m.name);
+        ctx.report_fix("CA1033", name, message, Safety::Suggestion, edits);
     }
     async_iterator(ctx, node, m);
     let visible = m.is_externally_visible();

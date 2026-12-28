@@ -75,6 +75,6 @@ public class Meaningless
 [CannotApplyEqualityOperator]
 public class Money
 {
-    public static bool Same(Money a, Money b) => a == b;
+    public static bool Same(Money a, Money b) => object.Equals(a, b);
     public static bool None(Money a) => a == null;
 }
