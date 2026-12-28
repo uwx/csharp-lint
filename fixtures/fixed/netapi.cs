@@ -36,7 +36,7 @@ internal static class Strings
         sb.Append(s.AsSpan(i));
         sb.Append(s.AsSpan(0, i));
         _ = int.Parse(s.AsSpan(1), CultureInfo.InvariantCulture);
-        _ = s.Substring(1) + t;
+        _ = string.Concat(s.AsSpan(1), (t).AsSpan());
         _ = string.Concat(s.Substring(1), t);
         _ = string.Concat(s.Substring(1), t.Substring(2), "x");
         _ = s.StartsWith('a');
@@ -59,7 +59,7 @@ internal static class Strings
         _ = string.Join("", s.ToCharArray());
         _ = Encoding.UTF8.GetBytes(s).Length;
         _ = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
-        _ = BitConverter.ToString(new byte[1]).Replace("-", "");
+        _ = Convert.ToHexString(new byte[1]);
     }
 }
 

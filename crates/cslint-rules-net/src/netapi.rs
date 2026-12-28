@@ -171,7 +171,13 @@ fn calls(ctx: &mut Ctx, node: Node) {
         // `BitConverter.ToString(x).Replace("-", "")`
         if m.name == "Replace" && args.len() == 2 && string(ctx, args[0]) == Some("-") && string(ctx, args[1]) == Some("") {
             if ctx.model.call(r).is_some_and(|c| c.is("System", "BitConverter", "ToString")) && ctx.project.has_type("System.Convert") {
-                ctx.report("CA1872", node, "`Convert.ToHexString` does this");
+                let source: Vec<Node> = r.args().filter_map(Node::expr).collect();
+                let edits = if let [arg] = source[..] {
+                    vec![replace(node, format!("{}.ToHexString({})", type_name(ctx, node, "System", "Convert"), arg.text()))]
+                } else {
+                    vec![]
+                };
+                ctx.report_fix("CA1872", node, "`Convert.ToHexString` does this", Safety::Safe, edits);
             }
         }
     }
@@ -514,7 +520,28 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
                 && (substring(l) || substring(r))
                 && !ctx.in_expression_tree(node)
             {
-                ctx.report("CA1845", node, "`string.Concat` with spans avoids the substring");
+                let edits = if ctx.project.has_type("System.MemoryExtensions") && ctx.model.ty(l).is_string() && ctx.model.ty(r).is_string() {
+                    let operand = |e: Node| {
+                        let un = e.unparen();
+                        let call = (un.is(Kind::InvocationExpression)
+                            && ctx.model.call(un).is_some_and(|m| m.name == "Substring" && m.container.special == Special::String))
+                        .then_some(un);
+                        if let Some(call) = call {
+                            let receiver = call.expr().and_then(|x| x.expr());
+                            let args: Vec<String> = call.args().filter_map(Node::expr).map(|a| a.text().to_string()).collect();
+                            receiver.map(|r| format!("{}.AsSpan({})", r.text(), args.join(", ")))
+                        } else {
+                            Some(format!("({}).AsSpan()", e.text()))
+                        }
+                    };
+                    match (operand(l), operand(r)) {
+                        (Some(a), Some(b)) => vec![replace(node, format!("string.Concat({a}, {b})"))],
+                        _ => vec![],
+                    }
+                } else {
+                    vec![]
+                };
+                ctx.report_fix("CA1845", node, "`string.Concat` with spans avoids the substring", Safety::Safe, edits);
             }
         }
         _ => {}
