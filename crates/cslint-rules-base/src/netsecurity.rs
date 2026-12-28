@@ -16,7 +16,7 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::InvocationExpression],
         run: calls,
     },
-    Check { ids: &["CA2100", "CA2355", "CA5370", "CA5372", "CA5374", "CA5379", "CA5385", "CA5389"], kinds: CREATIONS, run: creations },
+    Check { ids: &["CA2100", "CA2355", "CA5370", "CA5372", "CA5374", "CA5379", "CA5385", "CA5389", "CA2328", "CA2330"], kinds: CREATIONS, run: creations },
     Check { ids: &["CA2352", "CA2353", "CA5367"], kinds: &[Kind::VariableDeclarator, Kind::PropertyDeclaration], run: serialized_members },
     Check { ids: &["CA5358", "CA5364", "CA5386", "CA5397", "CA5398"], kinds: &[Kind::MemberAccessExpression, Kind::CastExpression], run: weak_values },
     Check { ids: &["CA5359"], kinds: &[Kind::LambdaExpression, Kind::AnonymousMethodExpression], run: accepting_callback },
@@ -222,12 +222,40 @@ fn archive_path(ctx: &mut Ctx, node: Node) {
 fn creations(ctx: &mut Ctx, node: Node) {
     let ty = ctx.model.ty(node);
     let first = node.args().next().and_then(Node::expr);
-    let Some(d) = ty.def().filter(|d| !d.is_source()) else { return };
+    let Some(d) = ty.def() else { return };
+    let json = d.namespace == "Newtonsoft.Json" && matches!(d.name, "JsonSerializerSettings" | "JsonSerializer");
+    if d.is_source() && !json {
+        return;
+    }
     let query = ctx.model.call(node).and_then(|m| m.params.first()).is_some_and(|p| matches!(p.name, "cmdText" | "selectCommandText"));
     if query && first.is_some_and(|e| !is_settled(ctx, e)) {
         ctx.report("CA2100", node, "Make sure that no user input ends up in this query; use parameters");
     }
     match (d.namespace, d.name) {
+        ("Newtonsoft.Json", "JsonSerializerSettings" | "JsonSerializer") => {
+            let id = if d.name == "JsonSerializerSettings" { "CA2328" } else { "CA2330" };
+            if let Some(init) = node.walk().find(|n| n.is(Kind::InitializerExpression)) {
+                let mut insecure = false;
+                let mut binder = false;
+                for assign in init.walk().filter(|n| n.is(Kind::AssignmentExpression) && n.parent_kind() == Kind::InitializerExpression) {
+                    let Some(left) = assign.left() else { continue };
+                    match left.text().trim() {
+                        "SerializationBinder" => binder = true,
+                        "TypeNameHandling" => {
+                            let none = assign.right().is_some_and(|r| {
+                                r.is(Kind::MemberAccessExpression) && r.name().is_some_and(|n| n.text() == "None")
+                                    || ctx.model.constant(r).and_then(Const::as_int) == Some(0)
+                            });
+                            insecure = !none;
+                        }
+                        _ => {}
+                    }
+                }
+                if insecure && !binder {
+                    ctx.report(id, node, "Deserializing type names without a binder lets data choose any type");
+                }
+            }
+        }
         ("System.IO", "FileStream") => archive_path(ctx, node),
         ("System.Xml.Xsl", "XslTransform") => ctx.report("CA5374", node, "Use `XslCompiledTransform`, which can be told not to read other files"),
         ("System.Runtime.Serialization", "DataContractSerializer")
