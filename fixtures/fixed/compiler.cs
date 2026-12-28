@@ -59,12 +59,18 @@ namespace Warn
     {
         public int X;
         public override bool Equals(object o) => o is Equal e && e.X == X;
+
+        public override int GetHashCode() { unchecked { var h = 17; h = h * 31 + X.GetHashCode(); return h; } }
     }
 
     internal class Operators
     {
         public static bool operator ==(Operators a, Operators b) => true;
         public static bool operator !=(Operators a, Operators b) => false;
+
+        public override bool Equals(object obj) => obj is Operators other && this == other;
+
+        public override int GetHashCode() => 0;
     }
 
     internal class Flow

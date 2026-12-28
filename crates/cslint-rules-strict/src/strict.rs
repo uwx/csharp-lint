@@ -6545,10 +6545,20 @@ fn invalid_inheritdoc(ctx: &mut Ctx, node: Node) {
             let end = start + close + 1;
             let tag = &text[start..end];
             if !tag.contains("cref=") {
-                ctx.report(
+                let range = c.start + start as u32..c.start + end as u32;
+                let line = ctx.file.line_col(range.start).0;
+                let whole = ctx.file.line_range(line);
+                let text = ctx.file.slice(whole.clone());
+                let edit = if text.trim_start().starts_with("///") && text.trim().trim_start_matches("///").trim() == tag.trim() {
+                    delete(whole)
+                } else {
+                    delete(range.clone())
+                };
+                ctx.report_directive_fix(
                     "InheritdocInvalidUsage",
-                    c.start + start as u32..c.start + end as u32,
+                    range,
                     "`<inheritdoc />` cannot determine a unique base documentation candidate",
+                    vec![edit],
                 );
             }
             search = end;

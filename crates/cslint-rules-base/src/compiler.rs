@@ -63,16 +63,58 @@ fn members(ctx: &mut Ctx, node: Node) {
     let overrides = |n: &str, count: usize| t.members().named(n).iter().any(|m| m.is_override() && m.params.len() == count);
     let (equals, hash) = (overrides("Equals", 1), overrides("GetHashCode", 0));
     if equals && !hash {
-        ctx.report("CS0659", name, format!("`{}` overrides `Equals` but not `GetHashCode`", t.name));
+        let message = format!("`{}` overrides `Equals` but not `GetHashCode`", t.name);
+        let edits = equality_hash(ctx, node, t);
+        ctx.report_fix("CS0659", name, message, Safety::Suggestion, edits);
     }
     if !t.members().named("op_Equality").is_empty() || !t.members().named("op_Inequality").is_empty() {
         if !equals {
-            ctx.report("CS0660", name, format!("`{}` defines `==` but does not override `Equals`", t.name));
+            let message = format!("`{}` defines `==` but does not override `Equals`", t.name);
+            let edits = equality_equals(ctx, node, t, name);
+            ctx.report_fix("CS0660", name, message, Safety::Suggestion, edits);
         }
         if !hash {
-            ctx.report("CS0661", name, format!("`{}` defines `==` but does not override `GetHashCode`", t.name));
+            let message = format!("`{}` defines `==` but does not override `GetHashCode`", t.name);
+            let edits = equality_hash(ctx, node, t);
+            ctx.report_fix("CS0661", name, message, Safety::Suggestion, edits);
         }
     }
+}
+
+/// `GetHashCode` over the instance fields.
+fn equality_hash(ctx: &Ctx, node: Node, t: TypeRef) -> Vec<cslint_lint::Edit> {
+    if t.flags.has(Flags::REF_LIKE) {
+        return vec![];
+    }
+    let fields: Vec<MemberRef> =
+        t.members().all.iter().copied().filter(|m| m.is_field() && !m.is_static() && !m.is_const() && !m.flags.has(Flags::SYNTHESIZED)).collect();
+    let method = if fields.is_empty() {
+        "public override int GetHashCode() => 0;".to_string()
+    } else {
+        let mut body = String::from("unchecked { var h = 17; ");
+        for f in &fields {
+            let value = if f.ty.is_value_type() && !f.ty.is_type_param() && f.ty.nullable_underlying().is_none() {
+                format!("{}.GetHashCode()", f.name)
+            } else {
+                format!("({} is null ? 0 : {}.GetHashCode())", f.name, f.name)
+            };
+            body.push_str(&format!("h = h * 31 + {value}; "));
+        }
+        body.push_str("return h; }");
+        format!("public override int GetHashCode() {{ {body} }}")
+    };
+    super::edits::new_members(ctx, node, &[method])
+}
+
+/// `Equals(object)` that compares with `==`.
+fn equality_equals(ctx: &Ctx, node: Node, t: TypeRef, name: Node) -> Vec<cslint_lint::Edit> {
+    if t.flags.has(Flags::REF_LIKE) {
+        return vec![];
+    }
+    let own = format!("{}{}", name.text(), node.child(Field::TypeParameters).map_or("", Node::text));
+    let optional = if ctx.model.nullable_at(node).annotations { "?" } else { "" };
+    let method = format!("public override bool Equals(object{optional} obj) => obj is {own} other && this == other;");
+    super::edits::new_members(ctx, node, &[method])
 }
 
 fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
