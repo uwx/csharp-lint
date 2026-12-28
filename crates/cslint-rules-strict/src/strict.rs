@@ -6862,7 +6862,14 @@ fn suspicious_type_conversion(ctx: &mut Ctx, node: Node) {
         for ty_node in types {
             let ty = type_node_ty(ctx, ty_node);
             if previous.iter().any(|p| !common_type_exists(ctx, *p, ty)) {
-                ctx.report("SuspiciousTypeConversion.Global", ty_node, "Suspicious type check: no type in the solution derives from both types");
+                let edits = node.expr().filter(|e| cslint_rules_base::edits::steady(*e)).map(|_| vec![replace(node, "false")]).unwrap_or_default();
+                ctx.report_fix(
+                    "SuspiciousTypeConversion.Global",
+                    ty_node,
+                    "Suspicious type check: no type in the solution derives from both types",
+                    Safety::Suggestion,
+                    edits,
+                );
                 return;
             }
             previous.push(ty);
