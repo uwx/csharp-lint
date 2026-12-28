@@ -183,7 +183,8 @@ fn unsafe_block(ctx: &mut Ctx, node: Node) {
 fn conditional_assignment(ctx: &mut Ctx, node: Node) {
     let Some(condition) = node.condition().map(Node::unparen) else { return };
     if condition.is(Kind::AssignmentExpression) {
-        ctx.report("AssignmentInConditionalExpression", condition, "Assignment where a comparison is expected");
+        let edits = condition.leaves().find(|l| l.text() == "=").map(|eq| vec![replace(eq, "==")]).unwrap_or_default();
+        ctx.report_fix("AssignmentInConditionalExpression", condition, "Assignment where a comparison is expected", Safety::Suggestion, edits);
     }
 }
 
