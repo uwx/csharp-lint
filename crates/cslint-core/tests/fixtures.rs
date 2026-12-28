@@ -154,27 +154,87 @@ const PROJECT: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 "#;
 
 /// Compiler errors of every project below `dir`.
-fn compile(dir: &Path, restore: bool) -> BTreeSet<String> {
-    let mut args = vec!["build", "All.slnx", "--nologo", "-v", "q"];
-    if !restore {
-        args.push("--no-restore");
+fn csc_tool() -> (String, Vec<String>) {
+    let info = std::process::Command::new("dotnet").arg("--info").output().expect("dotnet runs");
+    let text = String::from_utf8_lossy(&info.stdout).into_owned();
+    let base = text.lines().find_map(|l| l.trim().strip_prefix("Base Path:")).map(str::trim).map(PathBuf::from).expect("dotnet SDK base path");
+    let csc = base.join("Roslyn/bincore/csc.dll");
+    let root = base.parent().and_then(Path::parent).expect("dotnet root");
+    let pack = root.join("packs/Microsoft.NETCore.App.Ref");
+    let version = std::fs::read_dir(&pack)
+        .expect("reference pack")
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|v| v.starts_with("10."))
+        .max_by_key(|v| v.split('.').filter_map(|p| p.parse::<u32>().ok()).collect::<Vec<_>>())
+        .expect("net10 reference pack");
+    let refs = pack.join(&version).join("ref/net10.0");
+    let mut args = Vec::new();
+    for entry in std::fs::read_dir(refs).expect("reference assemblies").flatten() {
+        let p = entry.path();
+        if p.extension().is_some_and(|e| e == "dll") {
+            args.push(format!("-r:\"{}\"", p.display()));
+        }
     }
-    let output = std::process::Command::new("dotnet").args(args).current_dir(dir).output().expect("dotnet runs");
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let errors: BTreeSet<String> = text.lines().filter(|l| l.contains(": error ")).map(|l| l.trim().to_string()).collect();
-    assert!(output.status.success() || !errors.is_empty(), "dotnet build failed:\n{text}{}", String::from_utf8_lossy(&output.stderr));
-    errors
+    let analyzers = pack.join(&version).join("analyzers/dotnet/cs");
+    if let Ok(entries) = std::fs::read_dir(analyzers) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().is_some_and(|e| e == "dll") {
+                args.push(format!("-analyzer:\"{}\"", p.display()));
+            }
+        }
+    }
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).expect("home");
+    let package = home.join(".nuget/packages/jetbrains.annotations/2025.2.4/lib/netstandard2.0/JetBrains.Annotations.dll");
+    if package.exists() {
+        args.push(format!("-r:\"{}\"", package.display()));
+    }
+    (csc.display().to_string(), args)
 }
 
-/// Applies all default fixes to `fixtures/compile`, whose files compile, and compiles the results.
+fn compile_sources(csc: &str, dir: &Path, files: &[(String, PathBuf)], refs: &[String]) -> BTreeSet<String> {
+    let rsp = dir.join("refs.rsp");
+    std::fs::write(&rsp, refs.join("\n") + "\n").expect("write refs");
+    let globals = dir.join("GlobalUsings.cs");
+    std::fs::write(
+        &globals,
+        "global using System;\nglobal using System.Collections.Generic;\nglobal using System.IO;\nglobal using System.Linq;\nglobal using System.Net.Http;\nglobal using System.Threading;\nglobal using System.Threading.Tasks;\n",
+    )
+    .expect("write usings");
+    let errors: Vec<String> = files
+        .par_iter()
+        .map(|(id, source)| {
+            let out = dir.join(format!("{id}.dll"));
+            let output = std::process::Command::new("dotnet")
+                .args(["exec"])
+                .arg(csc)
+                .arg(format!("@{}", rsp.display()))
+                .args(["-nologo", "-target:library", "-langversion:latest", "-nullable:enable", "-unsafe", "-define:DEBUG", "-define:TRACE"])
+                .arg(format!("-out:{}", out.display()))
+                .arg(&globals)
+                .arg(source)
+                .output()
+                .expect("csc runs");
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            text.lines().filter(|l| l.contains(": error ")).map(|l| l.trim().to_string()).collect::<Vec<_>>()
+        })
+        .flatten()
+        .collect();
+    errors.into_iter().collect()
+}
+
+/// Applies all default fixes to `fixtures/compile`, whose files compile, and compiles the results with `csc`.
 #[test]
 #[ignore = "needs the .NET 10 SDK; run with `cargo test -- --ignored`"]
 fn fixed_code_compiles() {
     let dir = std::env::temp_dir().join(format!("cslint-compile-{}", std::process::id()));
+    let (csc, refs) = csc_tool();
+    let mut original = Vec::new();
     let mut sources = Vec::new();
-    let mut solution = String::from("<Solution>\n");
     for entry in std::fs::read_dir(root().join("compile")).expect("fixtures").flatten() {
         let name = entry.path().file_stem().expect("file name").to_string_lossy().into_owned();
+        original.push((format!("before_{name}"), entry.path()));
         let text = std::fs::read_to_string(entry.path()).expect("readable fixture");
         for (level, safety) in [("safe", Safety::Safe), ("suggestion", Safety::Suggestion)] {
             let id = format!("{name}_{level}");
@@ -182,16 +242,13 @@ fn fixed_code_compiles() {
             std::fs::create_dir_all(&project).expect("temp dir");
             std::fs::write(project.join(format!("{id}.csproj")), PROJECT).expect("write project");
             std::fs::write(project.join("Code.cs"), &text).expect("write source");
-            solution.push_str(&format!("  <Project Path=\"{id}/{id}.csproj\" />\n"));
             sources.push((project, id, safety));
         }
     }
     assert!(!sources.is_empty());
-    std::fs::write(dir.join("All.slnx"), solution + "</Solution>\n").expect("write solution");
-    let before = compile(&dir, true);
+    let before = compile_sources(&csc, &dir, &original, &refs);
     assert!(before.is_empty(), "fixtures do not compile:\n{before:#?}");
 
-    // Projects do not share anything, so fixing them at the same time is safe.
     let fixes: usize = sources
         .par_iter()
         .map(|(project, id, safety)| {
@@ -216,7 +273,8 @@ fn fixed_code_compiles() {
         })
         .sum();
     assert!(fixes > 0);
-    let after = compile(&dir, false);
+    let fixed: Vec<(String, PathBuf)> = sources.iter().map(|(project, id, _)| (id.clone(), project.join("Code.cs"))).collect();
+    let after = compile_sources(&csc, &dir, &fixed, &refs);
     assert!(after.is_empty(), "fixes broke the build:\n{after:#?}");
     std::fs::remove_dir_all(&dir).expect("remove temp dir");
 }
