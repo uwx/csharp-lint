@@ -113,8 +113,8 @@ public class Tasks
         _ = v.GetAwaiter().GetResult();
         _ = await v.ConfigureAwait(false);
         await Task.WhenAny(t).ConfigureAwait(false);
-        _ = new TaskCompletionSource(TaskContinuationOptions.RunContinuationsAsynchronously);
-        _ = new TaskCompletionSource<int>(TaskContinuationOptions.RunContinuationsAsynchronously);
+        _ = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (this) { }
         await foreach (var x in Stream2().ConfigureAwait(false)) { }
     }

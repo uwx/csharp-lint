@@ -1504,7 +1504,8 @@ fn get_type_call(ctx: &mut Ctx, node: Node) {
         return;
     }
     if ctx.model.ty(receiver).is_named("System", "Type", 0) {
-        ctx.report("PossibleMistakenCallToGetType", name, "The type of a `Type` object is always `RuntimeType`");
+        let message = "The type of a `Type` object is always `RuntimeType`";
+        ctx.report_fix("PossibleMistakenCallToGetType", name, message, Safety::Suggestion, vec![replace(node, receiver.text())]);
     }
 }
 

@@ -755,9 +755,13 @@ fn range_copy(ctx: &mut Ctx, node: Node) {
 fn continuation_state(ctx: &mut Ctx, node: Node) {
     let ty = ctx.model.ty(node);
     let source = ty.def().is_some_and(|d| d.namespace == "System.Threading.Tasks" && d.name == "TaskCompletionSource");
-    let wrong = node.args().filter_map(Node::expr).any(|a| ctx.model.ty(a).is_named("System.Threading.Tasks", "TaskContinuationOptions", 0));
-    if source && wrong {
-        ctx.report("CA2247", node, "This is stored as state; pass `TaskCreationOptions`");
+    let wrong = node.args().filter_map(Node::expr).find(|a| ctx.model.ty(*a).is_named("System.Threading.Tasks", "TaskContinuationOptions", 0));
+    if source && wrong.is_some() {
+        let edits = wrong
+            .filter(|a| a.text().contains("TaskContinuationOptions"))
+            .map(|a| vec![replace(a, a.text().replacen("TaskContinuationOptions", "TaskCreationOptions", 1))])
+            .unwrap_or_default();
+        ctx.report_fix("CA2247", node, "This is stored as state; pass `TaskCreationOptions`", Safety::Suggestion, edits);
     }
 }
 
