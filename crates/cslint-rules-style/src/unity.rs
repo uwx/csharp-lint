@@ -55,6 +55,8 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.Entities.NotUpdatedComponentLookup"], kinds: &[Kind::VariableDeclarator], run: lookups },
     Check { ids: &["Unity.BurstCreatingManagedType"], kinds: CREATIONS, run: burst_creation },
     Check { ids: &["Unity.BurstTypeofExpression"], kinds: &[Kind::TypeofExpression], run: burst_typeof },
+    Check { ids: &["Unity.BurstForeachNotSupported"], kinds: &[Kind::ForeachStatement], run: burst_foreach },
+    Check { ids: &["Unity.BurstTryNotSupported"], kinds: &[Kind::TryStatement], run: burst_try },
     Check { ids: &["Unity.BurstAccessingManagedIndexer"], kinds: &[Kind::ElementAccessExpression], run: burst_indexer },
     Check { ids: &["Unity.BurstLocalStringVariableDeclaration"], kinds: &[Kind::VariableDeclarator], run: burst_string },
     Check {
@@ -623,6 +625,18 @@ fn in_burst(ctx: &Ctx, node: Node) -> bool {
 fn burst_creation(ctx: &mut Ctx, node: Node) {
     if in_burst(ctx, node) && is_managed(ctx.model.ty(node)) {
         ctx.report("Unity.BurstCreatingManagedType", node, "Burst cannot create objects of a class");
+    }
+}
+
+fn burst_foreach(ctx: &mut Ctx, node: Node) {
+    if in_burst(ctx, node) {
+        ctx.report("Unity.BurstForeachNotSupported", node.find(Kind::KwForeach).unwrap_or(node), "Burst does not support `foreach`");
+    }
+}
+
+fn burst_try(ctx: &mut Ctx, node: Node) {
+    if in_burst(ctx, node) {
+        ctx.report("Unity.BurstTryNotSupported", node, "Burst does not support `try`");
     }
 }
 
