@@ -3685,10 +3685,23 @@ fn constant_expected_args(ctx: &mut Ctx, node: Node) {
                 out_of_bounds = Some((min, max));
             }
         }
+        let edits = param
+            .decl
+            .filter(|d| std::ptr::eq(d.file(), ctx.file))
+            .and_then(|d| {
+                d.walk().filter(|n| n.is(Kind::Attribute)).find(|a| {
+                    a.name().is_some_and(|n| {
+                        let t = n.text();
+                        t == "ConstantExpected" || t.ends_with("ConstantExpectedAttribute")
+                    })
+                })
+            })
+            .map(|a| vec![without_attribute(a)])
+            .unwrap_or_default();
         if constant.is_none() {
             let msg = "The argument should be a constant";
-            ctx.report("CA1857", expr.range(), msg);
-            ctx.report("ConstantExpected", expr.range(), msg);
+            ctx.report_fix("CA1857", expr.range(), msg, Safety::Suggestion, edits.clone());
+            ctx.report_fix("ConstantExpected", expr.range(), msg, Safety::Suggestion, edits);
         } else if let Some((min, max)) = out_of_bounds {
             let msg = match (min, max) {
                 (Some(lo), Some(hi)) => format!("The constant does not fit within {lo}..{hi}"),
@@ -3696,8 +3709,8 @@ fn constant_expected_args(ctx: &mut Ctx, node: Node) {
                 (None, Some(hi)) => format!("The constant must be at most {hi}"),
                 _ => String::new(),
             };
-            ctx.report("CA1857", expr.range(), msg.clone());
-            ctx.report("ConstantExpected", expr.range(), msg);
+            ctx.report_fix("CA1857", expr.range(), msg.clone(), Safety::Suggestion, edits.clone());
+            ctx.report_fix("ConstantExpected", expr.range(), msg, Safety::Suggestion, edits);
         }
     }
 }
