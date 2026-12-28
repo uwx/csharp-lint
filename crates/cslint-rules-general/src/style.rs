@@ -390,7 +390,20 @@ fn float_equality(ctx: &mut Ctx, node: Node) {
     // Comparing with an exactly representable constant such as 0 is deliberate more often than not.
     let exact = |n: Node| ctx.model.constant(n).is_some_and(|c| c.is_zero());
     if (float(l) || float(r)) && ctx.model.member(node).is_none() && !exact(l) && !exact(r) {
-        ctx.report("CompareOfFloatsByEqualityOperator", node, "Rounding can make equal results compare unequal; compare with a tolerance");
+        let plain = ctx.model.ty(l).is_floating() || ctx.model.ty(r).is_floating();
+        let edits = if plain {
+            let cmp = if node.op() == "==" { "<" } else { ">=" };
+            vec![replace(node, format!("System.Math.Abs({} - {}) {cmp} 1e-9", l.text(), r.text()))]
+        } else {
+            vec![]
+        };
+        ctx.report_fix(
+            "CompareOfFloatsByEqualityOperator",
+            node,
+            "Rounding can make equal results compare unequal; compare with a tolerance",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
