@@ -1432,7 +1432,19 @@ fn with_modifies_all(ctx: &mut Ctx, node: Node) {
         let between = &ctx.file.text[expr.end() as usize..init.start() as usize];
         if let Some(offset) = between.find("with") {
             let start = expr.end() + offset as u32;
-            ctx.report("WithExpressionModifiesAllMembers", start..start + 4, "Every accessible member is modified; construct a new value instead");
+            let creation = expr.unparen();
+            let edits = if creation.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]) {
+                vec![replace(node, format!("{} {}", creation.text(), init.text()))]
+            } else {
+                vec![]
+            };
+            ctx.report_fix(
+                "WithExpressionModifiesAllMembers",
+                start..start + 4,
+                "Every accessible member is modified; construct a new value instead",
+                Safety::Safe,
+                edits,
+            );
         }
     }
 }
