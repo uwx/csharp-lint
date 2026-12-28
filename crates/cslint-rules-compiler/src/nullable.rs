@@ -7,7 +7,7 @@ use cslint_lint::semantic::bind::{LocalKind, LocalRef, Model, Sym};
 use cslint_lint::semantic::symbol::{Attr, AttrValue, Const, Flags, MemberKind, MemberRef, Param};
 use cslint_lint::semantic::ty::{Ann, Ty};
 use cslint_lint::syntax::{Field, Kind, Node};
-use cslint_lint::{Check, Ctx, Safety};
+use cslint_lint::{Check, Ctx, Safety, replace};
 use cslint_rules_base::nullable_types::disagree;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1504,7 +1504,30 @@ fn analyze(ctx: &mut Ctx, root: Node) {
             "CS8629" => format!("{subject} may have no value"),
             _ => format!("{subject} may be null, but its target must not be"),
         };
-        ctx.report(id, start..end, message);
+        let target = root.walk().filter(|n| n.start() == start && n.end() == end).last();
+        let edits = target
+            .filter(|n| {
+                matches!(id, "CS8600" | "CS8601" | "CS8602" | "CS8603" | "CS8604" | "CS8625")
+                    && !n.is(Kind::Discard)
+                    && !n.text().ends_with('!')
+                    && !n.parent().is_some_and(|p| p.is(Kind::ForeachStatement))
+                    && !n.ancestors().any(|a| a.is(Kind::Parameter))
+            })
+            .map(|n| {
+                let inner = n.unparen();
+                let direct = inner.is(Kind::Identifier)
+                    || inner.kind().is_literal()
+                    || inner.is_any(&[
+                        Kind::MemberAccessExpression,
+                        Kind::InvocationExpression,
+                        Kind::ElementAccessExpression,
+                        Kind::ConditionalAccessExpression,
+                    ]);
+                let replaced = if direct { format!("{}!", inner.text()) } else { format!("({})!", inner.text()) };
+                vec![replace(n, replaced)]
+            })
+            .unwrap_or_default();
+        ctx.report_fix(id, start..end, message, Safety::Suggestion, edits);
     }
 }
 
