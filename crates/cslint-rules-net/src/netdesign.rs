@@ -398,7 +398,7 @@ fn attribute_positional(ctx: &mut Ctx, t: TypeRef, name: Node) {
                 }
                 Some(_) => {}
                 None => {
-                    let at = p.decl.and_then(Node::name).unwrap_or(name);
+                    let at = p.decl.and_then(Node::name).filter(|n| std::ptr::eq(n.file(), ctx.file)).unwrap_or(name);
                     let edits = attribute_property(ctx, t, c, p);
                     ctx.report_fix("CA1019", at, format!("Add a public read-only property for constructor argument `{}`", p.name), Safety::Safe, edits);
                 }

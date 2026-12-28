@@ -300,8 +300,11 @@ impl Ctx<'_> {
         let severity = self.config.severity(index);
         if severity > Severity::Off {
             // Rules that point at one byte may hit a longer character.
+            let len = self.file.text.len() as u32;
             let mut range = at.0;
-            while !self.file.text.is_char_boundary(range.end as usize) {
+            range.start = range.start.min(len);
+            range.end = range.end.clamp(range.start, len);
+            while range.end < len && !self.file.text.is_char_boundary(range.end as usize) {
                 range.end += 1;
             }
             self.out.push(Diagnostic { rule: &REGISTRY.rules[index], severity, file: self.file, range, message, fix });
