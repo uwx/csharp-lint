@@ -98,7 +98,7 @@ internal sealed class Collections
         if (!id.ContainsKey("a")) id.Add("a", 1);
         id.Remove("a");
         if (_d.TryGetValue("b", out var value1)) _ = value1;
-        _ = s.IndexOfAny(new[] { 'a', 'b', 'c', 'd', 'e', 'f' });
+        _ = s.AsSpan().IndexOfAny(values);
         _ = s.IndexOfAny(['a', 'b', 'c']);
         _ = Array.Empty<int>().Length;
         _ = Array.Empty<int>();
@@ -114,6 +114,8 @@ internal sealed class Collections
         _ = _h.ToFrozenSet();
     }
     private static void Use(int[] x) { }
+    private static readonly System.Buffers.SearchValues<char> values = System.Buffers.SearchValues.Create(new[] { 'a', 'b', 'c', 'd', 'e', 'f' });
+
 }
 
 internal static class Guards

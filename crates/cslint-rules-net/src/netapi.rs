@@ -380,6 +380,27 @@ fn format_arguments(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
     }
 }
 
+/// A static field holding a SearchValues instance for a constant character set.
+fn hoist_search_values(ctx: &Ctx, at: Node, source: &str) -> Vec<Edit> {
+    if ctx.project.find_type("System.Buffers", "SearchValues", 1).is_none() {
+        return vec![];
+    }
+    let Some(holder) = at.ancestors().find(|n| n.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration])) else { return vec![] };
+    let close = holder.last_leaf();
+    if close.text() != "}" {
+        return vec![];
+    }
+    let nl = ctx.file.newline();
+    let indent = ctx.file.indent_at(holder.start());
+    let step = if indent.starts_with('\t') { "\t" } else { "    " };
+    let name = cslint_rules_base::edits::fresh_name(at, "values");
+    let field =
+        format!("{indent}{step}private static readonly System.Buffers.SearchValues<char> {name} = System.Buffers.SearchValues.Create({source});{nl}{nl}");
+    let line = ctx.file.line_range(close.line());
+    let insert_at = if ctx.file.slice(line.clone()).trim_start().starts_with('}') { line.start } else { close.start() };
+    vec![replace(at, name), insert(insert_at, field)]
+}
+
 /// A static field holding the array, so that calls share one instance.
 fn hoist_array(ctx: &Ctx, array: Node) -> Vec<Edit> {
     let Some(ty) = array.ty().filter(|_| array.is(Kind::ArrayCreationExpression) && array.child(Field::Initializer).is_some()) else { return vec![] };
@@ -408,7 +429,13 @@ fn constant_arrays(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
     if m.name.ends_with("IndexOfAny") || m.name.ends_with("IndexOfAnyExcept") {
         let long: Vec<Node> = args.iter().copied().filter(|a| string(ctx, *a).is_some_and(|s| s.len() > 5)).collect();
         for a in long {
-            ctx.report("CA1870", a, "`SearchValues` searches for many characters faster");
+            let mut edits = hoist_search_values(ctx, a, a.text());
+            if !edits.is_empty() {
+                if let Some(recv) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)).and_then(Node::expr).filter(|r| ctx.model.ty(*r).is_string()) {
+                    edits.push(replace(recv, format!("{}.AsSpan()", recv.text())));
+                }
+            }
+            ctx.report_fix("CA1870", a, "`SearchValues` searches for many characters faster", Safety::Suggestion, edits);
         }
     }
     // The array an extension method is called on counts as an argument too.
@@ -428,7 +455,13 @@ fn constant_arrays(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
             ctx.report_fix("CA1861", *a, "This constant array is created on every call", Safety::Suggestion, edits);
         }
         if values.len() > 5 && (m.name.ends_with("IndexOfAny") || m.name.ends_with("IndexOfAnyExcept")) {
-            ctx.report("CA1870", *a, "`SearchValues` searches for many characters faster");
+            let mut edits = hoist_search_values(ctx, *a, a.text());
+            if !edits.is_empty() {
+                if let Some(recv) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)).and_then(Node::expr).filter(|r| ctx.model.ty(*r).is_string()) {
+                    edits.push(replace(recv, format!("{}.AsSpan()", recv.text())));
+                }
+            }
+            ctx.report_fix("CA1870", *a, "`SearchValues` searches for many characters faster", Safety::Suggestion, edits);
         }
     }
 }
