@@ -142,9 +142,66 @@ fn text_uris(ctx: &mut Ctx, node: Node) {
                 && o.params.iter().zip(m.params).enumerate().all(|(j, (a, b))| if i == j { a.ty.is_named("System", "Uri", 0) } else { a.ty.same(b.ty) })
         });
         if let Some(at) = declared.name().filter(|_| !alternative) {
-            ctx.report("CA1054", at, "`Uri` says what the text is and checks it");
+            let edits = uri_overload(ctx, node, m, i).unwrap_or_default();
+            ctx.report_fix("CA1054", at, "`Uri` says what the text is and checks it", Safety::Suggestion, edits);
         }
     }
+}
+
+/// Adds an overload that takes a `Uri` and forwards to the string version.
+fn uri_overload(ctx: &Ctx, node: Node, m: MemberRef, index: usize) -> Option<Vec<Edit>> {
+    if !std::ptr::eq(node.file(), ctx.file) || !ctx.project.has_type("System.Uri") {
+        return None;
+    }
+    if node.is(Kind::MethodDeclaration) && (node.has_modifier("override") || node.has_modifier("abstract") || node.has_modifier("extern")) {
+        return None;
+    }
+    if node.find(Kind::TypeParameterList).is_some() {
+        return None;
+    }
+    let has_body = node.body().is_some() || node.find(Kind::ArrowExpressionClause).is_some();
+    if !has_body {
+        return None;
+    }
+    let list = node.find(Kind::ParameterList)?;
+    let params: Vec<Node> = list.find_all(Kind::Parameter).collect();
+    if params.len() != m.params.len() {
+        return None;
+    }
+    if params.iter().any(|p| p.modifiers().next().is_some()) {
+        return None;
+    }
+    let name = node.name()?.text().to_string();
+    let mut rendered = Vec::new();
+    let mut args = Vec::new();
+    for (j, p) in params.iter().enumerate() {
+        let ty = p.ty()?;
+        let mut text = if j == index {
+            let offset = (ty.start() - p.start()) as usize;
+            format!("{}System.Uri{}", &p.text()[..offset], &p.text()[(ty.end() - p.start()) as usize..])
+        } else {
+            p.text().to_string()
+        };
+        if let Some(value) = p.child(Field::Value) {
+            let offset = (value.start() - p.start()) as usize;
+            let cut = text[..offset.min(text.len())].rfind('=')?;
+            text.truncate(cut);
+            text = text.trim_end().to_string();
+        }
+        rendered.push(text);
+        let pname = p.name()?.text().to_string();
+        args.push(if j == index { format!("{pname}.ToString()") } else { pname });
+    }
+    let prefix = ctx.file.slice(node.start()..list.start());
+    let args = args.join(", ");
+    let declaration = if node.is(Kind::ConstructorDeclaration) {
+        format!("{prefix}({}) : this({args}) {{ }}", rendered.join(", "))
+    } else {
+        format!("{prefix}({}) => {name}({args});", rendered.join(", "))
+    };
+    let nl = ctx.file.newline();
+    let indent = ctx.file.indent_at(node.start());
+    Some(vec![cslint_lint::insert(node.end(), format!("{nl}{indent}{declaration}"))])
 }
 
 fn bases(ctx: &mut Ctx, node: Node) {

@@ -28,7 +28,9 @@ public enum Flagish { None = 0, A = 1, B = 2, C = 4 } public enum Resv { A, Rese
 public class Idx { public int this[float a] => 1; public string this[string a] => a; public int this[int a, int b] => 1; public int this[Idx a] => 1; }
 public class EqOp { public static bool operator ==(EqOp a, EqOp b) => true; public static bool operator !=(EqOp a, EqOp b) => false; public override bool Equals(object? o) => true; public override int GetHashCode() => 1; }
 public interface IVis { void F(); } public class Vis : IVis { void IVis.F() { } }
-public class Uris { public void F(string url) { } public string GetUrl() => ""; public string MyUri { get; set; } = ""; public void G(string uriText, int a) { } public void H(string uri) { } public void H(Uri uri) { } }
+public class Uris { public void F(string url) { }
+public void F(System.Uri url) => F(url.ToString()); public string GetUrl() => ""; public string MyUri { get; set; } = ""; public void G(string uriText, int a) { }
+public void G(System.Uri uriText, int a) => G(uriText.ToString(), a); public void H(string uri) { } public void H(Uri uri) { } }
 public class NatHide { [DllImport("user32.dll")] public static extern int MessageBox(IntPtr h, string t, string c, uint ty); }
 public class HB { public virtual void F(string a) { } public void G(object a) { } } public class HD : HB { public void G(string a) { } public void F(object a) { } }
 public class Deep0 { } public class Deep1 : Deep0 { } public class Deep2 : Deep1 { } public class Deep3 : Deep2 { } public class Deep4 : Deep3 { } public class Deep5 : Deep4 { } public class Deep6 : Deep5 { }
