@@ -223,10 +223,17 @@ fn unannotated_constructor(ctx: &mut Ctx, node: Node) {
         None => m.container.base().and_then(|b| ctx.project.constructors(b).into_iter().map(|f| f.member).find(|c| c.params.is_empty())),
     };
     if !m.is_static() && !annotated(m) && base.is_some_and(annotated) {
-        ctx.report(
+        let edits = if ctx.project.find_type("JetBrains.Annotations", "MustDisposeResourceAttribute", 0).is_some() {
+            cslint_rules_base::edits::with_attribute(ctx, node, "JetBrains.Annotations", "MustDisposeResource")
+        } else {
+            vec![]
+        };
+        ctx.report_fix(
             "ConstructorWithMustDisposeResourceAttributeBaseIsNotAnnotated",
             name,
             "The base constructor is marked `[MustDisposeResource]`, which is not inherited",
+            Safety::Suggestion,
+            edits,
         );
     }
 }
