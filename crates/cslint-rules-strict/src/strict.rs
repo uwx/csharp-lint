@@ -154,6 +154,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["UnassignedReadonlyField.Compiler"], kinds: &[Kind::VariableDeclarator], run: unassigned_readonly },
     Check { ids: &["UselessBinaryOperation"], kinds: &[Kind::BinaryExpression], run: useless_binary_op },
     Check { ids: &["RedundantOverflowCheckingContext"], kinds: &[Kind::CheckedExpression, Kind::CheckedStatement], run: redundant_overflow_context },
+    Check { ids: &["ReplaceObjectPatternWithVarPattern"], kinds: &[Kind::IsPatternExpression], run: object_pattern_to_var },
     Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
@@ -2457,6 +2458,27 @@ fn long_literal_suffix(ctx: &mut Ctx, node: Node) {
     fixed.pop();
     fixed.push('L');
     ctx.report_fix("LongLiteralEndingLowerL", node, "Use an uppercase `L` for a long literal", Safety::Safe, vec![replace(node, fixed)]);
+}
+
+fn object_pattern_to_var(ctx: &mut Ctx, node: Node) {
+    let Some(pattern) = node.child(Field::Pattern).filter(|p| p.is(Kind::RecursivePattern)) else { return };
+    if pattern.ty().is_some() || pattern.find(Kind::PositionalPatternClause).is_some() || pattern.walk().any(|n| n.is(Kind::Subpattern)) {
+        return;
+    }
+    let Some(name) = pattern.name().filter(|n| n.text() != "_") else { return };
+    let Some(expr) = node.expr() else { return };
+    let ty = ctx.model.ty(expr);
+    let always = ty.is_known() && ((ty.is_value_type() && ty.nullable_underlying().is_none()) || (ty.is_reference_type() && ty.ann == Ann::NotNull));
+    if !always {
+        return;
+    }
+    ctx.report_fix(
+        "ReplaceObjectPatternWithVarPattern",
+        pattern,
+        "The object pattern only names the value",
+        Safety::Suggestion,
+        vec![replace(pattern, format!("var {}", name.text()))],
+    );
 }
 
 fn redundant_overflow_context(ctx: &mut Ctx, node: Node) {
