@@ -2142,7 +2142,12 @@ fn iterator_result_ignored(ctx: &mut Ctx, node: Node) {
     } else {
         return;
     };
-    ctx.report("IteratorMethodResultIsIgnored", at, "An iterator only runs when its result is enumerated");
+    let edits = node
+        .parent()
+        .filter(|p| std::ptr::eq(p.file(), ctx.file))
+        .map(|stmt| vec![replace(stmt, format!("foreach (var _ in {}) {{ }}", node.text()))])
+        .unwrap_or_default();
+    ctx.report_fix("IteratorMethodResultIsIgnored", at, "An iterator only runs when its result is enumerated", Safety::Suggestion, edits);
 }
 
 fn optional_param_rules(ctx: &mut Ctx, node: Node) {
