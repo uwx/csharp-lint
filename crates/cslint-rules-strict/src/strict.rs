@@ -4535,10 +4535,14 @@ fn mistaken_cancellation(ctx: &mut Ctx, node: Node) {
         }
         let inner_has_token = inner.params().any(|p| ctx.model.declared(p).is_some_and(|l| is_cancellation_token(l.ty)));
         if inner_has_token {
-            ctx.report(
+            let inner_token = inner.params().find_map(|p| ctx.model.declared(p).filter(|l| is_cancellation_token(l.ty)).and_then(|_| p.name()));
+            let edits = inner_token.map(|p| vec![replace(expr, p.text())]).unwrap_or_default();
+            ctx.report_fix(
                 "PossiblyMistakenUseOfCancellationToken",
                 expr.range(),
                 format!("Uses `{}` from an outer method instead of the local token", local.name),
+                Safety::Suggestion,
+                edits,
             );
         }
     }
