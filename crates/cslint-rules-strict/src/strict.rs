@@ -1207,7 +1207,20 @@ fn event_never_invoked(ctx: &mut Ctx, node: Node) {
     let invoked = ctx.model.nodes().any(|(n, i)| i.sym == Sym::Member(m) && n.is(Kind::Identifier) && !field.contains(n) && access_of(n) == Use::Read);
     if !invoked {
         if let Some(name) = node.name() {
-            ctx.report("EventNeverInvoked", name, "The event is never invoked");
+            let u = ctx.usage.member(m);
+            let unused = u.reads == 0 && u.writes == 0;
+            let edits = if unused
+                && !m.is_override()
+                && ctx.project.implemented(m).is_empty()
+                && m.attributes().is_empty()
+                && field.walk().filter(|n| n.is(Kind::VariableDeclarator)).count() == 1
+                && std::ptr::eq(field.file(), ctx.file)
+            {
+                vec![delete(field.range())]
+            } else {
+                vec![]
+            };
+            ctx.report_fix("EventNeverInvoked", name, "The event is never invoked", Safety::Suggestion, edits);
         }
     }
 }
