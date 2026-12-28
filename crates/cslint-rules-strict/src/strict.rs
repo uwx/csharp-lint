@@ -1568,15 +1568,49 @@ fn hides_default_property(ctx: &mut Ctx, node: Node) {
     let Some(owner) = node.ancestors().find(|a| a.kind().is_type_declaration()) else { return };
     let direct = owner.find(Kind::BaseList).into_iter().flat_map(|l| l.walk()).filter_map(|n| ctx.model.ty(n).def()).filter(|d| d.is_interface());
     let inherited = ctx.project.all_interfaces(field.container.self_ty());
-    let hidden = direct.chain(inherited.iter().filter_map(|t| t.def())).find(|d| {
-        let named = owner.find(Kind::BaseList).is_some_and(|l| l.walk().any(|n| ctx.model.ty(n).def() == Some(*d)));
-        let default =
-            d.members().named(field.name).iter().any(|p| p.is_property() && !p.is_static() && !p.flags.has(Flags::ABSTRACT) && has_accessor_body(p.decl));
-        named && default
+    let hidden = direct.chain(inherited.iter().filter_map(|t| t.def())).find_map(|d| {
+        let named = owner.find(Kind::BaseList).is_some_and(|l| l.walk().any(|n| ctx.model.ty(n).def() == Some(d)));
+        if !named {
+            return None;
+        }
+        d.members()
+            .named(field.name)
+            .iter()
+            .copied()
+            .find(|p| p.is_property() && !p.is_static() && !p.flags.has(Flags::ABSTRACT) && has_accessor_body(p.decl))
+            .map(|p| (d, p))
     });
-    if let Some(interface) = hidden {
+    if let Some((interface, property)) = hidden {
+        let implemented = field.container.members().all.iter().any(|m| m.explicit_interface.is_some() && m.name == field.name);
+        if implemented {
+            return;
+        }
         let message = format!("`{}` does not implement the property with a default in `{}`", field.name, interface.name);
-        ctx.report("FieldHidesInterfacePropertyWithDefaultImplementation", name, message);
+        let edits = (|| {
+            if property.setter.is_some() && field.flags.has(Flags::READONLY) {
+                return None;
+            }
+            let ty = cslint_rules_base::edits::spell_type(ctx, node, property.ty);
+            let mut accessors = String::new();
+            if property.getter.is_some() {
+                accessors.push_str(&format!("get => {}; ", field.name));
+            }
+            if property.setter.is_some() {
+                accessors.push_str(&format!("set => {} = value; ", field.name));
+            }
+            let member = format!("{ty} {}.{} {{ {accessors}}}", interface.name, field.name);
+            let mut edits = cslint_rules_base::edits::new_members(ctx, owner, &[member.clone()]);
+            if edits.is_empty() {
+                let close = owner.last_leaf();
+                if close.text() != "}" {
+                    return None;
+                }
+                edits.push(insert(close.start(), format!("{member} ")));
+            }
+            Some(edits)
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("FieldHidesInterfacePropertyWithDefaultImplementation", name, message, Safety::Suggestion, edits);
     }
 }
 

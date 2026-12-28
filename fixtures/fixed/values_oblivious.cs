@@ -8,7 +8,7 @@ using System.Linq;
 namespace p2;
 
 public interface IHas { int Size => 1; int Req { get; } void Go() { } int Stat { get => 2; } }
-public class H1 : IHas { public int Req { get; set; } private int Stat; public string Go = ""; public int G() => Stat; }
+public class H1 : IHas { public int Req { get; set; } private int Stat; public string Go = ""; public int G() => Stat; int IHas.Stat { get => Stat; } }
 public class H2 : H3 { public int Size; }
 public class H3 : IHas { public int Req => 1; }
 enum En { A } interface II { }; delegate void Dl(); class Cl { void M() { } int P { get; set; } }
