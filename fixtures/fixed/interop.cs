@@ -80,7 +80,8 @@ public static partial class P
     private static partial Regex GeneratedPattern16();
 }
 public struct S1 { public int A; } [StructLayout(LayoutKind.Auto)] public struct S2 { public string A; }
-[ComImport, Guid("00000000-0000-0000-0000-000000000001"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface I1 { void M(); }
+[GeneratedComInterface]
+[Guid("00000000-0000-0000-0000-000000000001"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public partial interface I1 { void M(); }
 [ComImport, Guid("00000000-0000-0000-0000-000000000002"), InterfaceType(ComInterfaceType.InterfaceIsDual)] public interface I2 { void M(); }
 [ComImport, Guid("00000000-0000-0000-0000-000000000003")] public interface I3 { void M(); }
 [GeneratedComInterface, Guid("00000000-0000-0000-0000-000000000004")] public partial interface I4 { void M(); }
@@ -89,7 +90,8 @@ public struct S1 { public int A; } [StructLayout(LayoutKind.Auto)] public struct
 [ComImport, Guid("00000000-0000-0000-0000-000000000007"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] internal interface I7 { object M(object a); }
 [GeneratedComClass]
 public partial class K1 : I4 { public void M() { } } [GeneratedComClass]
-public partial class K2a : I4 { public void M() { } } [GeneratedComClass] public partial class K3 : I4 { public void M() { } } public class K4 : I1 { public void M() { } } [GeneratedComClass]
+public partial class K2a : I4 { public void M() { } } [GeneratedComClass] public partial class K3 : I4 { public void M() { } } [GeneratedComClass]
+public partial class K4 : I1 { public void M() { } } [GeneratedComClass]
 public abstract partial class K5 : I4 { public void M() { } }
 [ComImport, Guid("00000000-0000-0000-0000-000000000008")] public class Co { }
 public static class Cast { public static void X(object o, I1 i1, I4 i4, K3 k3, Co co) { _ = (I4)i1; _ = (I1)i4; _ = i1 as I4; _ = i4 is I1; _ = (I4)co; _ = (I1)co; _ = (Co)(object)i4; _ = (I1)(object)i4; _ = i1 is I4 q; } }

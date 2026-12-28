@@ -199,7 +199,16 @@ fn com_interface(ctx: &mut Ctx, node: Node) {
     let simple = t.members().all.iter().all(|m| !m.ty.is_object() && m.params.iter().all(|p| !p.ty.is_object()));
     let known = ctx.project.find_type(MARSHALLING, "GeneratedComInterfaceAttribute", 0).is_some();
     if known && unknown && simple && attribute(t.attributes(), INTEROP, "ComImportAttribute").is_some() {
-        ctx.report("SYSLIB1096", name, "The code for this interface can be generated with `[GeneratedComInterface]`");
+        let mut edits = cslint_rules_base::edits::with_attribute(ctx, node, MARSHALLING, "GeneratedComInterface");
+        if let Some(decl) = attribute(t.attributes(), INTEROP, "ComImportAttribute").and_then(|a| a.decl) {
+            edits.push(cslint_rules_base::edits::without_attribute(decl));
+        }
+        if !node.modifiers().any(|m| m.text() == "partial") {
+            if let Some(keyword) = node.find(Kind::KwInterface) {
+                edits.push(insert(keyword.start(), "partial "));
+            }
+        }
+        ctx.report_fix("SYSLIB1096", name, "The code for this interface can be generated with `[GeneratedComInterface]`", Safety::Suggestion, edits);
     }
 }
 
