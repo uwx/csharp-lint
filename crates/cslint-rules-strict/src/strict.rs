@@ -2491,20 +2491,28 @@ fn overflow_sensitive(node: Node) -> bool {
 }
 
 fn redundant_overflow_context(ctx: &mut Ctx, node: Node) {
+    if !node.is(Kind::CheckedExpression) {
+        return;
+    }
     let keyword = node.first_leaf();
-    let text = keyword.text();
-    if !matches!(text, "checked" | "unchecked") {
+    if !matches!(keyword.text(), "checked" | "unchecked") {
         return;
     }
-    if node.children().any(overflow_sensitive) {
+    let Some(inner) = node.named().next() else { return };
+    if !inner.is(Kind::InvocationExpression) || overflow_sensitive(inner) {
         return;
     }
-    let edits = if node.is(Kind::CheckedStatement) {
-        node.children().find(|c| c.is(Kind::Block)).map(|b| vec![replace(node, b.text())]).unwrap_or_default()
-    } else {
-        node.named().next().map(|e| vec![replace(node, e.text())]).unwrap_or_default()
-    };
-    ctx.report_fix("RedundantOverflowCheckingContext", keyword, "The overflow checking context does not affect the code inside it", Safety::Safe, edits);
+    let Some(m) = ctx.model.call(inner) else { return };
+    if !m.type_params.is_empty() || m.is_extension() {
+        return;
+    }
+    ctx.report_fix(
+        "RedundantOverflowCheckingContext",
+        keyword,
+        "The overflow checking context does not affect the code inside it",
+        Safety::Safe,
+        vec![replace(node, inner.text())],
+    );
 }
 
 fn useless_binary_op(ctx: &mut Ctx, node: Node) {
