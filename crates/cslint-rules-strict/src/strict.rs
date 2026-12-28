@@ -79,6 +79,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
     Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
     Check { ids: &["ShebangDirectiveBadPlacement"], kinds: &[Kind::CompilationUnit], run: shebang_directive },
+    Check { ids: &["CA2266"], kinds: &[Kind::CompilationUnit], run: file_based_entry },
     Check { ids: &["RedundantRecordClassKeyword"], kinds: &[Kind::RecordDeclaration], run: record_class_keyword },
     Check { ids: &["PureAttributeOnVoidMethod"], kinds: &[Kind::MethodDeclaration], run: pure_void_method },
     Check { ids: &["MathAbsMethodIsRedundant"], kinds: &[Kind::InvocationExpression], run: math_abs_redundant },
@@ -820,6 +821,25 @@ fn with_expression(ctx: &mut Ctx, node: Node) {
         "A copy with no changes is the value itself",
         Safety::Safe,
         vec![delete(expr.end()..init.end())],
+    );
+}
+
+fn file_based_entry(ctx: &mut Ctx, node: Node) {
+    let file = ctx.file;
+    let directive = |prefix: &str| {
+        file.directives
+            .iter()
+            .any(|d| d.kind == DirectiveKind::Other && file.text[d.start as usize..d.end as usize].trim_start_matches('\u{feff}').starts_with(prefix))
+    };
+    if !directive("#:") || directive("#!") || !node.has(Kind::GlobalStatement) {
+        return;
+    }
+    ctx.report_fix(
+        "CA2266",
+        node.first_leaf(),
+        "Start the file-based entry point with a shebang",
+        Safety::Suggestion,
+        vec![insert(0, "#!/usr/bin/env dotnet\n")],
     );
 }
 
