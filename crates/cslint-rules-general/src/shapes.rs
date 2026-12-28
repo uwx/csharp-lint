@@ -878,7 +878,34 @@ fn similar_anonymous(ctx: &mut Ctx, node: Node) {
     let reordered = |other: Vec<&str>| other.len() == names.len() && other != names && other.iter().all(|n| names.contains(n));
     let similar = owner.walk().any(|n| n.is(Kind::AnonymousObjectCreationExpression) && n != node && reordered(member_names(n)));
     if similar && !names.is_empty() {
-        ctx.report("SimilarAnonymousTypeNearby", node.first_leaf(), "Another anonymous type here has the same members in another order");
+        let members: Vec<(String, String)> = node
+            .descendants()
+            .filter(|m| m.is(Kind::AnonymousObjectMember) && m.ancestor(Kind::AnonymousObjectCreationExpression) == Some(node))
+            .filter_map(|m| {
+                let name = m.name().or_else(|| m.expr().map(|e| if e.is(Kind::MemberAccessExpression) { e.name().unwrap_or(e) } else { e }))?;
+                Some((name.text().to_string(), m.text().to_string()))
+            })
+            .collect();
+        let mut sorted = members.clone();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        let edits = (|| {
+            if sorted.iter().map(|m| &m.0).eq(members.iter().map(|m| &m.0)) {
+                return None;
+            }
+            let text = node.text();
+            let open = text.find('{')?;
+            let close = text.rfind('}')?;
+            let joined = sorted.iter().map(|m| m.1.as_str()).collect::<Vec<_>>().join(", ");
+            Some(vec![replace(node, format!("{} {joined} {}", &text[..=open], &text[close..]))])
+        })()
+        .unwrap_or_default();
+        ctx.report_fix(
+            "SimilarAnonymousTypeNearby",
+            node.first_leaf(),
+            "Another anonymous type here has the same members in another order",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
