@@ -2120,13 +2120,7 @@ fn format_string_problem(ctx: &mut Ctx, node: Node) {
             let raw_arg = raw.get(i + 1).copied();
             let edits = raw_arg
                 .and_then(|a| {
-                    let range = if let Some(next) = raw.get(i + 2) {
-                        a.start()..next.start()
-                    } else if let Some(prev) = raw.get(i) {
-                        prev.end()..a.end()
-                    } else {
-                        return None;
-                    };
+                    let range = if let Some(next) = raw.get(i + 2) { a.start()..next.start() } else { raw.get(i)?.end()..a.end() };
                     Some(vec![delete(range)])
                 })
                 .unwrap_or_default();
