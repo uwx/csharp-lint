@@ -1,22 +1,22 @@
 [package]
 name = "cslint-core"
-description = "C# lint engine: syntax, metadata, binding, flow analysis, rules and fixes"
+description = "C# lint engine facade: public API and all rules"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-anyhow = { workspace = true }
-globset = { workspace = true }
-ignore = { workspace = true }
-quick-xml = { workspace = true }
-cslint-project = { path = "../cslint-project" }
-cslint-semantic = { path = "../cslint-semantic" }
-cslint-syntax = { path = "../cslint-syntax" }
+cslint-lint = { path = "../cslint-lint" }
+cslint-rules-base = { path = "../cslint-rules-base" }
+cslint-rules-compiler = { path = "../cslint-rules-compiler" }
+cslint-rules-general = { path = "../cslint-rules-general" }
+cslint-rules-net = { path = "../cslint-rules-net" }
+cslint-rules-strict = { path = "../cslint-rules-strict" }
+cslint-rules-style = { path = "../cslint-rules-style" }
+
+[dev-dependencies]
 rayon = { workspace = true }
-rustc-hash = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

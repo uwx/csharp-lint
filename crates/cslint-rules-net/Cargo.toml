@@ -1,0 +1,16 @@
+[package]
+name = "cslint-rules-net"
+description = "C# lint rules (net)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+cslint-lint = { path = "../cslint-lint" }
+rustc-hash = { workspace = true }
+cslint-rules-base = { path = "../cslint-rules-base" }
+cslint-rules-style = { path = "../cslint-rules-style" }
+
+[lints]
+workspace = true

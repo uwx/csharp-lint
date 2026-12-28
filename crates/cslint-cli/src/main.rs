@@ -88,6 +88,7 @@ pub enum Format {
 }
 
 fn main() {
+    cslint_core::init();
     let cli = Cli::parse();
     let result = match cli.command {
         Some(Command::Rules { implemented, json }) => rules(implemented, json),
@@ -112,22 +113,22 @@ fn with_deep_stack(run: impl FnOnce() -> Result<i32> + Send) -> Result<i32> {
 }
 
 fn rules(implemented: bool, json: bool) -> Result<i32> {
-    let selected: Vec<_> = REGISTRY.rules.iter().filter(|r| !implemented || r.implemented).collect();
+    let selected: Vec<_> = REGISTRY.rules.iter().filter(|r| !implemented || r.implemented()).collect();
     if json {
         let list: Vec<_> = selected
             .iter()
             .map(|r| {
                 serde_json::json!({ "id": r.id, "source": r.source, "category": r.category, "severity": r.default.text(),
-                    "upstreamFix": r.fixable, "implemented": r.implemented })
+                    "upstreamFix": r.fixable, "implemented": r.implemented() })
             })
             .collect();
         println!("{}", serde_json::to_string_pretty(&list)?);
         return Ok(0);
     }
     for r in &selected {
-        println!("{} {:<60} {:<12} {}", if r.implemented { "x" } else { " " }, r.id, r.source, r.default.text());
+        println!("{} {:<60} {:<12} {}", if r.implemented() { "x" } else { " " }, r.id, r.source, r.default.text());
     }
-    let done = REGISTRY.rules.iter().filter(|r| r.implemented).count();
+    let done = REGISTRY.rules.iter().filter(|r| r.implemented()).count();
     eprintln!("{done} of {} known rules implemented", REGISTRY.rules.len());
     Ok(0)
 }

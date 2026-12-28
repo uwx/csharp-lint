@@ -1,0 +1,22 @@
+[package]
+name = "cslint-lint"
+description = "Public C# lint API: checks, diagnostics, configuration and fixes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cslint-project = { path = "../cslint-project" }
+cslint-semantic = { path = "../cslint-semantic" }
+cslint-syntax = { path = "../cslint-syntax" }
+globset = { workspace = true }
+ignore = { workspace = true }
+rayon = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

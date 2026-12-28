@@ -164,13 +164,27 @@ dependencies = [
 name = "cslint-core"
 version = "0.1.0"
 dependencies = [
+ "cslint-lint",
+ "cslint-rules-base",
+ "cslint-rules-compiler",
+ "cslint-rules-general",
+ "cslint-rules-net",
+ "cslint-rules-strict",
+ "cslint-rules-style",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "cslint-lint"
+version = "0.1.0"
+dependencies = [
  "anyhow",
  "cslint-project",
  "cslint-semantic",
  "cslint-syntax",
  "globset",
  "ignore",
- "quick-xml",
  "rayon",
  "rustc-hash",
  "serde",
@@ -187,6 +201,62 @@ dependencies = [
  "quick-xml",
  "rustc-hash",
  "serde_json",
+]
+
+[[package]]
+name = "cslint-rules-base"
+version = "0.1.0"
+dependencies = [
+ "cslint-lint",
+ "rustc-hash",
+]
+
+[[package]]
+name = "cslint-rules-compiler"
+version = "0.1.0"
+dependencies = [
+ "cslint-lint",
+ "cslint-rules-base",
+ "rustc-hash",
+]
+
+[[package]]
+name = "cslint-rules-general"
+version = "0.1.0"
+dependencies = [
+ "cslint-lint",
+ "cslint-rules-base",
+ "cslint-rules-style",
+ "rustc-hash",
+]
+
+[[package]]
+name = "cslint-rules-net"
+version = "0.1.0"
+dependencies = [
+ "cslint-lint",
+ "cslint-rules-base",
+ "cslint-rules-style",
+ "rustc-hash",
+]
+
+[[package]]
+name = "cslint-rules-strict"
+version = "0.1.0"
+dependencies = [
+ "cslint-lint",
+ "cslint-rules-base",
+ "cslint-rules-style",
+ "rustc-hash",
+]
+
+[[package]]
+name = "cslint-rules-style"
+version = "0.1.0"
+dependencies = [
+ "cslint-lint",
+ "cslint-rules-base",
+ "rustc-hash",
 ]
 
 [[package]]
