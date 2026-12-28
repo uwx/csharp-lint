@@ -4411,11 +4411,18 @@ fn hierarchy_annotations(ctx: &mut Ctx, node: Node) {
             let Some(derived) = syntax_nullness_attr(name) else { continue };
             for base in &bases {
                 let Some(theirs) = member_jb_nullness(base) else { continue };
+                let edits = vec![without_attribute(a)];
                 if derived != theirs {
-                    ctx.report("AnnotationConflictInHierarchy", list.range(), "Nullness annotation conflicts with annotation in super type");
+                    ctx.report_fix(
+                        "AnnotationConflictInHierarchy",
+                        list.range(),
+                        "Nullness annotation conflicts with annotation in super type",
+                        Safety::Suggestion,
+                        edits,
+                    );
                     break;
                 }
-                ctx.report("AnnotationRedundancyInHierarchy", list.range(), "Base declaration has the same annotation");
+                ctx.report_fix("AnnotationRedundancyInHierarchy", list.range(), "Base declaration has the same annotation", Safety::Suggestion, edits);
                 break;
             }
             return;
