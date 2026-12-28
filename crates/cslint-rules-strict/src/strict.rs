@@ -1738,8 +1738,19 @@ fn modified_while_enumerated(ctx: &mut Ctx, node: Node) {
         })
         .filter(|n| !leaves(*n))
         .collect();
+    let edits = if source.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) && ctx.project.has_type("System.Linq.Enumerable") {
+        vec![replace(source, format!("System.Linq.Enumerable.ToList({})", source.text()))]
+    } else {
+        vec![]
+    };
     for at in changes {
-        ctx.report("PossibleInvalidOperationExceptionCollectionWasModified", at, "Changing the collection makes the loop around it throw");
+        ctx.report_fix(
+            "PossibleInvalidOperationExceptionCollectionWasModified",
+            at,
+            "Changing the collection makes the loop around it throw",
+            Safety::Suggestion,
+            edits.clone(),
+        );
     }
 }
 
