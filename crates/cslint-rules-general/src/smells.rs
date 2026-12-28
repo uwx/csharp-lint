@@ -584,7 +584,41 @@ fn async_functions(ctx: &mut Ctx, node: Node) {
             } else {
                 "AsyncVoidMethod"
             };
-            ctx.report(id, keyword, "An exception in an `async void` function ends the process");
+            let message = "An exception in an `async void` function ends the process";
+            let edits = if id == "AsyncVoidMethod" && node.is(Kind::MethodDeclaration) && node.ty().is_some() {
+                let blocked = node.has_modifier("override")
+                    || node.has_modifier("virtual")
+                    || node.has_modifier("abstract")
+                    || node.has_modifier("extern")
+                    || ctx.model.member_at(node).is_none_or(|m| {
+                        m.is_override() || m.explicit_interface.is_some() || m.container.is_interface() || !ctx.project.implemented(m).is_empty()
+                    });
+                let member = ctx.model.member_at(node);
+                let group = member.is_some_and(|m| {
+                    let invocation = |n: Node| {
+                        if n.is(Kind::InvocationExpression) && ctx.model.call(n) == Some(m) {
+                            return true;
+                        }
+                        let parent = n.parent();
+                        if parent.is_some_and(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(n)) {
+                            return true;
+                        }
+                        parent
+                            .filter(|p| p.is(Kind::MemberAccessExpression) && p.name() == Some(n))
+                            .is_some_and(|p| p.parent().is_some_and(|c| c.is(Kind::InvocationExpression) && c.expr() == Some(p)))
+                    };
+                    ctx.model.nodes().any(|(n, i)| i.sym.member() == Some(m) && !m.decl.is_some_and(|d| d.contains(n)) && !invocation(n))
+                });
+                if blocked || group {
+                    vec![]
+                } else {
+                    let ty = node.ty().unwrap();
+                    vec![replace(ty, cslint_rules_base::edits::type_name(ctx, node, "System.Threading.Tasks", "Task"))]
+                }
+            } else {
+                vec![]
+            };
+            ctx.report_fix(id, keyword, message, Safety::Suggestion, edits);
         }
         return;
     }
