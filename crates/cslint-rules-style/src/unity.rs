@@ -463,7 +463,7 @@ fn explicit_tag_comparison(ctx: &mut Ctx, node: Node) {
         if m.name != "tag" || m.container.namespace != "UnityEngine" || !matches!(m.container.name, "Component" | "GameObject") {
             return None;
         }
-        Some(e.expr()?)
+        e.expr()
     };
     let (receiver, literal) = if let Some(recv) = tag_side(l) {
         (recv, r)
