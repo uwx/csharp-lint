@@ -458,7 +458,44 @@ fn cast_and_compare(ctx: &mut Ctx, node: Node) {
         n.walk().all(|x| x.is_any(&[Kind::MemberBindingExpression, Kind::MemberAccessExpression, Kind::Identifier]) || x.is_leaf() && !x.is(Kind::Question))
     });
     if let Some(operand) = cast.expr().or_else(|| cast.left()).filter(|_| plain) {
-        ctx.report("IDE0260", operand, "A pattern can cast and compare at once: `x is T { Member: … }`");
+        let message = "A pattern can cast and compare at once: `x is T { Member: … }`";
+        let pattern = node.child(Field::Pattern).map(Node::text).map(str::to_string).or_else(|| {
+            let right = node.right()?;
+            let op = node.op();
+            Some(if op == "!=" && ctx.model.constant(right) == Some(&Const::Null) {
+                "not null".to_string()
+            } else if op == "==" {
+                right.text().to_string()
+            } else {
+                format!("{op} {}", right.text())
+            })
+        });
+        let edits = pattern
+            .zip(cast.ty())
+            .and_then(|(pattern, ty)| {
+                let tail = access.text().get((cast.end() - access.start()) as usize..)?.trim_start_matches(')');
+                let path: Vec<&str> = tail.split("?.").filter(|s| !s.is_empty()).collect();
+                if path.is_empty() {
+                    return None;
+                }
+                let inner = format!("{} is {} {{ {}: {} }}", operand.unparen().text(), ty.text(), path.join("."), pattern);
+                let wrap = node.parent().is_some_and(|p| {
+                    p.is_any(&[
+                        Kind::PrefixUnaryExpression,
+                        Kind::BinaryExpression,
+                        Kind::ConditionalExpression,
+                        Kind::IsPatternExpression,
+                        Kind::IsExpression,
+                        Kind::AsExpression,
+                        Kind::MemberAccessExpression,
+                        Kind::ElementAccessExpression,
+                        Kind::InvocationExpression,
+                    ])
+                });
+                Some(vec![replace(node, if wrap { format!("({inner})") } else { inner })])
+            })
+            .unwrap_or_default();
+        ctx.report_fix("IDE0260", operand, message, Safety::Safe, edits);
     }
 }
 

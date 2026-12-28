@@ -49,7 +49,7 @@ public class Expr
 {
     public int Val { get; set; } public Expr? Next { get; set; }
     public void T(object o, string s, int n, int? q, List<int> l) { var a = !(o is not null); var b = o is null; var c = n is int; var d = q is int; var e = s is string t; var f = o is object p; var g = l is IEnumerable<int>; var h = l is not null; if (o is not null && n > 1) { } var i = q is not null; Console.WriteLine($"{a}{b}{c}{d}{e}{f}{g}{h}{i}"); }
-    public void As(object o) { if ((o as Expr)?.Val == 1) { } if ((o as Expr)?.Val > 1) { } if ((o as Expr)?.Next != null) { } if ((o as Expr)?.Next is null) { } if ((o as Expr)?.Next?.Val == 1) { } if ((o as Expr) == null) { } if ((o as Expr)?.Val is 1) { } }
+    public void As(object o) { if (o is Expr { Val: 1 }) { } if (o is Expr { Val: > 1 }) { } if (o is Expr { Next: not null }) { } if ((o as Expr)?.Next is null) { } if ((o as Expr)?.Next?.Val == 1) { } if ((o as Expr) == null) { } if (o is Expr { Val: 1 }) { } }
     private string? Find() => null;
     public void Co(string? z) { var a = Find(); if (a == null) return; var b = Find(); if (b == null) { b = "x"; } else { } string? c = Find() ?? "q";  var d = Find(); if (d == null) { Console.WriteLine(); throw new Exception(); } var e = Find(); Console.WriteLine(); if (e == null) throw new Exception(); if (z == null) z = "a"; var f = Find() ?? "a"; if (f == null) throw new Exception(); int? g = Nn() ?? throw new Exception();  var h = (string)Oo() ?? throw new Exception();  a = Find() ?? "y";  Console.WriteLine($"{a}{b}{c}{d}{e}{f}{g}{h}{z}"); }
     private int? Nn() => 1; private object Oo() => 1;
