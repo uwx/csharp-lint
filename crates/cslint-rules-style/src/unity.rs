@@ -524,7 +524,22 @@ fn lookups(ctx: &mut Ctx, node: Node) {
         access.is_some_and(|a| a.name().unwrap_or(a).text() == m.name)
     });
     if !updated {
-        ctx.report("Unity.Entities.NotUpdatedComponentLookup", name, format!("Call `{}.Update` before it is used", m.name));
+        let message = format!("Call `{}.Update` before it is used", m.name);
+        let edits = (|| {
+            let method = m
+                .container
+                .decls
+                .get()?
+                .iter()
+                .flat_map(|d| d.walk())
+                .find(|n| n.is(Kind::MethodDeclaration) && n.name().is_some_and(|n| n.text() == "OnUpdate") && std::ptr::eq(n.file(), ctx.file))?;
+            let param = method.params().next()?;
+            let param_name = param.name()?.text();
+            let body = method.body().filter(|b| b.is(Kind::Block))?;
+            Some(vec![insert(body.start() + 1, format!(" {}.Update(ref {param_name});", m.name))])
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("Unity.Entities.NotUpdatedComponentLookup", name, message, Safety::Suggestion, edits);
     }
 }
 
