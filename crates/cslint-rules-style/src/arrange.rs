@@ -480,7 +480,10 @@ fn generic_null(ctx: &mut Ctx, node: Node) {
     let other = if null(r) { l } else { r };
     let free = matches!(ctx.model.ty(other).kind, TyKind::Param(p) if !p.is_reference_type() && !p.is_value_type() && ctx.model.ty(other).nullable_underlying().is_none());
     if let Some(op) = node.operator().filter(|_| free && (null(l) || null(r))) {
-        ctx.report("CompareNonConstrainedGenericWithNull", op, "For value types this is never equal; constrain the type or use `default`");
+        let message = "For value types this is never equal; constrain the type or use `default`";
+        let pattern = if op.text() == "==" { "is null" } else { "is not null" };
+        let edits = vec![replace(node, format!("{} {pattern}", other.text()))];
+        ctx.report_fix("CompareNonConstrainedGenericWithNull", op, message, Safety::Safe, edits);
     }
 }
 
