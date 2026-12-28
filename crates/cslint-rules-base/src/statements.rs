@@ -64,6 +64,12 @@ fn redundant_catch(ctx: &mut Ctx, node: Node) {
         let statements: Vec<Node> = c.body().into_iter().flat_map(Node::named).collect();
         c.find(Kind::CatchFilterClause).is_none() && matches!(statements[..], [s] if s.is(Kind::ThrowStatement) && s.expr().is_none())
     };
+    if clauses.len() == 1 && !node.has(Kind::FinallyClause) && only_rethrows(&clauses[0]) {
+        let body = node.children().find(|c| c.is(Kind::Block));
+        let edits = body.map(|b| vec![replace(node, b.text())]).unwrap_or_default();
+        ctx.report_fix("RedundantCatchClause", clauses[0], "This clause only rethrows", Safety::Safe, edits);
+        return;
+    }
     // A rethrowing clause still matters when a later, broader clause would catch the exception.
     for c in clauses.iter().rev().take_while(|c| only_rethrows(c)) {
         let removable = clauses.len() > 1 || node.has(Kind::FinallyClause);
