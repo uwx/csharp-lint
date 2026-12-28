@@ -5,7 +5,7 @@ use cslint_lint::semantic::ty::Ty;
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, replace};
-use cslint_rules_base::edits::{fresh_name, steady};
+use cslint_rules_base::edits::{fresh_name, spell_type, steady};
 use rustc_hash::FxHashMap;
 
 pub const CHECKS: &[Check] = &[
@@ -422,8 +422,34 @@ fn enumerated_twice(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
     let runs: Vec<Node> = uses.iter().copied().filter(enumerates).collect();
     let repeated: Vec<Node> =
         runs.iter().copied().filter(|a| runs.iter().any(|b| a != b && if a.start() < b.start() { both_run(*a, *b) } else { both_run(*b, *a) })).collect();
+    let edits = (|| {
+        if local.kind != LocalKind::Local || local.ty.special() != Special::IEnumerableT {
+            return None;
+        }
+        let decl = local.decl;
+        if !decl.is(Kind::VariableDeclarator) || !std::ptr::eq(decl.file(), ctx.file) {
+            return None;
+        }
+        let declaration = decl.parent().filter(|d| d.is(Kind::VariableDeclaration))?;
+        if declaration.find_all(Kind::VariableDeclarator).count() != 1 {
+            return None;
+        }
+        let ty_node = declaration.ty()?;
+        if ty_node.is(Kind::ImplicitType) {
+            return None;
+        }
+        let value = decl.child(Field::Value)?;
+        if value.is(Kind::NullLiteral) {
+            return None;
+        }
+        let elem = local.ty.args().first().copied()?;
+        let elem_text = spell_type(ctx, ty_node, elem);
+        let list_ty = format!("System.Collections.Generic.List<{elem_text}>");
+        Some(vec![replace(ty_node, list_ty.clone()), replace(value, format!("new {list_ty}({})", value.text()))])
+    })()
+    .unwrap_or_default();
     for n in repeated {
-        ctx.report("PossibleMultipleEnumeration", n, format!("`{}` may be enumerated more than once", local.name));
+        ctx.report_fix("PossibleMultipleEnumeration", n, format!("`{}` may be enumerated more than once", local.name), Safety::Suggestion, edits.clone());
     }
 }
 
