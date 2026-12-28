@@ -156,7 +156,16 @@ fn calls(ctx: &mut Ctx, node: Node) {
         let discarded =
             node.parent().map(|p| if p.is(Kind::AwaitExpression) { p.parent().unwrap_or(p) } else { p }).is_some_and(|p| p.is(Kind::ExpressionStatement));
         if stream && discarded && matches!(m.name, "Read" | "ReadAsync") {
-            ctx.report("CA2022", node, format!("`{}` may read fewer bytes than asked for", m.name));
+            let replacement = if m.name == "Read" { "ReadExactly" } else { "ReadExactlyAsync" };
+            let exists = ctx.project.find_type("System.IO", "Stream", 0).is_some_and(|t| !t.members().named(replacement).is_empty());
+            let edits = node
+                .expr()
+                .filter(|c| c.is(Kind::MemberAccessExpression))
+                .and_then(|c| c.name())
+                .filter(|_| exists)
+                .map(|n| vec![replace(n, replacement)])
+                .unwrap_or_default();
+            ctx.report_fix("CA2022", node, format!("`{}` may read fewer bytes than asked for", m.name), Safety::Suggestion, edits);
         }
         let algorithm = ctx
             .model
