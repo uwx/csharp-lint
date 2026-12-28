@@ -73,6 +73,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["SuspiciousParameterNameInArgumentNullException"], kinds: &[Kind::ObjectCreationExpression], run: argument_null_name },
     Check { ids: &["UnusedLocalFunction.Compiler"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_function },
     Check { ids: &["UnusedLocalFunctionParameter"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_parameter },
+    Check { ids: &["UseNameofForDependencyProperty"], kinds: &[Kind::InvocationExpression], run: dependency_property_name },
     Check { ids: &["UnusedLocalFunctionReturnValue"], kinds: &[Kind::LocalFunctionStatement], run: local_return_unused },
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
     Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
@@ -686,6 +687,27 @@ fn local_function_uses(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::
         .filter(|(n, i)| i.sym == Sym::Member(m) && n.is_any(&[Kind::Identifier, Kind::GenericName]) && !node.contains(*n))
         .map(|(n, _)| n)
         .collect()
+}
+
+fn dependency_property_name(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named("System.Windows", "DependencyProperty") && m.name == "Register") else { return };
+    let _ = m;
+    let Some(arg) = node.args().next().and_then(Node::expr) else { return };
+    if !arg.kind().is_string_literal() {
+        return;
+    }
+    let Some(text) = ctx.model.constant(arg).and_then(cslint_lint::semantic::symbol::Const::as_str) else { return };
+    let Some(t) = ctx.model.enclosing_type(node) else { return };
+    if !t.members().named(text).iter().any(|m| m.is_property() || m.is_field()) {
+        return;
+    }
+    ctx.report_fix(
+        "UseNameofForDependencyProperty",
+        arg,
+        format!("Use `nameof({text})` so renames update the registration"),
+        Safety::Safe,
+        vec![replace(arg, format!("nameof({text})"))],
+    );
 }
 
 fn unused_local_parameter(ctx: &mut Ctx, node: Node) {
