@@ -83,10 +83,10 @@ public class SelfSet { public SelfSet? Next { get; set; } public static void F(S
 public class Cmp : IComparable<Cmp> { public int CompareTo(Cmp? other) => 0; public static bool operator <(Cmp a, Cmp b) => true; public static bool operator >(Cmp a, Cmp b) => true; }
 [RequiresPreviewFeatures] public class Prev { public static void Go() { } }
 public class UsePrev { public static void A() { Prev.Go(); } }
-[DynamicInterfaceCastableImplementation] public interface IDyn { static void M(); static int S() => 1; static int P { get; } }
+[DynamicInterfaceCastableImplementation] public interface IDyn { void M(); static int S() => 1; int P { get; } }
 public interface IDynBase { void M(); }
 [DynamicInterfaceCastableImplementation] public interface IDyn2 : IDynBase { }
-[DynamicInterfaceCastableImplementation] public interface IDyn3 : IDynBase { void IDynBase.M() { } static void Extra(); }
+[DynamicInterfaceCastableImplementation] public interface IDyn3 : IDynBase { void IDynBase.M() { } void Extra(); }
 public readonly struct Num : IAdditionOperators<Num, Num, Num>, IParsable<int> { public static Num operator +(Num l, Num r) => l; public static int Parse(string s, IFormatProvider? p) => 1; public static bool TryParse(string? s, IFormatProvider? p, out int r) { r = 1; return true; } }
 public static class Hashing { public static void A() { Rfc2898DeriveBytes.Pbkdf2("a", new byte[1], 1, HashAlgorithmName.SHA256, 1); } }
 [ModuleInitializerHolder] public class ModI { [ModuleInitializer] internal static void Init() { } }

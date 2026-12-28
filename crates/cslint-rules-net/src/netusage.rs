@@ -95,7 +95,10 @@ fn castable(ctx: &mut Ctx, node: Node, t: TypeRef, name: Node) {
         let Some(m) = ctx.model.member_at(d).filter(|m| !m.is_static()) else { continue };
         if m.explicit_interface.is_none() {
             let at = d.name().unwrap_or(d);
-            let edits = if std::ptr::eq(d.file(), ctx.file) { vec![cslint_lint::insert(d.start(), "static ")] } else { vec![] };
+            let has_body = d.body().is_some()
+                || d.find(Kind::ArrowExpressionClause).is_some()
+                || d.walk().any(|n| n.is(Kind::AccessorDeclaration) && (n.body().is_some() || n.find(Kind::ArrowExpressionClause).is_some()));
+            let edits = if has_body && std::ptr::eq(d.file(), ctx.file) { vec![cslint_lint::insert(d.start(), "static ")] } else { vec![] };
             ctx.report_fix(
                 "CA2257",
                 at,
