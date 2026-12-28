@@ -167,7 +167,7 @@ public class Holder : IDisposable
     private readonly MemoryStream _s = new();
     public void Dispose() { GC.SuppressFinalize(this); }
 }
-public class NoDispose : System.IDisposable { private readonly MemoryStream _s = new(); public int L => (int)_s.Length; }
+public class NoDispose { private readonly MemoryStream _s = new(); public int L => (int)_s.Length; }
 
 public sealed class Both : IComparable
 {

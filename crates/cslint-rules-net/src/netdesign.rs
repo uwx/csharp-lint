@@ -262,7 +262,11 @@ fn disposable_fix(ctx: &Ctx, t: TypeRef, node: Node, name: Node) -> Vec<cslint_l
     }
     let body: String = fields.iter().map(|f| format!("((System.IDisposable?){})?.Dispose(); ", f.name)).collect();
     let method = format!("public void Dispose() {{ {body}}}");
-    edits.extend(cslint_rules_base::edits::new_members(ctx, node, &[method]));
+    let added = cslint_rules_base::edits::new_members(ctx, node, &[method]);
+    if added.is_empty() {
+        return vec![];
+    }
+    edits.extend(added);
     edits
 }
 
