@@ -587,11 +587,60 @@ fn field_modifiers(ctx: &mut Ctx, node: Node) {
 
 fn primary_parameters(ctx: &mut Ctx, node: Node) {
     let Some(list) = node.child(Field::Parameters) else { return };
-    for p in list.find_all(Kind::Parameter) {
-        let (Some(name), Some(local)) = (p.name(), ctx.model.declared(p)) else { continue };
+    let Some(t) = ctx.model.type_at(node) else { return };
+    let params: Vec<Node> = list.find_all(Kind::Parameter).collect();
+    for (index, p) in params.iter().enumerate() {
+        let (Some(name), Some(local)) = (p.name(), ctx.model.declared(*p)) else { continue };
         let used = ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && n != name);
         if !used {
-            ctx.report("NotAccessedPrimaryConstructorParameterCompiler", name, format!("Primary constructor parameter '{}' is never accessed", name.text()));
+            let message = format!("Primary constructor parameter '{}' is never accessed", name.text());
+            let edits =
+                (|| {
+                    if !std::ptr::eq(list.file(), ctx.file) {
+                        return None;
+                    }
+                    let derived = ctx.model.nodes().any(|(n, _)| {
+                        n.kind().is_type_declaration()
+                            && n != node
+                            && ctx
+                                .model
+                                .type_at(n)
+                                .is_some_and(|other| other.self_ty() != t.self_ty() && ctx.project.base_chain(other.self_ty()).any(|b| b.def() == Some(t)))
+                    });
+                    if derived {
+                        return None;
+                    }
+                    let param_edit = if params.len() == 1 {
+                        delete(p.range())
+                    } else if let Some(next) = params.get(index + 1) {
+                        delete(p.start()..next.start())
+                    } else {
+                        delete(params[index - 1].end()..p.end())
+                    };
+                    let mut edits = vec![param_edit];
+                    for (n, _) in ctx.model.nodes().filter(|(n, _)| {
+                        n.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]) && ctx.model.ty(*n).def() == Some(t)
+                    }) {
+                        if !std::ptr::eq(n.file(), ctx.file) {
+                            return None;
+                        }
+                        let raw: Vec<Node> = n.args().collect();
+                        if raw.len() != params.len() || raw.iter().any(|a| a.name().is_some()) {
+                            return None;
+                        }
+                        let edit = if raw.len() == 1 {
+                            delete(raw[0].range())
+                        } else if let Some(next) = raw.get(index + 1) {
+                            delete(raw[index].start()..next.start())
+                        } else {
+                            delete(raw[index - 1].end()..raw[index].end())
+                        };
+                        edits.push(edit);
+                    }
+                    Some(edits)
+                })()
+                .unwrap_or_default();
+            ctx.report_fix("NotAccessedPrimaryConstructorParameterCompiler", name, message, Safety::Suggestion, edits);
         }
     }
 }

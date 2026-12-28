@@ -108,7 +108,7 @@ namespace P
 
     public sealed record Board(string Key, int[] CarKeys);
 
-    public sealed class Usage(int used, string unused)
+    public sealed class Usage(int used)
     {
         public int M() => used;
 
