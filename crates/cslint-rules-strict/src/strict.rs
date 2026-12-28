@@ -4585,7 +4585,36 @@ fn async_iterator_ignored(ctx: &mut Ctx, node: Node) {
         return;
     }
     if let Some(name) = callee_display_name(node) {
-        ctx.report("AsyncIteratorInvocationWithoutAwaitForeach", name, "An async iterator only runs when awaited with `await foreach`");
+        let edits = (|| {
+            let stmt = node.parent().filter(|p| p.is(Kind::ExpressionStatement) && std::ptr::eq(p.file(), ctx.file))?;
+            let method = node.ancestors().find(|a| a.is(Kind::MethodDeclaration))?;
+            if method.body().is_none() && method.find(Kind::ArrowExpressionClause).is_none() {
+                return None;
+            }
+            let mut edits = vec![replace(stmt, format!("await foreach (var _ in {}) {{ }}", node.text()))];
+            if !method.has_modifier("async") {
+                let ty = method.ty()?;
+                let ty_name = ctx.model.ty(ty);
+                if ty_name.is_void() {
+                    if !ctx.project.has_type("System.Threading.Tasks.Task") {
+                        return None;
+                    }
+                    edits.push(replace(ty, "System.Threading.Tasks.Task"));
+                } else if !ty_name.is_named("System.Threading.Tasks", "Task", 0) {
+                    return None;
+                }
+                edits.push(insert(ty.start(), "async "));
+            }
+            Some(edits)
+        })()
+        .unwrap_or_default();
+        ctx.report_fix(
+            "AsyncIteratorInvocationWithoutAwaitForeach",
+            name,
+            "An async iterator only runs when awaited with `await foreach`",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
