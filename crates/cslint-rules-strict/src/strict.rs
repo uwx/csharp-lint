@@ -1167,7 +1167,9 @@ fn return_of_using(ctx: &mut Ctx, node: Node) {
     if !matches!(local.kind, LocalKind::Local | LocalKind::Using) || !using_captures(local, node) {
         return;
     }
-    ctx.report("ReturnOfUsingVariable", expr, format!("`{}` is disposed before the caller receives it", local.name));
+    let statement = local.decl.parent().and_then(Node::parent).filter(|s| s.is(Kind::LocalDeclarationStatement));
+    let edits = statement.and_then(|s| s.find(Kind::KwUsing)).map(|kw| vec![without_word(kw)]).unwrap_or_default();
+    ctx.report_fix("ReturnOfUsingVariable", expr, format!("`{}` is disposed before the caller receives it", local.name), Safety::Suggestion, edits);
 }
 
 fn event_never_invoked(ctx: &mut Ctx, node: Node) {
