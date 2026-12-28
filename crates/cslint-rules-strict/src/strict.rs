@@ -153,6 +153,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["StringSpanComparison"], kinds: &[Kind::BinaryExpression], run: string_span_comparison },
     Check { ids: &["UnassignedReadonlyField.Compiler"], kinds: &[Kind::VariableDeclarator], run: unassigned_readonly },
     Check { ids: &["UselessBinaryOperation"], kinds: &[Kind::BinaryExpression], run: useless_binary_op },
+    Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
     Check { ids: &["NotResolvedInText"], kinds: &[Kind::Attribute], run: not_resolved_in_text },
@@ -2444,6 +2445,17 @@ fn zero_value_expression(ctx: &Ctx, expr: Node) -> bool {
     }
     let zero = |n: Option<Node>| n.and_then(|n| ctx.model.constant(n)).is_some_and(cslint_lint::semantic::symbol::Const::is_zero);
     zero(expr.left()) || zero(expr.right())
+}
+
+fn long_literal_suffix(ctx: &mut Ctx, node: Node) {
+    let text = node.text();
+    if !text.ends_with('l') {
+        return;
+    }
+    let mut fixed = text.to_string();
+    fixed.pop();
+    fixed.push('L');
+    ctx.report_fix("LongLiteralEndingLowerL", node, "Use an uppercase `L` for a long literal", Safety::Safe, vec![replace(node, fixed)]);
 }
 
 fn useless_binary_op(ctx: &mut Ctx, node: Node) {
