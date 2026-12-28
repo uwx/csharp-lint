@@ -72,6 +72,7 @@ pub const CHECKS: &[Check] = &[
     },
     Check { ids: &["SuspiciousParameterNameInArgumentNullException"], kinds: &[Kind::ObjectCreationExpression], run: argument_null_name },
     Check { ids: &["UnusedLocalFunction.Compiler"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_function },
+    Check { ids: &["UnusedLocalFunctionParameter"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_parameter },
     Check { ids: &["UnusedLocalFunctionReturnValue"], kinds: &[Kind::LocalFunctionStatement], run: local_return_unused },
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
     Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
@@ -685,6 +686,20 @@ fn local_function_uses(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::
         .filter(|(n, i)| i.sym == Sym::Member(m) && n.is_any(&[Kind::Identifier, Kind::GenericName]) && !node.contains(*n))
         .map(|(n, _)| n)
         .collect()
+}
+
+fn unused_local_parameter(ctx: &mut Ctx, node: Node) {
+    for param in node.params() {
+        let Some(name) = param.name() else { continue };
+        if name.text() == "_" || name.text().starts_with('_') {
+            continue;
+        }
+        let Some(local) = ctx.model.declared(param) else { continue };
+        let used = ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && !param.contains(n));
+        if !used {
+            ctx.report("UnusedLocalFunctionParameter", name, format!("Local function parameter `{}` is never used", name.text()));
+        }
+    }
 }
 
 fn unused_local_function(ctx: &mut Ctx, node: Node) {
