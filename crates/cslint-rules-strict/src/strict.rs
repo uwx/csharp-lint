@@ -157,6 +157,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ReplaceObjectPatternWithVarPattern"], kinds: &[Kind::IsPatternExpression], run: object_pattern_to_var },
     Check { ids: &["LongLiteralEndingLowerL"], kinds: &[Kind::IntegerLiteral], run: long_literal_suffix },
     Check { ids: &["ByRefArgumentIsVolatileField"], kinds: &[Kind::Argument], run: volatile_by_ref },
+    Check { ids: &["ConstructorInitializerLoop"], kinds: &[Kind::ConstructorDeclaration], run: constructor_loop },
     Check { ids: &["InterpolatedStringExpressionIsNotIFormattable"], kinds: &[Kind::InterpolatedStringExpression], run: interpolated_not_formattable },
     Check { ids: &["NotNullOrRequiredMemberIsNotInitialized"], kinds: &[Kind::ConstructorDeclaration], run: required_not_initialized },
     Check { ids: &["NotResolvedInText"], kinds: &[Kind::Attribute], run: not_resolved_in_text },
@@ -2448,6 +2449,27 @@ fn zero_value_expression(ctx: &Ctx, expr: Node) -> bool {
     }
     let zero = |n: Option<Node>| n.and_then(|n| ctx.model.constant(n)).is_some_and(cslint_lint::semantic::symbol::Const::is_zero);
     zero(expr.left()) || zero(expr.right())
+}
+
+fn constructor_loop(ctx: &mut Ctx, node: Node) {
+    let Some(start) = ctx.model.member_at(node) else { return };
+    let mut current = start;
+    let mut seen = Vec::new();
+    loop {
+        if seen.contains(&current) {
+            ctx.report("ConstructorInitializerLoop", node, "The constructor initializers call each other in a loop");
+            return;
+        }
+        seen.push(current);
+        let Some(decl) = current.decl else { return };
+        let Some(init) = decl.find(Kind::ConstructorInitializer).filter(|i| i.has(Kind::This)) else { return };
+        let Some(next) = ctx.model.call(init) else { return };
+        if next == start {
+            ctx.report("ConstructorInitializerLoop", node, "The constructor initializers call each other in a loop");
+            return;
+        }
+        current = next;
+    }
 }
 
 fn volatile_by_ref(ctx: &mut Ctx, node: Node) {
