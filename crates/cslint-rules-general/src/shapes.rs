@@ -622,7 +622,26 @@ fn ignored_value(ctx: &mut Ctx, node: Node) {
     }
     let throws = body.walk().any(|n| n.is_any(&[Kind::ThrowStatement, Kind::ThrowExpression]));
     if !throws && !body.walk().any(|n| n.is(Kind::Identifier) && n.text() == "value") {
-        ctx.report("ValueParameterNotUsed", keyword, "The accessor ignores `value`");
+        let edits = (|| {
+            if !owner.is(Kind::EventDeclaration) {
+                return None;
+            }
+            let list = owner.child(Field::Accessors)?;
+            let accessors: Vec<Node> = list.find_all(Kind::AccessorDeclaration).collect();
+            if accessors.len() != 2 {
+                return None;
+            }
+            let empty = |a: &Node| {
+                a.find(Kind::ArrowExpressionClause).is_none() && a.body().is_some_and(|b| b.is(Kind::Block) && b.first_named().is_none() && !b.has_comments())
+            };
+            if !accessors.iter().all(empty) {
+                return None;
+            }
+            let prefix = ctx.file.slice(owner.start()..list.start()).trim_end();
+            Some(vec![replace(owner, format!("{prefix};"))])
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("ValueParameterNotUsed", keyword, "The accessor ignores `value`", Safety::Suggestion, edits);
     }
 }
 

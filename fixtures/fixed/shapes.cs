@@ -115,7 +115,7 @@ public class Misc
     public int Tmp4(int a) { int t; t = a; return t; }
     public void Dict(Dictionary<int, int> d) { _ = d.TryAdd(1, 2); _ = d.TryAdd(1, 2); if (d.TryGetValue(1, out var value1)) Console.WriteLine(value1); }
     public void Hid(int v) { static void f(int x) { Console.WriteLine(x); } f(v); }
-    public int Prop { get => 1; set { } } public event EventHandler Ev { add { } remove { } }
+    public int Prop { get => 1; set { } } public event EventHandler Ev;
     public bool Nul(string a)
     {
         return a is not null;
