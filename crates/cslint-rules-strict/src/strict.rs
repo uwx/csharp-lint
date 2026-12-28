@@ -6555,7 +6555,8 @@ fn duplicated_statements(ctx: &mut Ctx, node: Node) {
         return;
     }
     if stmts.iter().zip(after.iter()).all(|(a, b)| a.text() == b.text()) {
-        let edits: Vec<Edit> = after[..stmts.len()].iter().map(|s| delete(whole_lines(*s))).collect();
+        let plain = stmts.iter().all(|s| s.is(Kind::ExpressionStatement));
+        let edits: Vec<Edit> = if plain { after[..stmts.len()].iter().map(|s| delete(whole_lines(*s))).collect() } else { vec![] };
         ctx.report_fix(
             "DuplicatedStatements",
             stmts.first().unwrap().start()..stmts.last().unwrap().end(),
