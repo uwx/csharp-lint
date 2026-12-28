@@ -1345,7 +1345,8 @@ fn covariant_array(ctx: &mut Ctx, node: Node) {
         return;
     }
     if let Some(core) = ty.ty() {
-        ctx.report("CoVariantArrayConversion", node.start()..core.end(), "Writing to this array can fail at run time");
+        let edits = vec![replace(core, cslint_rules_base::edits::spell_type(ctx, node, target))];
+        ctx.report_fix("CoVariantArrayConversion", node.start()..core.end(), "Writing to this array can fail at run time", Safety::Suggestion, edits);
     }
 }
 
