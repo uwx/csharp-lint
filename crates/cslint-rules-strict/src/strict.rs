@@ -2468,7 +2468,7 @@ fn object_pattern_to_var(ctx: &mut Ctx, node: Node) {
     let Some(name) = pattern.name().filter(|n| n.text() != "_") else { return };
     let Some(expr) = node.expr() else { return };
     let ty = ctx.model.ty(expr);
-    let always = ty.is_known() && ((ty.is_value_type() && ty.nullable_underlying().is_none()) || (ty.is_reference_type() && ty.ann == Ann::NotNull));
+    let always = expr.is(Kind::Identifier) && ty.is_known() && ty.is_value_type() && ty.nullable_underlying().is_none();
     if !always {
         return;
     }
@@ -2484,6 +2484,7 @@ fn object_pattern_to_var(ctx: &mut Ctx, node: Node) {
 fn overflow_sensitive(node: Node) -> bool {
     node.walk().any(|n| {
         (n.is(Kind::BinaryExpression) && matches!(n.op(), "+" | "-" | "*" | "/" | "%" | "<<" | ">>"))
+            || (n.is(Kind::AssignmentExpression) && matches!(n.op(), "+=" | "-=" | "*=" | "/=" | "%=" | "<<=" | ">>="))
             || (n.is_any(&[Kind::PrefixUnaryExpression, Kind::PostfixUnaryExpression]) && matches!(n.op(), "++" | "--" | "-" | "+"))
             || n.is_any(&[Kind::CastExpression, Kind::CheckedExpression, Kind::CheckedStatement])
     })
