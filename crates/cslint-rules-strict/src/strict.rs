@@ -78,6 +78,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["UnusedLocalFunctionReturnValue"], kinds: &[Kind::LocalFunctionStatement], run: local_return_unused },
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
     Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
+    Check { ids: &["ShebangDirectiveBadPlacement"], kinds: &[Kind::CompilationUnit], run: shebang_directive },
     Check { ids: &["RedundantRecordClassKeyword"], kinds: &[Kind::RecordDeclaration], run: record_class_keyword },
     Check { ids: &["PureAttributeOnVoidMethod"], kinds: &[Kind::MethodDeclaration], run: pure_void_method },
     Check { ids: &["MathAbsMethodIsRedundant"], kinds: &[Kind::InvocationExpression], run: math_abs_redundant },
@@ -820,6 +821,15 @@ fn with_expression(ctx: &mut Ctx, node: Node) {
         Safety::Safe,
         vec![delete(expr.end()..init.end())],
     );
+}
+
+fn shebang_directive(ctx: &mut Ctx, _: Node) {
+    for d in &ctx.file.directives {
+        let text = &ctx.file.text[d.start as usize..d.end as usize];
+        if text.starts_with("#!") && !ctx.file.text[..d.start as usize].trim_matches('\u{feff}').trim().is_empty() {
+            ctx.report("ShebangDirectiveBadPlacement", d.start..d.end, "The shebang directive must be on the first line");
+        }
+    }
 }
 
 fn nullable_directive(ctx: &mut Ctx, _: Node) {

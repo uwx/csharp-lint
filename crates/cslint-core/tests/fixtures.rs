@@ -10,6 +10,7 @@ use cslint_core::workspace::Workspace;
 use rayon::prelude::*;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
@@ -38,21 +39,24 @@ fn without_markers(text: &str) -> String {
 
 /// A place outside the repository, so that no project file is picked up.
 fn copy_of(path: &Path) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cslint-fixture-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    // Written once per fixture with the same content; the style options apply to the copy as well.
-    std::fs::copy(root().join("rules/.editorconfig"), dir.join(".editorconfig")).expect("options");
-    let name = path.file_name().expect("file name");
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    if let Ok(entries) = std::fs::read_dir(root().join("rules/ProjectSettings")) {
-        let settings = dir.join("ProjectSettings");
-        std::fs::create_dir_all(&settings).expect("settings dir");
-        for entry in entries.flatten() {
-            if entry.path().is_file() {
-                std::fs::copy(entry.path(), settings.join(entry.file_name())).expect("settings file");
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("cslint-fixture-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::copy(root().join("rules/.editorconfig"), dir.join(".editorconfig")).expect("options");
+        if let Ok(entries) = std::fs::read_dir(root().join("rules/ProjectSettings")) {
+            let settings = dir.join("ProjectSettings");
+            std::fs::create_dir_all(&settings).expect("settings dir");
+            for entry in entries.flatten() {
+                if entry.path().is_file() {
+                    std::fs::copy(entry.path(), settings.join(entry.file_name())).expect("settings file");
+                }
             }
         }
-    }
+        dir
+    });
+    let name = path.file_name().expect("file name");
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     if !stem.starts_with("aspnet") {
         return dir.join(name);
     }
@@ -84,43 +88,54 @@ fn fixed(path: &Path, rules: &[usize], source: &str) -> String {
 
 #[test]
 fn fixtures_report_exactly_their_markers() {
+    let entries: Vec<PathBuf> =
+        std::fs::read_dir(root().join("rules")).expect("fixtures").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "cs")).collect();
+    let results: Vec<(String, Vec<String>)> = entries
+        .par_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(path).expect("readable fixture").replace("\r\n", "\n");
+            let rules = selected(&text);
+            let mut expected = BTreeSet::new();
+            let mut covered = Vec::new();
+            for (i, line) in text.lines().enumerate() {
+                for id in line.split_once("//~").map_or("", |(_, m)| m).split_whitespace() {
+                    expected.insert((i as u32 + 1, id.to_string()));
+                    covered.push(id.to_string());
+                }
+            }
+            let copy = copy_of(path);
+            std::fs::write(&copy, without_markers(&text)).expect("write copy");
+            let actual: BTreeSet<(u32, String)> = lint(&copy, &rules).iter().map(|d| (d.file.line_col(d.range.start).0 + 1, d.rule.id.clone())).collect();
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let mut failures = Vec::new();
+            for (line, id) in expected.difference(&actual) {
+                failures.push(format!("{name}:{line}: missing {id}"));
+            }
+            for (line, id) in actual.difference(&expected) {
+                failures.push(format!("{name}:{line}: unexpected {id}"));
+            }
+            let golden = root().join("fixed").join(&name);
+            let result = fixed(path, &rules, &text);
+            if std::env::var_os("UPDATE_FIXTURES").is_some() {
+                std::fs::write(&golden, &result).expect("write golden");
+            } else if golden.exists() {
+                let wanted = std::fs::read_to_string(&golden).expect("golden").replace("\r\n", "\n");
+                if wanted != result {
+                    failures.push(format!("{name}: fixed output differs from fixtures/fixed/{name}"));
+                }
+            }
+            (failures, covered)
+        })
+        .map(|(failures, covered)| (failures.join("\n"), covered))
+        .collect();
     let mut failures = String::new();
     let mut covered = BTreeSet::new();
-    for entry in std::fs::read_dir(root().join("rules")).expect("fixtures").flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|e| e != "cs") {
-            continue;
+    for (failure, ids) in results {
+        if !failure.is_empty() {
+            failures.push_str(&failure);
+            failures.push('\n');
         }
-        let text = std::fs::read_to_string(&path).expect("readable fixture").replace("\r\n", "\n");
-        let rules = selected(&text);
-        let mut expected = BTreeSet::new();
-        for (i, line) in text.lines().enumerate() {
-            for id in line.split_once("//~").map_or("", |(_, m)| m).split_whitespace() {
-                expected.insert((i as u32 + 1, id.to_string()));
-                covered.insert(id.to_string());
-            }
-        }
-        // Rules that look at comments must not see the markers.
-        let copy = copy_of(&path);
-        std::fs::write(&copy, without_markers(&text)).expect("write copy");
-        let actual: BTreeSet<(u32, String)> = lint(&copy, &rules).iter().map(|d| (d.file.line_col(d.range.start).0 + 1, d.rule.id.clone())).collect();
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        for (line, id) in expected.difference(&actual) {
-            failures.push_str(&format!("{name}:{line}: missing {id}\n"));
-        }
-        for (line, id) in actual.difference(&expected) {
-            failures.push_str(&format!("{name}:{line}: unexpected {id}\n"));
-        }
-        let golden = root().join("fixed").join(&name);
-        let result = fixed(&path, &rules, &text);
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            std::fs::write(&golden, &result).expect("write golden");
-        } else if golden.exists() {
-            let wanted = std::fs::read_to_string(&golden).expect("golden").replace("\r\n", "\n");
-            if wanted != result {
-                failures.push_str(&format!("{name}: fixed output differs from fixtures/fixed/{name}\n"));
-            }
-        }
+        covered.extend(ids);
     }
     assert!(failures.is_empty(), "\n{failures}");
     assert!(!covered.is_empty());
