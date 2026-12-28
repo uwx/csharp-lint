@@ -1130,7 +1130,28 @@ fn default_struct_equality(ctx: &mut Ctx, node: Node) {
         return;
     }
     if let Some(name) = member.name() {
-        ctx.report("UsageOfDefaultStructEquality", name, format!("`{}` uses default struct equality", def.name));
+        let message = format!("`{}` uses default struct equality", def.name);
+        let edits = (|| {
+            let recv_ty = ctx.model.ty(receiver);
+            let ty_text = cslint_rules_base::edits::spell_type(ctx, node, recv_ty);
+            if m.name == "GetHashCode" && node.args().next().is_none() {
+                return Some(vec![replace(node, format!("System.Collections.Generic.EqualityComparer<{ty_text}>.Default.GetHashCode({})", receiver.text()))]);
+            }
+            if m.name == "Equals" {
+                let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+                if let [arg] = args[..] {
+                    if ctx.model.ty(arg).same(recv_ty) {
+                        return Some(vec![replace(
+                            node,
+                            format!("System.Collections.Generic.EqualityComparer<{ty_text}>.Default.Equals({}, {})", receiver.text(), arg.text()),
+                        )]);
+                    }
+                }
+            }
+            None
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("UsageOfDefaultStructEquality", name, message, Safety::Safe, edits);
     }
 }
 
