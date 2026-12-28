@@ -22,7 +22,7 @@ public class Av
     public event Action? E1;
     public async Task V1() { await Task.Delay(1); }
     private async Task V2() { await Task.Delay(1); }
-    private async void V3(object? s, EventArgs e) { await Task.Delay(1); }
+    private async Task V3(object? s, EventArgs e) { await Task.Delay(1); }
     public async Task V4(int i) { await Task.Delay(i); }
     public virtual async void V5() { await Task.Delay(1); }
     public async void V6() { try { await Task.Delay(1); } catch (Exception) { } }

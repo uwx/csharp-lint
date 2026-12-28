@@ -601,7 +601,7 @@ fn async_functions(ctx: &mut Ctx, node: Node) {
                     )
                 });
                 if single && action && safe { vec![replace(ty.unwrap(), "System.Func<System.Threading.Tasks.Task>")] } else { vec![] }
-            } else if id == "AsyncVoidMethod" && node.is(Kind::MethodDeclaration) && node.ty().is_some() {
+            } else if matches!(id, "AsyncVoidMethod" | "AsyncVoidEventHandlerMethod") && node.is(Kind::MethodDeclaration) && node.ty().is_some() {
                 let blocked = node.has_modifier("override")
                     || node.has_modifier("virtual")
                     || node.has_modifier("abstract")
