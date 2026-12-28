@@ -1,0 +1,235 @@
+//! Loads solutions, projects, directories and loose files into declared projects.
+
+use crate::project::{self, ProjectInfo};
+use crate::semantic::declare;
+use crate::semantic::world::{Project, World};
+use crate::syntax::SourceFile;
+use anyhow::{Result, bail};
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::path::{Path, PathBuf};
+
+pub struct Workspace {
+    /// Dependencies come before the projects that reference them.
+    pub projects: Vec<&'static Project>,
+    /// Projects named by the user; the others were only loaded as references.
+    pub roots: FxHashSet<PathBuf>,
+    /// Projects of the surrounding solution that reference a root. They are not reported on, but a
+    /// fix must not break them.
+    pub dependents: FxHashSet<PathBuf>,
+    /// Restricts reporting to these files or directories; empty means everything.
+    pub filter: Vec<PathBuf>,
+    pub problems: Vec<String>,
+}
+
+fn absolute(path: &Path) -> Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(p) => Ok(project::clean_path(p)),
+        Err(e) => bail!("{}: {e}", path.display()),
+    }
+}
+
+fn extension(path: &Path) -> String {
+    path.extension().map_or(String::new(), |e| e.to_string_lossy().to_ascii_lowercase())
+}
+
+fn projects_in(dir: &Path, wanted: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> =
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| wanted.split('|').any(|w| extension(p) == w)).collect();
+    found.sort();
+    found
+}
+
+/// Closest ancestor directory with a project that compiles `file`.
+fn owning_project(file: &Path) -> Option<PathBuf> {
+    file.ancestors().skip(1).find_map(|d| projects_in(d, "csproj").into_iter().next())
+}
+
+impl Workspace {
+    pub fn load(inputs: &[PathBuf], framework: Option<&str>) -> Result<Workspace> {
+        let mut roots: Vec<PathBuf> = Vec::new();
+        let mut loose: Vec<PathBuf> = Vec::new();
+        let mut filter = Vec::new();
+        let mut problems = Vec::new();
+        for input in inputs {
+            let path = absolute(input)?;
+            match extension(&path).as_str() {
+                "sln" | "slnx" => roots.extend(project::solution_projects(&path)?),
+                "csproj" => roots.push(path),
+                "cs" => {
+                    match owning_project(&path) {
+                        Some(p) => roots.push(p),
+                        None => loose.push(path.clone()),
+                    }
+                    filter.push(path);
+                }
+                _ if path.is_dir() => {
+                    let solutions = projects_in(&path, "sln|slnx");
+                    let before = roots.len();
+                    if let Some(s) = solutions.first() {
+                        roots.extend(project::solution_projects(s)?);
+                    }
+                    if roots.len() == before {
+                        roots.extend(walk(&path, "csproj"));
+                    }
+                    if roots.len() == before {
+                        // A directory inside a project, or a bare pile of files.
+                        match owning_project(&path.join("x")) {
+                            Some(p) => {
+                                roots.push(p);
+                                filter.push(path);
+                            }
+                            None => loose.extend(walk(&path, "cs")),
+                        }
+                    }
+                }
+                _ => bail!("{}: expected a solution, project, directory or .cs file", input.display()),
+            }
+        }
+
+        // Evaluate the reference closure breadth-first.
+        let mut infos: FxHashMap<PathBuf, ProjectInfo> = FxHashMap::default();
+        let mut failed: FxHashSet<PathBuf> = FxHashSet::default();
+        let mut pending: Vec<PathBuf> = roots.iter().filter_map(|p| absolute(p).ok()).collect();
+        let root_set: FxHashSet<PathBuf> = pending.iter().cloned().collect();
+        let siblings: Vec<PathBuf> = pending.iter().filter_map(|p| solution_of(p)).flatten().collect();
+        pending.extend(siblings);
+        while !pending.is_empty() {
+            pending.sort();
+            pending.dedup();
+            let loaded: Vec<_> = pending.par_iter().map(|p| (p.clone(), project::load(p, framework))).collect();
+            pending.clear();
+            for (path, info) in loaded {
+                match info {
+                    Ok(mut info) => {
+                        info.project_references = info.project_references.iter().filter_map(|p| absolute(p).ok()).collect();
+                        pending.extend(info.project_references.iter().cloned());
+                        infos.insert(path, info);
+                    }
+                    Err(e) => {
+                        problems.push(format!("{e:#}"));
+                        failed.insert(path);
+                    }
+                }
+            }
+            pending.retain(|p| !infos.contains_key(p) && !failed.contains(p));
+        }
+        // Keep the roots, what they need, and what needs them.
+        let dependents: FxHashSet<PathBuf> = infos.keys().filter(|p| !root_set.contains(*p) && reaches(p, &root_set, &infos)).cloned().collect();
+        let mut needed = Vec::new();
+        let mut kept = FxHashSet::default();
+        for p in root_set.iter().chain(&dependents) {
+            visit(p, &infos, &mut kept, &mut needed);
+        }
+        infos.retain(|p, _| kept.contains(p));
+        let mut order = Vec::new();
+        let mut visited = FxHashSet::default();
+        let mut keys: Vec<&PathBuf> = infos.keys().collect();
+        keys.sort();
+        for key in keys {
+            visit(key, &infos, &mut visited, &mut order);
+        }
+
+        // All projects share one world, so types agree across project references.
+        let mut all: Vec<PathBuf> = infos.values().flat_map(|i| i.references.iter().cloned()).collect();
+        let loose_dir = loose.first().and_then(|f| f.parent()).map(Path::to_path_buf);
+        let ad_hoc = loose_dir.map(|dir| project::ad_hoc(&dir, loose));
+        all.extend(ad_hoc.iter().flat_map(|i| i.references.iter().cloned()));
+        all.sort();
+        all.dedup();
+        let world = World::load(&all);
+
+        let mut parsed: FxHashMap<PathBuf, Vec<&'static SourceFile>> = infos.par_iter().map(|(path, info)| (path.clone(), parse(info))).collect();
+        let mut declared: FxHashMap<PathBuf, &'static Project> = FxHashMap::default();
+        let mut projects = Vec::new();
+        for path in order {
+            let Some(info) = infos.remove(&path) else { continue };
+            let mut dependencies: Vec<&'static Project> = Vec::new();
+            for direct in info.project_references.iter().filter_map(|p| declared.get(p)) {
+                for p in direct.projects.iter().copied().chain([*direct]) {
+                    if !dependencies.iter().any(|d| std::ptr::eq(*d, p)) {
+                        dependencies.push(p);
+                    }
+                }
+            }
+            let project = declare::declare(info, parsed.remove(&path).unwrap_or_default(), dependencies, world);
+            declared.insert(path, project);
+            projects.push(project);
+        }
+        if let Some(info) = ad_hoc {
+            let files = parse(&info);
+            projects.push(declare::declare(info, files, Vec::new(), world));
+        }
+        Ok(Workspace { projects, roots: root_set, dependents, filter, problems })
+    }
+
+    /// Projects whose files should be reported.
+    pub fn selected(&self) -> impl Iterator<Item = &'static Project> {
+        self.projects.iter().copied().filter(|p| self.is_selected(p))
+    }
+
+    pub fn is_selected(&self, project: &Project) -> bool {
+        project.info.path.as_ref().is_none_or(|p| self.roots.contains(p))
+    }
+
+    /// Selected projects and their dependents.
+    pub fn observed(&self) -> impl Iterator<Item = &'static Project> {
+        self.projects.iter().copied().filter(|p| p.info.path.as_ref().is_none_or(|p| self.roots.contains(p) || self.dependents.contains(p)))
+    }
+
+    pub fn includes(&self, file: &SourceFile) -> bool {
+        self.filter.is_empty() || self.filter.iter().any(|f| file.path.starts_with(f))
+    }
+}
+
+/// All projects of the closest solution that lists `project`.
+fn solution_of(project: &Path) -> Option<Vec<PathBuf>> {
+    project.ancestors().skip(1).flat_map(|d| projects_in(d, "sln|slnx")).find_map(|s| {
+        let listed: Vec<PathBuf> = project::solution_projects(&s).ok()?.iter().filter_map(|p| absolute(p).ok()).collect();
+        listed.iter().any(|p| p == project).then_some(listed)
+    })
+}
+
+/// Whether `from` references one of `targets`, directly or not.
+fn reaches(from: &PathBuf, targets: &FxHashSet<PathBuf>, infos: &FxHashMap<PathBuf, ProjectInfo>) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut pending = vec![from];
+    while let Some(p) = pending.pop() {
+        for r in infos.get(p).into_iter().flat_map(|i| &i.project_references) {
+            if targets.contains(r) {
+                return true;
+            }
+            if seen.insert(r) {
+                pending.push(r);
+            }
+        }
+    }
+    false
+}
+
+fn visit(path: &PathBuf, infos: &FxHashMap<PathBuf, ProjectInfo>, visited: &mut FxHashSet<PathBuf>, order: &mut Vec<PathBuf>) {
+    let Some(info) = infos.get(path) else { return };
+    if visited.insert(path.clone()) {
+        info.project_references.iter().for_each(|r| visit(r, infos, visited, order));
+        order.push(path.clone());
+    }
+}
+
+fn parse(info: &ProjectInfo) -> Vec<&'static SourceFile> {
+    info.sources.par_iter().filter_map(|p| Some(SourceFile::parse(p.clone(), std::fs::read_to_string(p).ok()?, &info.defines))).collect()
+}
+
+fn walk(dir: &Path, wanted: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            !(e.file_type().is_some_and(|t| t.is_dir()) && matches!(name.as_str(), "bin" | "obj" | "node_modules"))
+        })
+        .build()
+        .flatten()
+        .map(ignore::DirEntry::into_path)
+        .filter(|p| extension(p) == wanted)
+        .collect();
+    out.sort();
+    out
+}

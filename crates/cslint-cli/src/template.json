@@ -1,0 +1,13 @@
+{
+  // Rule sources: "compiler", "codestyle", "netanalyzers", "resharper".
+  "plugins": ["compiler", "codestyle", "netanalyzers", "resharper"],
+  "rules": {
+    // "RedundantUsingDirective": "error",
+    // "CA1805": "off",
+    // "IDE0011": ["warn", { "csharp_prefer_braces": "when_multiline" }]
+  },
+  "overrides": [
+    // { "files": ["**/*.Tests/**"], "rules": { "CS4014": "off" } }
+  ],
+  "ignorePatterns": []
+}

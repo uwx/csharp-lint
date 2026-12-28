@@ -1,0 +1,120 @@
+root = true
+
+[ide_shapes.cs]
+dotnet_style_qualification_for_field = true
+dotnet_style_qualification_for_property = true
+dotnet_style_qualification_for_method = true
+dotnet_style_qualification_for_event = true
+csharp_style_allow_embedded_statements_on_same_line_experimental = false
+csharp_style_allow_blank_lines_between_consecutive_braces_experimental = false
+dotnet_style_allow_multiple_blank_lines_experimental = false
+dotnet_style_allow_statement_immediately_after_block_experimental = false
+csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental = false
+csharp_style_allow_blank_line_after_token_in_conditional_expression_experimental = false
+csharp_style_allow_blank_line_after_token_in_arrow_expression_clause_experimental = false
+
+[ide_shapes_more.cs]
+dotnet_style_qualification_for_field = false
+dotnet_style_qualification_for_property = false
+dotnet_style_qualification_for_method = false
+dotnet_style_qualification_for_event = true
+csharp_style_allow_embedded_statements_on_same_line_experimental = false
+csharp_style_allow_blank_lines_between_consecutive_braces_experimental = false
+dotnet_style_allow_multiple_blank_lines_experimental = false
+dotnet_style_allow_statement_immediately_after_block_experimental = false
+csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental = false
+csharp_style_allow_blank_line_after_token_in_conditional_expression_experimental = false
+csharp_style_allow_blank_line_after_token_in_arrow_expression_clause_experimental = false
+csharp_style_expression_bodied_lambdas = true
+csharp_prefer_static_anonymous_function = true
+csharp_style_prefer_top_level_statements = true
+
+[ide_deconstruction.cs]
+dotnet_style_qualification_for_field = true
+dotnet_style_qualification_for_property = true
+dotnet_style_qualification_for_method = true
+dotnet_style_qualification_for_event = true
+csharp_style_allow_embedded_statements_on_same_line_experimental = false
+csharp_style_allow_blank_lines_between_consecutive_braces_experimental = false
+dotnet_style_allow_multiple_blank_lines_experimental = false
+dotnet_style_allow_statement_immediately_after_block_experimental = false
+csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental = false
+csharp_style_allow_blank_line_after_token_in_conditional_expression_experimental = false
+csharp_style_allow_blank_line_after_token_in_arrow_expression_clause_experimental = false
+
+[ide_shared_lines.cs]
+dotnet_style_qualification_for_field = true
+dotnet_style_qualification_for_property = true
+dotnet_style_qualification_for_method = true
+dotnet_style_qualification_for_event = true
+csharp_style_allow_embedded_statements_on_same_line_experimental = false
+csharp_style_allow_blank_lines_between_consecutive_braces_experimental = false
+dotnet_style_allow_multiple_blank_lines_experimental = false
+dotnet_style_allow_statement_immediately_after_block_experimental = false
+csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental = false
+csharp_style_allow_blank_line_after_token_in_conditional_expression_experimental = false
+csharp_style_allow_blank_line_after_token_in_arrow_expression_clause_experimental = false
+
+[arrange_required.cs]
+indent_style = space
+resharper_braces_for_ifelse = required
+resharper_braces_for_for = required
+resharper_braces_for_foreach = required
+resharper_braces_for_while = required
+resharper_braces_for_dowhile = required
+resharper_braces_for_using = required
+resharper_braces_for_lock = required
+resharper_braces_for_fixed = required
+resharper_method_or_operator_body = expression_body
+resharper_local_function_body = expression_body
+resharper_constructor_or_destructor_body = expression_body
+resharper_arguments_literal = named
+resharper_arguments_string_literal = named
+resharper_arguments_named = named
+resharper_arguments_anonymous_function = named
+resharper_arguments_other = positional
+
+[arrange_reversed.cs]
+indent_style = space
+resharper_braces_for_ifelse = not_required
+resharper_braces_for_for = required_for_multiline
+resharper_braces_for_foreach = required_for_multiline_statement
+resharper_braces_for_while = not_required_for_both
+resharper_braces_for_dowhile = not_required
+resharper_braces_for_using = not_required
+resharper_braces_for_lock = not_required
+resharper_braces_for_fixed = not_required
+resharper_method_or_operator_body = block_body
+resharper_local_function_body = block_body
+resharper_constructor_or_destructor_body = block_body
+resharper_arguments_literal = positional
+resharper_arguments_string_literal = positional
+resharper_arguments_named = positional
+resharper_arguments_anonymous_function = positional
+resharper_arguments_other = named
+resharper_force_attribute_style = separate
+
+[casts_and_layout.cs]
+indent_style = space
+
+[promises*.cs]
+resharper_configure_await_analysis_mode = library
+
+[promises_ui.cs]
+resharper_configure_await_analysis_mode = ui
+
+[ide_lambda_expression.cs]
+csharp_style_expression_bodied_lambdas = when_on_single_line
+
+[ide_lambda_block.cs]
+csharp_style_expression_bodied_lambdas = false
+csharp_style_allow_blank_lines_between_consecutive_braces_experimental = false
+
+[format_styled.cs]
+indent_style = tab
+csharp_new_line_before_open_brace = accessors, anonymous_methods, anonymous_types, lambdas, object_collection_array_initializers, properties, types
+csharp_new_line_before_else = false
+csharp_space_between_method_call_parameter_list_parentheses = true
+csharp_space_after_cast = true
+csharp_space_around_binary_operators = none
+csharp_indent_switch_labels = false

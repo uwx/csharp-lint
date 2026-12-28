@@ -1,0 +1,49 @@
+# csharp-lint
+
+A **C# linter and autofixer** written in Rust that reports the rules of the
+**C# compiler** (`CS*`), the **.NET SDK analyzers** (`CA*`, `IDE*`) and
+**ReSharper** under their original ids, and is configured like
+[oxlint](https://oxc.rs/docs/guide/usage/linter).
+
+It parses, binds and analyzes projects itself: no .NET runtime, build or
+ReSharper installation takes part in a run. Projects must be restored, because
+types come from the referenced assemblies.
+
+## Status
+
+**Early.** 1475 of 1708 known rules are implemented. `csharp-lint rules` lists
+all of them and marks the implemented ones; configuring a rule that is not
+implemented prints a warning.
+
+The implemented rules are compared with the original tools on real projects:
+
+| Compared with `inspectcode` 2026.2 | Projects | Same | Extra | Missed |
+| --- | ---: | ---: | ---: | ---: |
+| Projects the rules were developed on | 12 | 4021 | 173 | 163 |
+| Projects used less for tuning | 3 | 1076 | 46 | 102 |
+
+Expect more differences on code unlike these.
+
+Fixes are applied to the sources in `fixtures/compile` and the results compiled
+(`cargo test -- --ignored`, needs the .NET 10 SDK). That does not cover every fix,
+and compiling does not prove unchanged behavior: review fixes before committing.
+
+## Install
+
+```sh
+cargo build --release    # target/release/csharp-lint
+```
+
+Rust 1.90 or newer. The release workflow also builds .NET tool packages.
+
+## Quick start
+
+```sh
+csharp-lint                       # solution or projects in the current directory
+csharp-lint src/App/App.csproj    # one project
+csharp-lint --diff                # show safe fixes
+csharp-lint --fix                 # apply them
+csharp-lint init                  # write a starter .csharplintrc.json
+```
+
+See [USAGE.md](USAGE.md) for configuration, suppression and output formats.

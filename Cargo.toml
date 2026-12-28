@@ -1,0 +1,59 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/cslint-syntax",
+    "crates/cslint-project",
+    "crates/cslint-semantic",
+    "crates/cslint-core",
+    "crates/cslint-cli",
+    "crates/cslint-verify",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+too_many_arguments = "allow"
+too_many_lines = "allow"
+# Symbols are hashed by address.
+mutable_key_type = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
+
+[workspace.dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+globset = "0.4"
+ignore = "0.4"
+quick-xml = "0.38"
+rayon = "1.11"
+rustc-hash = "2.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+similar = "2.7"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

@@ -1,0 +1,22 @@
+[package]
+name = "cslint-cli"
+description = "csharp-lint: a Roslyn/ReSharper-compatible C# linter and autofixer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "csharp-lint"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+cslint-core = { path = "../cslint-core" }
+rayon = { workspace = true }
+serde_json = { workspace = true }
+similar = { workspace = true }
+
+[lints]
+workspace = true

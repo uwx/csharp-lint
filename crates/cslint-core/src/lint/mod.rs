@@ -1,0 +1,415 @@
+//! Rule registry, diagnostics, suppression and fixes.
+
+pub mod config;
+pub mod fix;
+mod flow;
+pub mod options;
+pub mod rules;
+pub mod schema;
+mod suppress;
+pub mod unity;
+pub mod usage;
+pub mod values;
+pub mod whitespace;
+
+use crate::semantic::bind::{Model, bind};
+use crate::semantic::ty::Ty;
+use crate::semantic::world::UsingTarget;
+use crate::semantic::world::{Project, file_key};
+use crate::syntax::{Kind, Node, SourceFile};
+use crate::workspace::Workspace;
+use config::{Config, Resolved};
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
+use std::ops::Range;
+use std::sync::LazyLock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Off,
+    Hint,
+    Suggestion,
+    Warning,
+    Error,
+}
+
+impl Severity {
+    pub fn parse(text: &str) -> Option<Severity> {
+        Some(match text.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" | "allow" | "do_not_show" => Severity::Off,
+            "hint" | "silent" | "hidden" | "refactoring" => Severity::Hint,
+            "suggestion" | "info" => Severity::Suggestion,
+            "warn" | "warning" => Severity::Warning,
+            "error" | "deny" => Severity::Error,
+            _ => return None,
+        })
+    }
+    pub fn text(self) -> &'static str {
+        match self {
+            Severity::Off => "off",
+            Severity::Hint => "hint",
+            Severity::Suggestion => "suggestion",
+            Severity::Warning => "warning",
+            Severity::Error => "error",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Rule {
+    pub id: String,
+    /// `compiler`, `codestyle`, `netanalyzers`, `sdk` (analyzers of the .NET and ASP.NET Core packs) or `resharper`.
+    pub source: String,
+    pub category: String,
+    pub default: Severity,
+    /// The original tool ships a fix for this rule.
+    pub fixable: bool,
+    pub implemented: bool,
+}
+
+#[derive(Deserialize)]
+struct CatalogEntry {
+    id: String,
+    source: String,
+    severity: String,
+    category: Option<String>,
+    fixable: bool,
+    #[serde(default = "enabled")]
+    enabled: bool,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+pub struct Registry {
+    pub rules: Vec<Rule>,
+    /// Lowercase id or alias to rule index.
+    by_name: FxHashMap<String, usize>,
+}
+
+impl Registry {
+    pub fn get(&self, name: &str) -> Option<&Rule> {
+        self.index(name).map(|i| &self.rules[i])
+    }
+    pub fn index(&self, name: &str) -> Option<usize> {
+        self.by_name.get(&name.to_ascii_lowercase()).copied()
+    }
+}
+
+/// Every known rule, implemented or not.
+pub static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
+    let mut rules: Vec<Rule> = Vec::new();
+    let mut by_name = FxHashMap::default();
+    let catalogs = [include_str!("../../../../catalog/roslyn.json"), include_str!("../../../../catalog/resharper.json")];
+    let mut aliases = Vec::new();
+    for entry in catalogs.iter().flat_map(|c| serde_json::from_str::<Vec<CatalogEntry>>(c).unwrap_or_default()) {
+        // ReSharper mirrors compiler warnings as `CSharpWarnings::CS0108,CS0114`.
+        if let Some(codes) = entry.id.strip_prefix("CSharpWarnings::") {
+            aliases.push((entry.id.clone(), codes.split(',').next().unwrap_or(codes).to_string()));
+            continue;
+        }
+        let default = if entry.enabled { Severity::parse(&entry.severity).unwrap_or(Severity::Off) } else { Severity::Off };
+        by_name.insert(entry.id.to_ascii_lowercase(), rules.len());
+        rules.push(Rule {
+            implemented: rules::CHECKS.iter().any(|c| c.ids.contains(&entry.id.as_str())),
+            id: entry.id,
+            source: entry.source,
+            category: entry.category.unwrap_or_default(),
+            default,
+            fixable: entry.fixable,
+        });
+    }
+    for (alias, code) in aliases {
+        if let Some(i) = by_name.get(&code.to_ascii_lowercase()).copied() {
+            by_name.insert(alias.to_ascii_lowercase(), i);
+        }
+    }
+    Registry { rules, by_name }
+});
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Edit {
+    pub range: Range<u32>,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Safety {
+    /// Preserves behavior; applied by `--fix`.
+    Safe,
+    /// Probably right but may change behavior; applied by `--fix-suggestions`.
+    Suggestion,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Fix {
+    pub safety: Safety,
+    pub edits: Vec<Edit>,
+}
+
+#[derive(Clone)]
+pub struct Diagnostic {
+    pub rule: &'static Rule,
+    pub severity: Severity,
+    pub file: &'static SourceFile,
+    pub range: Range<u32>,
+    pub message: String,
+    pub fix: Option<Fix>,
+}
+
+pub struct Check {
+    /// Rules this check can report.
+    pub ids: &'static [&'static str],
+    /// Node kinds that trigger it.
+    pub kinds: &'static [Kind],
+    pub run: fn(&mut Ctx, Node),
+}
+
+/// What a check sees of the file being linted.
+pub struct Ctx<'a> {
+    pub project: &'static Project,
+    pub file: &'static SourceFile,
+    pub model: &'a Model,
+    pub usage: &'a usage::Usage,
+    /// Uses in projects that depend on the selected ones.
+    pub foreign: &'a usage::Usage,
+    /// Empty without Unity.
+    pub unity: &'a unity::Index,
+    config: &'a Resolved,
+    out: Vec<Diagnostic>,
+}
+
+impl Ctx<'_> {
+    /// Value of an `.editorconfig` style option, if the user set it.
+    pub fn option(&self, key: &str) -> Option<&str> {
+        debug_assert!(options::find(key).is_some(), "option {key} is missing from the table");
+        self.config.option(key)
+    }
+
+    /// Whether another rule is reported in this file.
+    pub fn enabled(&self, id: &str) -> bool {
+        REGISTRY.index(id).is_some_and(|i| self.config.severity(i) > Severity::Off)
+    }
+
+    /// `dotnet_naming_*` settings, which have user-defined names.
+    pub fn naming_option(&self, key: &str) -> Option<&str> {
+        self.config.option(key)
+    }
+
+    pub fn naming_options(&self) -> impl Iterator<Item = &str> {
+        self.config.option_names().filter(|k| k.starts_with("dotnet_naming_"))
+    }
+
+    /// Expression trees reject patterns, `?.` and other newer syntax.
+    pub fn in_expression_tree(&self, node: Node) -> bool {
+        node.ancestors().any(|a| {
+            a.kind().is_lambda() && self.model.converted(a).is_named("System.Linq.Expressions", "Expression", 1)
+                || a.is(Kind::QueryExpression) && self.project.implements(self.model.ty(a), "System.Linq", "IQueryable", 0).is_some()
+        })
+    }
+
+    /// Restates the imports that make `ty` reachable by its simple name. A fix that starts relying on
+    /// them carries these edits, so it cannot be applied together with one that removes an import.
+    pub fn pin_imports(&self, ty: Ty) -> Vec<Edit> {
+        let mut namespaces = Vec::new();
+        let mut queue = vec![ty];
+        while let Some(t) = queue.pop() {
+            queue.extend(t.element());
+            queue.extend(t.args().iter().copied());
+            namespaces.extend(t.def().map(|d| d.namespace));
+        }
+        let scopes = self.project.scopes_of(self.file).iter().flat_map(|s| s.usings.get().into_iter().flatten());
+        scopes
+            .filter(|u| matches!(u.target, UsingTarget::Namespace(n) if namespaces.contains(&n)))
+            .filter_map(|u| u.node)
+            .map(|n| replace(n, n.text()))
+            .collect()
+    }
+
+    /// Reports `id` unless it is configured off.
+    pub fn report(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>) {
+        self.push(id, at.into(), message.into(), None);
+    }
+
+    /// Like `report`, with the severity of a user-defined rule unless `id` itself is configured.
+    pub fn report_at(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>, severity: Option<Severity>) {
+        let before = self.out.len();
+        self.report(id, at, message);
+        if let (Some(d), Some(s)) = (self.out.get_mut(before), severity) {
+            if d.severity == d.rule.default {
+                d.severity = s;
+            }
+        }
+    }
+
+    /// `report_at` with a fix.
+    pub fn report_fix_at(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>, severity: Option<Severity>, safety: Safety, edits: Vec<Edit>) {
+        let before = self.out.len();
+        self.report_at(id, at, message, severity);
+        if let Some(d) = self.out.get_mut(before).filter(|_| !edits.is_empty()) {
+            d.fix = Some(Fix { safety, edits });
+        }
+    }
+
+    pub fn report_fix(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>, safety: Safety, edits: Vec<Edit>) {
+        // Never drop a comment or directive the replacement does not carry over, and never let a `//`
+        // comment swallow the code that follows it.
+        let loses_trivia = edits.iter().any(|e| {
+            let kept = |comment: &str| {
+                e.text.find(comment).is_some_and(|at| {
+                    let rest = &e.text[at + comment.len()..];
+                    let after = if rest.is_empty() { &self.file.text[e.range.end as usize..] } else { rest };
+                    !comment.starts_with("//") || after.is_empty() || after.starts_with(['\r', '\n'])
+                })
+            };
+            self.file.comments_in(e.range.clone()).any(|c| !kept(self.file.slice(c.start..c.end)))
+                || self.file.directives.iter().any(|d| d.start < e.range.end && d.end > e.range.start)
+        });
+        let fix = (!loses_trivia && !edits.is_empty()).then_some(Fix { safety, edits });
+        self.push(id, at.into(), message.into(), fix);
+    }
+
+    /// Like `report_fix` for edits that remove directives on purpose.
+    pub fn report_directive_fix(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>, edits: Vec<Edit>) {
+        self.push(id, at.into(), message.into(), Some(Fix { safety: Safety::Safe, edits }));
+    }
+
+    fn push(&mut self, id: &str, at: Span, message: String, fix: Option<Fix>) {
+        let Some(index) = REGISTRY.index(id) else {
+            debug_assert!(false, "unknown rule {id}");
+            return;
+        };
+        let severity = self.config.severity(index);
+        if severity > Severity::Off {
+            // Rules that point at one byte may hit a longer character.
+            let mut range = at.0;
+            while !self.file.text.is_char_boundary(range.end as usize) {
+                range.end += 1;
+            }
+            self.out.push(Diagnostic { rule: &REGISTRY.rules[index], severity, file: self.file, range, message, fix });
+        }
+    }
+}
+
+pub struct Span(Range<u32>);
+impl From<Node> for Span {
+    fn from(n: Node) -> Self {
+        Span(n.range())
+    }
+}
+impl From<Range<u32>> for Span {
+    fn from(r: Range<u32>) -> Self {
+        Span(r)
+    }
+}
+
+pub fn replace(node: Node, text: impl Into<String>) -> Edit {
+    Edit { range: node.range(), text: text.into() }
+}
+
+pub fn delete(range: Range<u32>) -> Edit {
+    Edit { range, text: String::new() }
+}
+
+pub fn insert(at: u32, text: impl Into<String>) -> Edit {
+    Edit { range: at..at, text: text.into() }
+}
+
+/// Lints every selected file. Results are ordered by path and position.
+pub fn run(workspace: &Workspace, config: &Config) -> Vec<Diagnostic> {
+    let files: Vec<(&'static Project, &'static SourceFile)> = workspace
+        .selected()
+        .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
+        .filter(|(_, f)| !f.generated && workspace.includes(f) && !config.ignores(&f.path))
+        .collect();
+    // Like ReSharper, findings only consider the selected projects. Uses in dependent projects are
+    // counted separately and hold back fixes that would break them.
+    let models: FxHashMap<usize, Model> = workspace
+        .observed()
+        .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .map(|(p, f)| (file_key(f), bind(p, f)))
+        .collect();
+    let count = |selected: bool| {
+        models
+            .par_iter()
+            .filter(|(_, m)| workspace.is_selected(m.project) == selected)
+            .map(|(_, m)| usage::Usage::collect(m))
+            .reduce(usage::Usage::default, usage::Usage::merge)
+    };
+    let (mut usage, mut foreign) = (count(true), count(false));
+    usage.spread_bindings();
+    foreign.spread_bindings();
+    let unity = if workspace.selected().any(unity::is_unity) { unity::Index::collect(models.values()) } else { unity::Index::default() };
+    let mut out: Vec<Diagnostic> = files
+        .par_iter()
+        .filter_map(|(p, f)| Some((p, models.get(&file_key(f))?)))
+        .flat_map_iter(|(p, m)| lint_file(p, m, &usage, &foreign, &unity, config))
+        .collect();
+    out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
+    out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
+    out
+}
+
+fn lint_file(project: &'static Project, model: &Model, usage: &usage::Usage, foreign: &usage::Usage, unity: &unity::Index, config: &Config) -> Vec<Diagnostic> {
+    let file = model.file;
+    let resolved = config.resolve(&file.path, project);
+    // Checks whose rules are all off cost nothing.
+    let mut dispatch: FxHashMap<Kind, Vec<&Check>> = FxHashMap::default();
+    for check in rules::CHECKS.iter().copied() {
+        let on = check.ids.iter().any(|id| REGISTRY.index(id).is_some_and(|i| resolved.severity(i) > Severity::Off));
+        if on {
+            check.kinds.iter().for_each(|k| dispatch.entry(*k).or_default().push(check));
+        }
+    }
+    if dispatch.is_empty() {
+        return Vec::new();
+    }
+    let mut ctx = Ctx { project, file, model, usage, foreign, unity, config: &resolved, out: Vec::new() };
+    for node in file.root().walk() {
+        for check in dispatch.get(&node.kind()).into_iter().flatten() {
+            // Broken syntax makes every conclusion about the node unreliable.
+            if node.is(Kind::CompilationUnit) || file.errors.is_empty() || !node.has_error() {
+                (check.run)(&mut ctx, node);
+            }
+        }
+    }
+    let mut suppressions = suppress::collect(file);
+    suppressions.add_attributes(model);
+    let mut out = ctx.out;
+    out.retain(|d| !suppressions.covers(d));
+    if out.iter().any(|d| d.rule.id.ends_with(".Global")) {
+        let quiet = quiet_members(file);
+        out.retain(|d| !d.rule.id.ends_with(".Global") || quiet.binary_search_by(|q| compare(q, d.range.start)).is_err());
+    }
+    out
+}
+
+fn compare(range: &std::ops::Range<u32>, at: u32) -> std::cmp::Ordering {
+    if range.end <= at {
+        std::cmp::Ordering::Less
+    } else if range.start > at {
+        std::cmp::Ordering::Greater
+    } else {
+        std::cmp::Ordering::Equal
+    }
+}
+
+/// Members that follow a nested type in the same declaration, in source order. ReSharper's solution-wide
+/// inspections stop looking at a type there, although they go on with the types nested in it.
+fn quiet_members(file: &'static SourceFile) -> Vec<std::ops::Range<u32>> {
+    let nested = |n: Node| n.kind().is_type_declaration() || n.is(Kind::DelegateDeclaration);
+    let mut quiet = Vec::new();
+    for ty in file.root().walk().filter(|n| n.kind().is_type_declaration()) {
+        let members =
+            ty.descendants().filter(|n| (nested(*n) || n.kind().is_member_declaration()) && n.ancestors().find(|a| a.kind().is_type_declaration()) == Some(ty));
+        quiet.extend(members.skip_while(|n| !nested(*n)).filter(|n| !nested(*n)).map(Node::range));
+    }
+    quiet.sort_unstable_by_key(|r| r.start);
+    quiet
+}

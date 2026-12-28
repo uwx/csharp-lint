@@ -1,0 +1,7492 @@
+[
+ {
+  "id": "AccessRightsInText",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AccessToDisposedClosure",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AccessToForEachVariableInClosure",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AccessToModifiedClosure",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AccessToStaticMemberViaDerivedType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AddressOfMarshalByRefObject",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AllUnderscoreLocalParameterName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AnnotateCanBeNullParameter",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AnnotateCanBeNullTypeMember",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AnnotateNotNullParameter",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AnnotateNotNullTypeMember",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AnnotationConflictInHierarchy",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AnnotationRedundancyAtValueType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AnnotationRedundancyInHierarchy",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AppendToCollectionExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ArgumentsStyleAnonymousFunction",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArgumentsStyleLiteral",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArgumentsStyleNamedExpression",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArgumentsStyleOther",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArgumentsStyleStringLiteral",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeAccessorOwnerBody",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeAccessorsOrder",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeAttributes",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeConstructorOrDestructorBody",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeDefaultValueWhenTypeEvident",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeDefaultValueWhenTypeNotEvident",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeEmptyString",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeLocalFunctionBody",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeMethodOrOperatorBody",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeMissingParentheses",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeModifiersOrder",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeNamespaceBody",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeNullCheckingPattern",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeObjectCreationWhenTypeEvident",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeObjectCreationWhenTypeNotEvident",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeRedundantParentheses",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeStaticMemberQualifier",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeThisQualifier",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeTrailingCommaInMultilineLists",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeTrailingCommaInSinglelineLists",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeTypeMemberModifiers",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeTypeModifiers",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ArrangeVarKeywordsInDeconstructingDeclaration",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "AssignmentInConditionalExpression",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AssignmentInsteadOfDiscard",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AssignmentIsFullyDiscarded",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "AssignNullToNotNullAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": true
+ },
+ {
+  "id": "AsyncIteratorInvocationWithoutAwaitForeach",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AsyncMethodWithoutAwait",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AsyncVoidEventHandlerMethod",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AsyncVoidLambda",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AsyncVoidMethod",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AsyncVoidMethodWithoutAwait",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "AsyncVoidThrowException",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "AutoPropertyCanBeMadeGetOnly.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "AutoPropertyCanBeMadeGetOnly.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "BadAttributeBracketsSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadBracesSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadChildStatementIndent",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "Formatting",
+  "fixable": true
+ },
+ {
+  "id": "BadColonSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadCommaSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadControlBracesIndent",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadControlBracesLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadDeclarationBracesIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadDeclarationBracesLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadEmptyBracesLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadExpressionBracesIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadExpressionBracesLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadGenericBracketsSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": true
+ },
+ {
+  "id": "BadLinqLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadListLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadMemberAccessSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadNamespaceBracesIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadParensLineBreaks",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadParensSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadPreprocessorIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadSemicolonSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadSpacesAfterKeyword",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadSquareBracketsSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadSwitchBracesIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BadSymbolSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "BaseMemberHasParams",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "BaseMethodCallWithDefaultParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "BaseObjectEqualsIsObjectEquals",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "BaseObjectGetHashCodeCallInGetHashCode",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "BitwiseOperatorOnEnumWithoutFlags",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "BothContextCallDeclaration.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "BothContextCallUsage.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "BuiltInTypeReferenceStyle",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "BuiltInTypeReferenceStyleForMemberAccess",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "ByRefArgumentIsVolatileField",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "CannotApplyEqualityOperatorToType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": true
+ },
+ {
+  "id": "CanReplaceCastWithLambdaReturnType",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanReplaceCastWithShorterTypeArgument",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanReplaceCastWithTypeArgument",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanReplaceCastWithVariableType",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyDictionaryLookupWithTryAdd",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyDictionaryLookupWithTryGetValue",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyDictionaryRemovingWithSingleCall",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyDictionaryTryGetValueWithGetValueOrDefault",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyIsAssignableFrom",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyIsInstanceOfType",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifySetAddingWithSingleCall",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CanSimplifyStringEscapeSequence",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "CanUseHashCodeCombine",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CapturedPrimaryConstructorParameterIsMutable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ChangeFieldTypeToSystemThreadingLock",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CheckForReferenceEqualityInstead.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CheckForReferenceEqualityInstead.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CheckForReferenceEqualityInstead.3",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CheckForReferenceEqualityInstead.4",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "CheckNamespace",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": true
+ },
+ {
+  "id": "ClassCanBeSealed.Global",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ClassCanBeSealed.Local",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ClassCannotBeInstantiated",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ClassNeverInstantiated.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ClassNeverInstantiated.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ClassWithVirtualMembersNeverInherited.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "ClassWithVirtualMembersNeverInherited.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "CollectionNeverQueried.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CollectionNeverQueried.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CollectionNeverUpdated.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CollectionNeverUpdated.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CommandInvasionDeclaration.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CommandInvasionUsage.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CompareNonConstrainedGenericWithNull",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "CompareOfFloatsByEqualityOperator",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ConditionalAccessQualifierIsNonNullableAccordingToAPIContract",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ConditionalTernaryEqualBranch",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ConditionIsAlwaysTrueOrFalse",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ConflictCqrsAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ConfusingCharAsIntegerInConstructor",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ConstantConditionalAccessQualifier",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ConstantExpected",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ConstantNullCoalescingCondition",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ConstructorInitializerLoop",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ConstructorWithMustDisposeResourceAttributeBaseIsNotAnnotated",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ContainerAnnotationRedundancy",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ContextValueIsProvided",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ContractAnnotationNotParsed",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "ConvertClosureToMethodGroup",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertConditionalTernaryExpressionToSwitchExpression",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertConstructorToMemberInitializers",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfDoToWhile",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfStatementToConditionalTernaryExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfStatementToNullCoalescingAssignment",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfStatementToNullCoalescingExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfStatementToReturnStatement",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfStatementToSwitchStatement",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertIfToOrExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ConvertNullableToShortForm",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertSwitchStatementToSwitchExpression",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToAutoProperty",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": false
+ },
+ {
+  "id": "ConvertToAutoPropertyWhenPossible",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": false
+ },
+ {
+  "id": "ConvertToAutoPropertyWithPrivateSetter",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": false
+ },
+ {
+  "id": "ConvertToCompoundAssignment",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToConstant.Global",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ConvertToConstant.Local",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ConvertToExtensionBlock",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToLambdaExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToLocalFunction",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToNullCoalescingCompoundAssignment",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToPrimaryConstructor",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToStaticClass",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertToUsingDeclaration",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ConvertTypeCheckPatternToNullCheck",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ConvertTypeCheckToNullCheck",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "CoVariantArrayConversion",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "CqrsDebug",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CqrsNamingRecommendation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "CSharp14OverloadResolutionWithSpanBreakingChange",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeInfo",
+  "fixable": true
+ },
+ {
+  "id": "CSharpBuildCSInvalidModuleName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "Unreal Build System",
+  "fixable": false
+ },
+ {
+  "id": "CSharpMissingPluginDependency",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "Unreal Build System",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CA2252",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CA2254",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0078",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0108,CS0114",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0109",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0162",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0183",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0184",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0197",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS0252,CS0253",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0282",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0420",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0458",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0464",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0465",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0469",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0472",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0612",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS0618",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS0628",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0642",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0652",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS0657",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0658",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS0659",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0660,CS0661",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0665",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0672",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0675",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0693",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS0728",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS0809",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1030",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1058",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1066",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1522",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1570",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1571",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1572",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1573",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1574",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1574,CS1584,CS1581,CS1580",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1580",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1584",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1587",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1589",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1590",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1591",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1592",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1687",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1710",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1711",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1712",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1717",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1723",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1911",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1957",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS1981",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS1998",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS4014",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS4024",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS4025",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS4026",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS7022",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS7023",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS7080",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS7081",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS7082",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS7095",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8073",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8094",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8123",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8305",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8383",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8424",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8425",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8500",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8509",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8519",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8520",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8524",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8597",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8600",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8601",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8602",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8603",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8604",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8605",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8607",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8608",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8609",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8610",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8611",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8612",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8613",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8614",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8615",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8616",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8617",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8618",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8619",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8620",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8621",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8622",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8624",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8625",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8629",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8631",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8632",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8633",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8634",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8643",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8644",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8645",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8655",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8656",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8667",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8669",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8670",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8714",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8762",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8763",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8764",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8765",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8766",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8767",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8768",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8769",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8770",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8774",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8775",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8776",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8777",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8794",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8819",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8824",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8825",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8846",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8847",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8851",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8860",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8892",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8947",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8960",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8961",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8962",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8963",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8965",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8966",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS8971",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8974",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS8981",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9042",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9073",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9074",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9080",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9081",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9082",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9083",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9084",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9085",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9086",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9087",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9088",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9089",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9090",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9091",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9092",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9093",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9094",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9095",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9097",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9099",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9100",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9107",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9123",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9124",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9154",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9158",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9159",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9179",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9181",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9182",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9183",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9184",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9191",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9192",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9193",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9195",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9196",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9197",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9198",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9200",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9204",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9208",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9209",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9216",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9256",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "CSharpWarnings::CS9258",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9264",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9266",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::CS9377",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::SYSLIB1014",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "CSharpWarnings::WME006",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "DefaultStructEqualityIsUsed.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "DefaultStructEqualityIsUsed.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "DefaultValueAttributeForOptionalParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "DisposeOnUsingVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "DoubleNegationInPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "DoubleNegationOperator",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "DuplicatedChainedIfBodies",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "DuplicatedSequentialIfBodies",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "DuplicatedStatements",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "DuplicatedSwitchExpressionArms",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "DuplicatedSwitchSectionBodies",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "DuplicateItemInLoggerTemplate",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "DuplicateKeyCollectionInitialization",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "EmptyConstructor",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "EmptyDestructor",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "EmptyExtensionBlock",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "EmptyForStatement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "EmptyGeneralCatchClause",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "EmptyNamespace",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "EmptyRegion",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "EmptyStatement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "EnforceDoWhileStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceFixedStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceForeachStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceForStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceIfStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceLockStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceUsingStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EnforceWhileStatementBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "EntityNameCapturedOnly.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "EntityNameCapturedOnly.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "EnumerableSumInExplicitUncheckedContext",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "EnumUnderlyingTypeIsInt",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "EqualExpressionComparison",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "EventNeverInvoked",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "EventNeverInvoked.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "EventNeverSubscribedTo.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "EventNeverSubscribedTo.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "EventUnsubscriptionViaAnonymousDelegate",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ExplicitCallerInfoArgument",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ExpressionIsAlwaysNull",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ExtractCommonBranchingCode",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ExtractCommonPropertyPattern",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "FieldCanBeMadeReadOnly.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "FieldCanBeMadeReadOnly.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "FieldHidesInterfacePropertyWithDefaultImplementation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ForCanBeConvertedToForeach",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ForeachCanBeConvertedToQueryUsingAnotherGetEnumerator",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ForeachCanBePartlyConvertedToQueryUsingAnotherGetEnumerator",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "FormatSpecifierCapturesRightBraces",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "FormatStringPlaceholdersMismatch",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "FormatStringProblem",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ForStatementConditionIsTrue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "FunctionComplexityOverflow",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "FunctionNeverReturns",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "FunctionRecursiveOnAllPaths",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "GCSuppressFinalizeForTypeWithoutDestructor",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "GenericEnumeratorNotDisposed",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "HeuristicUnreachableCode",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "ImmutableArrayWithCollectionInitializer",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "InconsistentlySynchronizedField",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "InconsistentNaming",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "InconsistentOrderOfLocks",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "IncorrectBlankLinesNearBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "IncorrectConstantExpectedAnnotation",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "IndexingByInvalidRange",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "InheritdocConsiderUsage",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "InheritdocInvalidUsage",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "InlineOutVariableDeclaration",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "InlineTemporaryVariable",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "InParameterWithMustDisposeResourceAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "IntDivisionByZero",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "InternalOrPrivateMemberNotDocumented",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "InterpolatedStringExpressionIsNotIFormattable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "IntroduceOptionalParameters.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": false
+ },
+ {
+  "id": "IntroduceOptionalParameters.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": false
+ },
+ {
+  "id": "IntVariableOverflow",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "IntVariableOverflowInCheckedContext",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "IntVariableOverflowInUncheckedContext",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "InvalidXmlDocComment",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "InvertCondition.1",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "InvertIf",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "InvocationIsSkipped",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "InvokeAsExtensionMember",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "InvokeAsExtensionMemberFromSameClass",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "IsExpressionAlwaysFalse",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "IsExpressionAlwaysTrue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "IteratorMethodResultIsIgnored",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "IteratorNeverReturns",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "JoinDeclarationAndInitializer",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "JoinNullCheckWithUsage",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "LambdaExpressionCanBeMadeStatic",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "LambdaExpressionMustBeStatic",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "LambdaShouldNotCaptureContext",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "LocalFunctionCanBeMadeStatic",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "LocalFunctionHidesMethod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "LocalizableElement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "LocalVariableHidesMember",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "LocalVariableHidesPrimaryConstructorParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "LongLiteralEndingLowerL",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "LoopCanBeConvertedToQuery",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "LoopCanBePartlyConvertedToQuery",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "LoopVariableIsNeverChangedInsideLoop",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "MathAbsMethodIsRedundant",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "MathClampMinGreaterThanMax",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "MeaninglessDefaultParameterValue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "MemberCanBeFileLocal",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MemberCanBeInternal",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MemberCanBeMadeStatic.Global",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MemberCanBeMadeStatic.Local",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MemberCanBePrivate.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MemberCanBePrivate.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MemberCanBeProtected.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MemberCanBeProtected.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MemberHidesInterfaceMemberWithDefaultImplementation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "MemberHidesStaticFromOuterClass",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "MemberInitializerValueIgnored",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "MergeAndPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MergeCastWithTypeCheck",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "MergeConditionalExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MergeIntoLogicalPattern",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MergeIntoNegatedPattern",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MergeIntoPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MergeNestedPropertyPatterns",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MergeSequentialChecks",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MethodHasAsyncOverload",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MethodHasAsyncOverloadWithCancellation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MethodOverloadWithOptionalParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "MethodSupportsCancellation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MisleadingBodyLikeStatement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MISMATCHED_ASMDEF_FILENAME",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "MissingBlankLines",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MissingIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MissingLinebreak",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MissingSpace",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MoreSpecificForeachVariableTypeAvailable",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MoveLocalFunctionAfterJumpStatement",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "MoveToExistingPositionalDeconstructionPattern",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MoveToExtensionBlock",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MoveVariableDeclarationInsideLoopCondition",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "MultipleCqrsEntity",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "MultipleNullableAttributesUsage",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "MultipleOrderBy",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "MultipleResolveCandidatesInText",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "MultipleSpaces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MultipleStatementsOnOneLine",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MultipleTypeMembersOnOneLine",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "MustUseReturnValue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "Mvc.ActionNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.AreaNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.ControllerNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.InvalidModelType",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.MasterpageNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.PartialViewNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.TemplateNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.ViewComponentNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.ViewComponentViewNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Mvc.ViewNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NegationOfRelationalPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "NegativeEqualityExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "NegativeIndex",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NestedStringInterpolation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "NonAtomicCompoundOperator",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NonConstantEqualityExpressionHasConstantResult",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NonParsableElement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "NonReadonlyMemberInGetHashCode",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "NonVolatileFieldInDoubleCheckLocking",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotAccessedField.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": false
+ },
+ {
+  "id": "NotAccessedField.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotAccessedField.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotAccessedOutParameterVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "NotAccessedPositionalProperty.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotAccessedPositionalProperty.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotAccessedPrimaryConstructorParameterCompiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "NotAccessedVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "NotAccessedVariable.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "NotAssignedOutParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotDisposedResource",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "NotDisposedResourceIsReturned",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "NotDisposedResourceIsReturnedByProperty",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NotNullOrRequiredMemberIsNotInitialized",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "NotObservableAnnotationRedundancy",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "NotResolvedInText",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "NullableWarningSuppressionIsUsed",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "NullnessAnnotationConflictWithJetBrainsAnnotations",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ObjectCreationAsStatement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "Odin.OdinMemberPresentInMultipleGroups",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Odin.OdinMemberWrongGroupingAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Odin.OdinUnknownGroupingPath",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "OneWayOperationContractWithReturnType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "OperationContractWithoutServiceContract",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "OperatorIsCanBeUsed",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "OperatorWithoutMatchedCheckedOperator",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "OptionalParameterHierarchyMismatch",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "OptionalParameterRefOut",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "OutdentIsOffPrevLevel",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "OutParameterValueIsAlwaysDiscarded.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "OutParameterValueIsAlwaysDiscarded.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "OutParameterWithHandlesResourceDisposalAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ParameterHidesMember",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ParameterHidesPrimaryConstructorParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ParameterOnlyUsedForPreconditionCheck.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "ParameterOnlyUsedForPreconditionCheck.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "ParameterTypeCanBeEnumerable.Global",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ParameterTypeCanBeEnumerable.Local",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "PartialMethodParameterNameMismatch",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PartialMethodWithSinglePart",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "PartialTypeWithSinglePart",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "PassStringInterpolation",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "PatternAlwaysMatches",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PatternIsAlwaysTrueOrFalse",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "PatternIsRedundant",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PatternNeverMatches",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PlaceAssignmentExpressionIntoBlock",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "PolymorphicFieldLikeEventInvocation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleInfiniteInheritance",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleIntendedRethrow",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleInterfaceMemberAmbiguity",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleInvalidCastException",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleInvalidCastExceptionInForeachLoop",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleInvalidOperationException",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleInvalidOperationExceptionCollectionWasModified",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleLossOfFraction",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleMistakenCallToGetType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleMistakenSystemTypeArgument",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleMultipleEnumeration",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleMultipleWriteAccessInDoubleCheckLocking",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleNullReferenceException",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleStructMemberModificationOfNonVariableStruct",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleUnintendedLinearSearchInSet",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossibleUnintendedQueryableAsEnumerable",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossibleUnintendedReferenceComparison",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossiblyImpureMethodCallOnReadonlyVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossiblyMissingIndexerInitializerComma",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossiblyMistakenUseOfCancellationToken",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossiblyMistakenUseOfInterpolatedStringInsert",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PossiblyUnintendedSideEffectsInsideConditionalInvocation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PossiblyUnintendedUsageParameterlessGetExpressionType",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PreferConcreteValueOverDefault",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "PreferExplicitlyProvidedTupleComponentName",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PrimaryConstructorParameterCaptureDisallowed",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "PrivateFieldCanBeConvertedToLocalVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "PropertyCanBeMadeInitOnly.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "PropertyCanBeMadeInitOnly.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "PropertyFieldKeywordIsNeverAssigned",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PropertyFieldKeywordIsNeverUsed",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PropertyNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "PublicConstructorInAbstractClass",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "PureAttributeOnVoidMethod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "QueryInvasionDeclaration.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "QueryInvasionUsage.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "RawStringCanBeSimplified",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "Razor.LayoutNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "Razor.SectionNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ReadAccessInDoubleCheckLocking",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "RedundantAbstractModifier",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAccessorBody",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAlwaysMatchSubpattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAnonymousTypePropertyName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantArgumentDefaultValue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantArrayCreationExpression",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAssignment",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAttributeParentheses",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAttributeSuffix",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantAttributeUsageProperty",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantBaseConstructorCall",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantBaseQualifier",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantBlankLines",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "RedundantBoolCompare",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCallerArgumentExpressionDefaultValue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCapacityArgument",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCaseLabel",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCast",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCatchClause",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCheckBeforeAssignment",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "RedundantCollectionCopyCall",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCollectionInitializerElementBraces",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantConfigureAwait",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantCqrsAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantDeclarationSemicolon",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantDefaultMemberInitializer",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantDelegateCreation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantDictionaryContainsKeyBeforeAdding",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantDisableWarningComment",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "RedundantDiscardDesignation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEmptyFinallyBlock",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEmptyObjectCreationArgumentList",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEmptyObjectOrCollectionInitializer",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEmptySwitchSection",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEmptyWithElement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEnumCaseLabelForDefaultSection",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantEnumerableCastCall",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExplicitArrayCreation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExplicitArraySize",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExplicitNullableCreation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExplicitParamsArrayCreation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExplicitPositionalPropertyDeclaration",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExplicitTupleComponentName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantExtendsListEntry",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantFixedPointerDeclaration",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantIfElseBlock",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantImmediateDelegateInvocation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantIsBeforeRelationalPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "RedundantJumpStatement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantLambdaParameterType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantLambdaSignatureParentheses",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantLinebreak",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "RedundantLogicalConditionalExpressionOperand",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNameQualifier",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "RedundantNotNullConstraint",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullableAnnotationOnReferenceTypeConstraint",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullableAnnotationOnTypeConstraintHasNonNullableBaseType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullableAnnotationOnTypeConstraintHasNonNullableTypeKind",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullableDirective",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullableFlowAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullableTypeMark",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantNullnessAttributeWithNullableReferenceTypes",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantOverflowCheckingContext",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantOverload.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "RedundantOverload.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "RedundantOverriddenMember",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "RedundantParams",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantPartialMethodEmptyImplementation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantPatternParentheses",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantPropertyPatternClause",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantQueryOrderByAscendingKeyword",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantRangeBound",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantReadonlyModifier",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantRecordClassKeyword",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantScopedParameterModifier",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantSetsRequiredMembersAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantSpace",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "RedundantSpreadElement",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "RedundantStringFormatCall",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantStringInterpolation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantStringToCharArrayCall",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantSuppressNullableWarningExpression",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantSwitchExpressionArms",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantTernaryExpression",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantToStringCall",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantToStringCallForValueType",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantTypeArgumentsInsideNameof",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantTypeArgumentsOfMethod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantTypeCheckInPattern",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantTypeDeclarationBody",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantUnsafeContext",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantUsingDirective",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantUsingDirective.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantVerbatimPrefix",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantVerbatimStringPrefix",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantVirtualModifier",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantWithCancellation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "RedundantWithExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ReferenceEqualsWithValueType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "RegExpErrors",
+  "source": "resharper",
+  "severity": "error",
+  "category": "RegExpErrors",
+  "fixable": false
+ },
+ {
+  "id": "RegExpInspections",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "RemoveRedundantBraces",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "RemoveRedundantOrStatement.False",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "RemoveRedundantOrStatement.True",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "RemoveToList.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "RemoveToList.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceAsyncWithTaskReturn",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceAutoPropertyWithComputedProperty",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceConditionalExpressionWithNullCoalescing",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceObjectPatternWithVarPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceSequenceEqualWithConstantPattern",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceSliceWithRangeIndexer",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceSubstringWithRangeIndexer",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithFieldKeyword",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithFirstOrDefault.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithFirstOrDefault.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithFirstOrDefault.3",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithFirstOrDefault.4",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithLastOrDefault.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithLastOrDefault.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithLastOrDefault.3",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithLastOrDefault.4",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Any.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Any.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Count.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Count.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.First.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.First.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.FirstOrDefault.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.FirstOrDefault.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Last.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Last.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.LastOrDefault.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.LastOrDefault.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.LongCount",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Single.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Single.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.SingleOrDefault.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.SingleOrDefault.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithOfType.Where",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithPrimaryConstructorParameter",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSimpleAssignment.False",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSimpleAssignment.True",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleAssignment.False",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleAssignment.True",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToAny",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToCount",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToFirst",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToFirstOrDefault",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToLast",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToLastOrDefault",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToSingle",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleCallToSingleOrDefault",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleOrDefault.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleOrDefault.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleOrDefault.3",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithSingleOrDefault.4",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ReplaceWithStringIsNullOrEmpty",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "RequiredBaseTypesConflict",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "RequiredBaseTypesDirectConflict",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "RequiredBaseTypesIsNotInherited",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": true
+ },
+ {
+  "id": "ResourceItemNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ResourceNotResolved",
+  "source": "resharper",
+  "severity": "error",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ReturnOfTaskProducedByUsingVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ReturnOfUsingVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ReturnTypeCanBeEnumerable.Global",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ReturnTypeCanBeEnumerable.Local",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "ReturnTypeCanBeNotNullable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ReturnValueOfPureMethodIsNotUsed",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "RouteTemplates.ActionRoutePrefixCanBeExtractedToControllerRoute",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.AmbiguousMatchingConstraintConstructor",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.ConstraintArgumentCannotBeConverted",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.ControllerRouteParameterIsNotPassedToMethods",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.DuplicatedParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.MatchingConstraintConstructorNotResolved",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.MethodMissingRouteParameters",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.OptionalParameterCanBePrecededOnlyBySinglePeriod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.OptionalParameterMustBeAtTheEndOfSegment",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.ParameterConstraintCanBeSpecified",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.ParameterTypeAndConstraintsMismatch",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.ParameterTypeCanBeMadeStricter",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.RouteParameterConstraintNotResolved",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.RouteParameterIsNotPassedToMethod",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.RouteTokenNotResolved",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.SymbolNotResolved",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "RouteTemplates.SyntaxError",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeInfo",
+  "fixable": false
+ },
+ {
+  "id": "SafeCastIsUsedAsTypeCheck",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SealedMemberInSealedClass",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "SeparateControlTransferStatement",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "SeparateLocalFunctionsWithJumpStatement",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "ServiceContractWithoutOperations",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ShebangDirectiveBadPlacement",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ShiftExpressionRealShiftCountIsZero",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ShiftExpressionResultEqualsZero",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ShiftExpressionRightOperandNotEqualRealCount",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ShiftExpressionZeroLeftOperand",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "ShortLivedHttpClient",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SimilarAnonymousTypeNearby",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SimplifyConditionalTernaryExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SimplifyLinqExpressionUseAll",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SimplifyLinqExpressionUseAny",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SimplifyStringInterpolation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SpecifyACultureInStringConversionExplicitly",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SpecifyStringComparison",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SpinLockInReadonlyField",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "StackAllocInsideLoop",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "StaticMemberInGenericType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "StaticMemberInitializerReferesToMemberBelow",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "StaticProblemInText",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "StreamReadReturnValueIgnored",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareIsCultureSpecific.1",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareIsCultureSpecific.2",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareIsCultureSpecific.3",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareIsCultureSpecific.4",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareIsCultureSpecific.5",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareIsCultureSpecific.6",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringCompareToIsCultureSpecific",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringEndsWithIsCultureSpecific",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringIndexOfIsCultureSpecific.1",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringIndexOfIsCultureSpecific.2",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringIndexOfIsCultureSpecific.3",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringLastIndexOfIsCultureSpecific.1",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringLastIndexOfIsCultureSpecific.2",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringLastIndexOfIsCultureSpecific.3",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringLiteralAsInterpolationArgument",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StringSpanComparison",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "StringStartsWithIsCultureSpecific",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StructCanBeMadeReadOnly",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StructLacksIEquatable.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "StructLacksIEquatable.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "StructMemberCanBeMadeReadOnly",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "StructuredMessageTemplateProblem",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SuggestBaseTypeForParameter",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SuggestBaseTypeForParameterInConstructor",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "SuggestDiscardDeclarationVarStyle",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "SuggestVarOrType_BuiltInTypes",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "SuggestVarOrType_DeconstructionDeclarations",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "SuggestVarOrType_Elsewhere",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "SuggestVarOrType_SimpleTypes",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "SuppressNullableWarningExpressionAsInvertedIsExpression",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SuspiciousLockOverSynchronizationPrimitive",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "SuspiciousMathSignMethod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "SuspiciousParameterNameInArgumentNullException",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SuspiciousTypeConversion.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SwapViaDeconstruction",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "SwitchExpressionHandlesSomeKnownEnumValuesWithExceptionInDefault",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SwitchStatementForEnumMissesDefaultSection",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "SwitchStatementHandlesSomeKnownEnumValuesWithDefault",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SwitchStatementMissingSomeEnumCasesNoDefault",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "SymbolFromNotCopiedLocallyReferenceUsedWarning",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "TabsAndSpacesMismatch",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "TabsAreDisallowed",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "TabsOutsideIndent",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "TailRecursiveCall",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ThreadStaticAtInstanceField",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ThreadStaticFieldHasInitializer",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "TooWideLocalVariableScope",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "TryCastAlwaysSucceeds",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "TryStatementsCanBeMerged",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "TypeParameterCanBeVariant",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "TypeWithSuspiciousEqualityIsUsedInRecord.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "TypeWithSuspiciousEqualityIsUsedInRecord.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": false
+ },
+ {
+  "id": "UnassignedField.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "UnassignedField.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "UnassignedField.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "UnassignedGetOnlyAutoProperty",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UnassignedReadonlyField",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UnassignedReadonlyField.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "Unity.BurstAccessingManagedIndexer",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstAccessingManagedMethod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstBoxingNotSupported",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstCreatingManagedType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstDebugLogInvalidArgument",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstForeachNotSupported",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstFunctionSignatureContainsManagedTypes",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstLoadingManagedType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstLoadingStaticNotReadonly",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstLocalStringVariableDeclaration",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "UNITY_BURST",
+  "fixable": true
+ },
+ {
+  "id": "Unity.BurstSharedStaticCreate",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstStringFormatInvalidArgument",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstStringFormatInvalidFormat",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstTryNotSupported",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstTypeofExpression",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.BurstWriteStaticField",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.DuplicateEventFunction",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.DuplicateShortcut",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.Entities.AspectWrongFieldsType",
+  "source": "resharper",
+  "severity": "error",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.Entities.InconsistentModifiersForDotsInheritor",
+  "source": "resharper",
+  "severity": "error",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.Entities.MustBeStructForDotsInheritor",
+  "source": "resharper",
+  "severity": "error",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.Entities.NotUpdatedComponentLookup",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.Entities.SingletonMustBeRequested",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.ExpectedComponent",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.ExpectedScriptableObject",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.ExplicitTagComparison",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.IncorrectMethodSignature",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.IncorrectMethodSignatureInStringLiteral",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.IncorrectMonoBehaviourInstantiation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.IncorrectScriptableObjectInstantiation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.InefficientMultidimensionalArrayUsage",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_PERFORMANCE",
+  "fixable": true
+ },
+ {
+  "id": "Unity.InefficientMultiplicationOrder",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_PERFORMANCE",
+  "fixable": true
+ },
+ {
+  "id": "Unity.InefficientPropertyAccess",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.InstantiateWithoutParent",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.LoadSceneAmbiguousSceneName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.LoadSceneDisabledSceneName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.LoadSceneUnexistingScene",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.LoadSceneUnknownSceneName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.LoadSceneWrongIndex",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.NoNullCoalescing",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.NoNullPatternMatching",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.NoNullPropagation",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.ParameterNotDerivedFromComponent",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.PerformanceCriticalCodeCameraMain",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "UNITY_PERFORMANCE",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PerformanceCriticalCodeInvocation",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "UNITY_PERFORMANCE",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PerformanceCriticalCodeNullComparison",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "UNITY_PERFORMANCE",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PossibleMisapplicationOfAttributeToMultipleFields",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PreferAddressByIdToGraphicsParams",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PreferGenericMethodOverload",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PreferGuidReference",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PreferNonAllocApi",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.PropertyDrawerOnGUIBase",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.RedundantAttributeOnTarget",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.RedundantEventFunction",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.RedundantFormerlySerializedAsAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.RedundantHideInInspectorAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.RedundantInitializeOnLoadAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.RedundantSerializeFieldAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": true
+ },
+ {
+  "id": "Unity.SharedStaticUnmanagedType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY_BURST",
+  "fixable": false
+ },
+ {
+  "id": "Unity.UnknownAnimatorStateName",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.UnknownInputAxes",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.UnknownLayer",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.UnknownResource",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.UnknownTag",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "Unity.UnresolvedComponentOrScriptableObject",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "UNITY",
+  "fixable": false
+ },
+ {
+  "id": "UnnecessaryWhitespace",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeStyleIssues",
+  "fixable": true
+ },
+ {
+  "id": "UnreachableSwitchArmDueToIntegerAnalysis",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "UnreachableSwitchCaseDueToIntegerAnalysis",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "UnsupportedRequiredBaseType",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "UnusedAnonymousMethodSignature",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedAutoPropertyAccessor.Global",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UnusedAutoPropertyAccessor.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UnusedField.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "UnusedLabel",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedLocalFunction",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedLocalFunction.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedLocalFunctionParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedLocalFunctionReturnValue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedMember.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMember.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMemberHierarchy.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMemberHierarchy.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMemberInSuper.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMemberInSuper.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMethodReturnValue.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedMethodReturnValue.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedNullableDirective",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedParameter.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedParameter.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedParameterInPartialMethod",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedPositionalParameterCompiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedTupleComponentInReturnValue",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedType.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedType.Local",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedTypeParameter",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": true
+ },
+ {
+  "id": "UnusedVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UnusedVariable.Compiler",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CompilerWarnings",
+  "fixable": true
+ },
+ {
+  "id": "UsageOfDefaultStructEquality",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseArgumentExceptionThrowIfMethod",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseArrayCreationExpression.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseArrayCreationExpression.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseArrayEmptyMethod",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseAwaitUsing",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseCancellationTokenForIAsyncEnumerable",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseCollectionCountProperty",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UseCollectionExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseConfigureAwaitFalse",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UseConfigureAwaitFalseForAsyncDisposable",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UseDeconstruction",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseDiscardAssignment",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseEmptyTypesField",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseEventArgsEmptyField",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseFormatSpecifierInFormatString",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UseIndexedProperty",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseIndexFromEndExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UselessBinaryOperation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "UselessComparisonToIntegralConstant",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "UseMethodAny.0",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseMethodAny.1",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseMethodAny.2",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseMethodAny.3",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseMethodAny.4",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseNameofExpression",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNameofExpressionForPartOfTheString",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNameofForDependencyProperty",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNameOfInsteadOfToString",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNameOfInsteadOfTypeOf",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNegatedPatternInIsExpression",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNegatedPatternMatching",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNullableAnnotationInsteadOfAttribute",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UseNullableAttributesSupportedByCompiler",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseNullableReferenceTypesAnnotationSyntax",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseNullPropagation",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseObjectOrCollectionInitializer",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UsePatternMatching",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UsePositionalDeconstructionPattern",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseRawString",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseStringInterpolation",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseSwitchCasePatternVariable",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UseSymbolAlias",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseThrowIfNullMethod",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "BestPractice",
+  "fixable": true
+ },
+ {
+  "id": "UseUnsignedRightShiftOperator",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseUtf8StringLiteral",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseVerbatimString",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseWithExpressionToCopyAnonymousObject",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseWithExpressionToCopyRecord",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseWithExpressionToCopyStruct",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UseWithExpressionToCopyTuple",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "LanguageUsage",
+  "fixable": true
+ },
+ {
+  "id": "UsingStatementResourceInitialization",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "UsingStatementResourceInitializationExpression",
+  "source": "resharper",
+  "severity": "hint",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ValueParameterNotUsed",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "ValueRangeAttributeViolation",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "ConstraintViolation",
+  "fixable": false
+ },
+ {
+  "id": "ValueTupleHashCodeIgnoresElements",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "VariableCanBeNotNullable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "VariableHidesOuterVariable",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "VariableLengthStringHexEscapeSequence",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "VirtualMemberCallInConstructor",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "VirtualMemberNeverOverridden.Global",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "VirtualMemberNeverOverridden.Local",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "DeclarationRedundancy",
+  "fixable": false
+ },
+ {
+  "id": "VoidMethodWithMustDisposeResourceAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "VoidMethodWithMustUseReturnValueAttribute",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": false
+ },
+ {
+  "id": "VulnerableApi",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "Security",
+  "fixable": true
+ },
+ {
+  "id": "WithExpressionInsteadOfInitializer",
+  "source": "resharper",
+  "severity": "suggestion",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "WithExpressionModifiesAllMembers",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ },
+ {
+  "id": "WrongIndentSize",
+  "source": "resharper",
+  "severity": "do_not_show",
+  "category": "FormattingIssues",
+  "fixable": false
+ },
+ {
+  "id": "ZeroIndexFromEnd",
+  "source": "resharper",
+  "severity": "warning",
+  "category": "CodeSmell",
+  "fixable": true
+ }
+]

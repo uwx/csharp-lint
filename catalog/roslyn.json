@@ -1,0 +1,7084 @@
+[
+ {
+  "id": "CA1000",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1001",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1002",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1003",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1005",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1008",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1010",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1012",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1014",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1016",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1017",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1018",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1019",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1021",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1024",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1027",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1028",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1030",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1031",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1032",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1033",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1034",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1036",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1040",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1041",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1043",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1044",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1045",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1046",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1047",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1050",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1051",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1052",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1054",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1055",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1056",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1058",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1060",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1061",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1062",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1063",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1064",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1065",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1066",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1067",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": true
+ },
+ {
+  "id": "CA1068",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1069",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1070",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Design",
+  "fixable": false
+ },
+ {
+  "id": "CA1200",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Documentation",
+  "fixable": false
+ },
+ {
+  "id": "CA1303",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Globalization",
+  "fixable": false
+ },
+ {
+  "id": "CA1304",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Globalization",
+  "fixable": false
+ },
+ {
+  "id": "CA1305",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Globalization",
+  "fixable": false
+ },
+ {
+  "id": "CA1307",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Globalization",
+  "fixable": false
+ },
+ {
+  "id": "CA1308",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Globalization",
+  "fixable": false
+ },
+ {
+  "id": "CA1309",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Globalization",
+  "fixable": true
+ },
+ {
+  "id": "CA1310",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Globalization",
+  "fixable": false
+ },
+ {
+  "id": "CA1311",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Globalization",
+  "fixable": true
+ },
+ {
+  "id": "CA1401",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "CA1416",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "CA1417",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "CA1418",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "CA1419",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": true
+ },
+ {
+  "id": "CA1420",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "CA1421",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": true
+ },
+ {
+  "id": "CA1422",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "CA1501",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": false
+ },
+ {
+  "id": "CA1502",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": false
+ },
+ {
+  "id": "CA1505",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": false
+ },
+ {
+  "id": "CA1506",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": false
+ },
+ {
+  "id": "CA1507",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1508",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": false
+ },
+ {
+  "id": "CA1509",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": false
+ },
+ {
+  "id": "CA1510",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1511",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1512",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1513",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1514",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1515",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1516",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1517",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Maintainability",
+  "fixable": true
+ },
+ {
+  "id": "CA1700",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1707",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": true
+ },
+ {
+  "id": "CA1708",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1710",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1711",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1712",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1713",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1715",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1716",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1720",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1721",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1724",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1725",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": true
+ },
+ {
+  "id": "CA1727",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Naming",
+  "fixable": false
+ },
+ {
+  "id": "CA1802",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1805",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1806",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1810",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1812",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1813",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1814",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1815",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1816",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA1819",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1820",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1821",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1822",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1823",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1824",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1825",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1826",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1827",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1828",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1829",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1830",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1831",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1832",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1833",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1834",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1835",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1836",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1837",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1838",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1839",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1840",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1841",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1842",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1843",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1844",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1845",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1846",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1847",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1848",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1849",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1850",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1851",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1852",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1853",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1854",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1855",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1856",
+  "source": "netanalyzers",
+  "severity": "error",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1857",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1858",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1859",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1860",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1861",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1862",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1863",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1864",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1865",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1866",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1867",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1868",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1869",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1870",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1871",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1872",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1873",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1874",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1875",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA1876",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": false
+ },
+ {
+  "id": "CA1877",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "CA2000",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2002",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2007",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Reliability",
+  "fixable": true
+ },
+ {
+  "id": "CA2008",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2009",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": true
+ },
+ {
+  "id": "CA2011",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2012",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2013",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2014",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2015",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2016",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": true
+ },
+ {
+  "id": "CA2017",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2018",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2019",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2020",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2021",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2022",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": true
+ },
+ {
+  "id": "CA2023",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2024",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2025",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2026",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": true
+ },
+ {
+  "id": "CA2027",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": false
+ },
+ {
+  "id": "CA2028",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Reliability",
+  "fixable": true
+ },
+ {
+  "id": "CA2100",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2101",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Globalization",
+  "fixable": true
+ },
+ {
+  "id": "CA2119",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": true
+ },
+ {
+  "id": "CA2153",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2200",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2201",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2207",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2208",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2211",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2213",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2214",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2215",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2216",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2217",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2219",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2225",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2226",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2227",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2231",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2234",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2235",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2237",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2241",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2242",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2243",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2244",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2245",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2246",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2247",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2248",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2249",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2250",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2251",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2252",
+  "source": "netanalyzers",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2253",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2254",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2255",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2256",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2257",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2258",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2259",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2260",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2261",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2262",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "CA2263",
+  "source": "netanalyzers",
+  "severity": "info",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2264",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2265",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2266",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2267",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "CA2300",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2301",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2302",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2305",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2310",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2311",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2312",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2315",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2321",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2322",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2326",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2327",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2328",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2329",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2330",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2350",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2351",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2352",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2353",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2354",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2355",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2356",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2361",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA2362",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3001",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3002",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3003",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3004",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3005",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3006",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3007",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3008",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3009",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3010",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3011",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3012",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3061",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3075",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3076",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3077",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA3147",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5350",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5351",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5358",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5359",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5360",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5361",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5362",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5363",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5364",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5365",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5366",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5367",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5368",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5369",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5370",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5371",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5372",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5373",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5374",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5375",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5376",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5377",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5378",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5379",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5380",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5381",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5382",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5383",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5384",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5385",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5386",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5387",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5388",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5389",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5390",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5391",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5392",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5393",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5394",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5395",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5396",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5397",
+  "source": "netanalyzers",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5398",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5399",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5400",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5401",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5402",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5403",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5404",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CA5405",
+  "source": "netanalyzers",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "CS0028",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS0067",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0078",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS0105",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0108",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS0109",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 4
+ },
+ {
+  "id": "CS0114",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0162",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0164",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0168",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0169",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0183",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0184",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0197",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0219",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0251",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0252",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0253",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0278",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0279",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0280",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0282",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0402",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS0414",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0419",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0420",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0435",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0436",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0437",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0440",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0458",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0464",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0465",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0469",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0472",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0473",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0612",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS0618",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS0626",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0628",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS0642",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0649",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS0652",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0657",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0658",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0659",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 3
+ },
+ {
+  "id": "CS0660",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 3
+ },
+ {
+  "id": "CS0661",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0665",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0672",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS0675",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0684",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0693",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0728",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS0809",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS0811",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS0824",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1030",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1058",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1062",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS1064",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS1066",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1072",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1522",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1570",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1571",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS1572",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS1573",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 4
+ },
+ {
+  "id": "CS1574",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1580",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1581",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1584",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1587",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1589",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1590",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1591",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 4
+ },
+ {
+  "id": "CS1592",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1607",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1616",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1633",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1634",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1635",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1645",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1658",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1668",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1685",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1687",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1690",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1692",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1695",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1696",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1697",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1700",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS1701",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1702",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS1710",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 2
+ },
+ {
+  "id": "CS1711",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1712",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS1717",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 3
+ },
+ {
+  "id": "CS1718",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 3
+ },
+ {
+  "id": "CS1720",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1723",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1734",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1735",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1762",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1927",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1956",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1957",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS1974",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS1981",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS2002",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS2008",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS2023",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS2029",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS2038",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3000",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3001",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3002",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3003",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3005",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3006",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3007",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3008",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3009",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3010",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3011",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3012",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3013",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3014",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3015",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3016",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3017",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3018",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3019",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS3021",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS3022",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3023",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3024",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3026",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS3027",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS4014",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS4024",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS4025",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS4026",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS7022",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS7023",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS7033",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS7035",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 4
+ },
+ {
+  "id": "CS7080",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS7081",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS7082",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS7090",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS7095",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8001",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8002",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8009",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8012",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8018",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS8019",
+  "source": "compiler",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8020",
+  "source": "compiler",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8021",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 2
+ },
+ {
+  "id": "CS8029",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS8032",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8033",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8034",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8040",
+  "source": "compiler",
+  "severity": "info",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8073",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8094",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8105",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8123",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8305",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8321",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 3
+ },
+ {
+  "id": "CS8359",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8360",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8371",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS8383",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8387",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8424",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8425",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8500",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8509",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8512",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8513",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8519",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8520",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8524",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8597",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8600",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS8601",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8602",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8603",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS8604",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8605",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8607",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8608",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8609",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8610",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8611",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8612",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8613",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8614",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8615",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8616",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8617",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8618",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS8619",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8620",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8621",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8622",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8624",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8625",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 1
+ },
+ {
+  "id": "CS8629",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8631",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8632",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8633",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8634",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8643",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8644",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8645",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8655",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8656",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8667",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8669",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8670",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8714",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8762",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8763",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8764",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8765",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8766",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8767",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8768",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8769",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8770",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8774",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8775",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8776",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8777",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8778",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8784",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8785",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8793",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8794",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8819",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8824",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8825",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8826",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 6
+ },
+ {
+  "id": "CS8846",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8847",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8848",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8850",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8851",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 3
+ },
+ {
+  "id": "CS8860",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8880",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 5
+ },
+ {
+  "id": "CS8881",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 5
+ },
+ {
+  "id": "CS8882",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8883",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8884",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8885",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": true,
+  "level": 5
+ },
+ {
+  "id": "CS8886",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8887",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8892",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8897",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8898",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS8907",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8909",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8933",
+  "source": "compiler",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8947",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8960",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8961",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8962",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8963",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8965",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8966",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8971",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8973",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8974",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS8981",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 7
+ },
+ {
+  "id": "CS9016",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS9017",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 5
+ },
+ {
+  "id": "CS9018",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9019",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9020",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9021",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9022",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9042",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9057",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9067",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9073",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9074",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9080",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9081",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9082",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9083",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9084",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9085",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9086",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9087",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9088",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9089",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9090",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9091",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9092",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9093",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9094",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9095",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9097",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9099",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9100",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9107",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9113",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9123",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 8
+ },
+ {
+  "id": "CS9124",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9125",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 8
+ },
+ {
+  "id": "CS9154",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9158",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9159",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9179",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9181",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9182",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9183",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9184",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9191",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9192",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9193",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9195",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9196",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9197",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9198",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9200",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9201",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9204",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9208",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9209",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": false,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9216",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9236",
+  "source": "compiler",
+  "severity": "info",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9256",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9258",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9264",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9265",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 10
+ },
+ {
+  "id": "CS9266",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9268",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9269",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9270",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 9
+ },
+ {
+  "id": "CS9336",
+  "source": "compiler",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "CS9337",
+  "source": "compiler",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false,
+  "level": 1
+ },
+ {
+  "id": "EnableGenerateDocumentationFile",
+  "source": "codestyle",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0004",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0005",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0005_gen",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0007",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0008",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0009",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0010",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0011",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0016",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0017",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0018",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0019",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0020",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0021",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0022",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0023",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0024",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0025",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0026",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0027",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0028",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0029",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0030",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0031",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0032",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0033",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0034",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0035",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0036",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0037",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0039",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0040",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0041",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0042",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0043",
+  "source": "codestyle",
+  "severity": "info",
+  "enabled": true,
+  "category": "Compiler",
+  "fixable": false
+ },
+ {
+  "id": "IDE0044",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0045",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0046",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0047",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0048",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0051",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0052",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0053",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0054",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0055",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0056",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0057",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0058",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0059",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0060",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0061",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0062",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0063",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0064",
+  "source": "codestyle",
+  "severity": "info",
+  "enabled": true,
+  "category": "CodeQuality",
+  "fixable": true
+ },
+ {
+  "id": "IDE0065",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0066",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0070",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0071",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0072",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0073",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0074",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0075",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0076",
+  "source": "codestyle",
+  "severity": "info",
+  "enabled": true,
+  "category": "CodeQuality",
+  "fixable": true
+ },
+ {
+  "id": "IDE0077",
+  "source": "codestyle",
+  "severity": "info",
+  "enabled": true,
+  "category": "CodeQuality",
+  "fixable": true
+ },
+ {
+  "id": "IDE0078",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0079",
+  "source": "codestyle",
+  "severity": "info",
+  "enabled": true,
+  "category": "CodeQuality",
+  "fixable": true
+ },
+ {
+  "id": "IDE0080",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0082",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0083",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0090",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0100",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0110",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0120",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0121",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0130",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0150",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0160",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0161",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0170",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0180",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0200",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0210",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0211",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": false
+ },
+ {
+  "id": "IDE0220",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0221",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0230",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0240",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0241",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0250",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0251",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0260",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0270",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0280",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0290",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0300",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0301",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0302",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0303",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0304",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0305",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0306",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0320",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0330",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0340",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0350",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0360",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0370",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0380",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0390",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0391",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE0410",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE1005",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE1006",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2000",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2001",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2002",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2003",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2004",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2005",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "IDE2006",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "RemoveUnnecessaryImportsFixable",
+  "source": "codestyle",
+  "severity": "hidden",
+  "enabled": true,
+  "category": "Style",
+  "fixable": true
+ },
+ {
+  "id": "ASP0003",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0004",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0005",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0006",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0007",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0008",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0009",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0010",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0011",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0012",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0013",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0014",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0015",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0016",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0017",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0018",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0019",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0020",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0021",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0022",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0023",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0024",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "ASP0025",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0026",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Security",
+  "fixable": false
+ },
+ {
+  "id": "ASP0027",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "ASP0028",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "BL0001",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Encapsulation",
+  "fixable": false
+ },
+ {
+  "id": "BL0002",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "BL0003",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "BL0004",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Encapsulation",
+  "fixable": true
+ },
+ {
+  "id": "BL0005",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "BL0006",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "BL0007",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "BL0008",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "BL0009",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1045",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Performance",
+  "fixable": true
+ },
+ {
+  "id": "SYSLIB1054",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": true
+ },
+ {
+  "id": "SYSLIB1055",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1056",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1057",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": true
+ },
+ {
+  "id": "SYSLIB1058",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1060",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1061",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Usage",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1090",
+  "source": "sdk",
+  "severity": "error",
+  "enabled": true,
+  "category": "ComInterfaceGenerator",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1092",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "ComInterfaceGenerator",
+  "fixable": true
+ },
+ {
+  "id": "SYSLIB1096",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": true
+ },
+ {
+  "id": "SYSLIB1097",
+  "source": "sdk",
+  "severity": "suggestion",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": true
+ },
+ {
+  "id": "SYSLIB1098",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ },
+ {
+  "id": "SYSLIB1099",
+  "source": "sdk",
+  "severity": "warning",
+  "enabled": true,
+  "category": "Interoperability",
+  "fixable": false
+ }
+]

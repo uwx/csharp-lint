@@ -1,0 +1,17 @@
+[package]
+name = "cslint-semantic"
+description = "C# symbols, types, binding and metadata"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cslint-project = { path = "../cslint-project" }
+cslint-syntax = { path = "../cslint-syntax" }
+rayon = { workspace = true }
+rustc-hash = { workspace = true }
+
+[lints]
+workspace = true
