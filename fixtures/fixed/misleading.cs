@@ -14,24 +14,24 @@ namespace S1
 public class Span14
 {
     private readonly string[] _f = ["a"];
-    public void A1(string[] a, IQueryable<string> q) { Console.WriteLine(q.Where(x => a.Contains(x)).Count()); }
+    public void A1(string[] a, IQueryable<string> q) { Console.WriteLine(q.Where(x => Enumerable.Contains(a, x)).Count()); }
     public void A2(string[] a, List<string> q) { Console.WriteLine(q.Where(x => a.Contains(x)).Count()); }
-    public void A3(string[] a) { Expression<Func<string, bool>> e = x => a.Contains(x); Console.WriteLine(e); }
-    public void A4(int[] a) { Expression<Func<int, bool>> e = x => a.Contains(x); Console.WriteLine(e); }
+    public void A3(string[] a) { Expression<Func<string, bool>> e = x => Enumerable.Contains(a, x); Console.WriteLine(e); }
+    public void A4(int[] a) { Expression<Func<int, bool>> e = x => Enumerable.Contains(a, x); Console.WriteLine(e); }
     public void A5(List<int> a) { Expression<Func<int, bool>> e = x => a.Contains(x); Console.WriteLine(e); }
     public void A6(int[] a) { Expression<Func<int, bool>> e = x => Enumerable.Contains(a, x); Console.WriteLine(e); }
-    public void A7(int[] a) { Expression<Func<int[], bool>> e = x => a.SequenceEqual(x); Console.WriteLine(e); }
+    public void A7(int[] a) { Expression<Func<int[], bool>> e = x => Enumerable.SequenceEqual(a, x); Console.WriteLine(e); }
     public void A8(int[] a) { Expression<Func<int, IEnumerable<int>>> e = x => a.Reverse(); Console.WriteLine(e); }
     public void A9(int[] a) { Console.WriteLine(a.Contains(1)); Console.WriteLine(a.SequenceEqual(a)); foreach (var x in a.Reverse()) { Console.WriteLine(x); } }
-    public void B1(IQueryable<string> q) { Console.WriteLine(q.Where(x => _f.Contains(x)).Count()); }
-    public void B2(IQueryable<string> q) { Console.WriteLine(q.Where(x => new[] { "a" }.Contains(x)).Count()); }
-    public void B3(IQueryable<string> q, string[] a) { Console.WriteLine((from x in q where a.Contains(x) select x).Count()); }
+    public void B1(IQueryable<string> q) { Console.WriteLine(q.Where(x => Enumerable.Contains(_f, x)).Count()); }
+    public void B2(IQueryable<string> q) { Console.WriteLine(q.Where(x => Enumerable.Contains(new[] { "a" }, x)).Count()); }
+    public void B3(IQueryable<string> q, string[] a) { Console.WriteLine((from x in q where Enumerable.Contains(a, x) select x).Count()); }
     public void B4(int[] a) { Expression<Func<int, bool>> e = x => a.Any(y => y == x); Console.WriteLine(e); }
-    public void B5(DayOfWeek[] a) { Expression<Func<DayOfWeek, bool>> e = x => a.Contains(x); Console.WriteLine(e); }
-    public void B6(object[] a) { Expression<Func<object, bool>> e = x => a.Contains(x); Console.WriteLine(e); }
-    public void B7(string[] a) { Expression<Func<string, bool>> e = x => a.Contains(x, StringComparer.Ordinal); Console.WriteLine(e); }
-    public void B8(int?[] a) { Expression<Func<int, bool>> e = x => a.Contains(x); Console.WriteLine(e); }
-    public void B9(string[]? a) { Expression<Func<string, bool>> e = x => a != null && !a!.Contains(x); Console.WriteLine(e); }
+    public void B5(DayOfWeek[] a) { Expression<Func<DayOfWeek, bool>> e = x => Enumerable.Contains(a, x); Console.WriteLine(e); }
+    public void B6(object[] a) { Expression<Func<object, bool>> e = x => Enumerable.Contains(a, x); Console.WriteLine(e); }
+    public void B7(string[] a) { Expression<Func<string, bool>> e = x => Enumerable.Contains(a, x, StringComparer.Ordinal); Console.WriteLine(e); }
+    public void B8(int?[] a) { Expression<Func<int, bool>> e = x => Enumerable.Contains(a, x); Console.WriteLine(e); }
+    public void B9(string[]? a) { Expression<Func<string, bool>> e = x => a != null && !Enumerable.Contains(a!, x); Console.WriteLine(e); }
 }
 
 public class Misl

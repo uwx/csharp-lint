@@ -29,11 +29,12 @@ fn span_overload(ctx: &mut Ctx, node: Node) {
     let (Some(target), Some(name)) = (callee.expr(), callee.name()) else { return };
     let query = node.ancestors().any(|a| a.is(Kind::QueryExpression) && ctx.model.ty(a).is_named("System.Linq", "IQueryable", 1));
     if ctx.model.ty(target).strip_nullable().element().is_some() && (query || ctx.in_expression_tree(node)) {
-        ctx.report(
-            "CSharp14OverloadResolutionWithSpanBreakingChange",
-            name,
-            format!("Since C# 14 this calls `MemoryExtensions.{}`, which this expression tree may not support", m.name),
-        );
+        let message = format!("Since C# 14 this calls `MemoryExtensions.{}`, which this expression tree may not support", m.name);
+        let helper = cslint_rules_base::edits::type_name(ctx, node, "System.Linq", "Enumerable");
+        let mut args = vec![target.text().to_string()];
+        args.extend(node.args().filter_map(Node::expr).map(|a| a.text().to_string()));
+        let edits = vec![replace(node, format!("{helper}.{}({})", m.name, args.join(", ")))];
+        ctx.report_fix("CSharp14OverloadResolutionWithSpanBreakingChange", name, message, Safety::Suggestion, edits);
     }
 }
 
