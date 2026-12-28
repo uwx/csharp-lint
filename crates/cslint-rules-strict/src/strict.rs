@@ -2742,7 +2742,7 @@ fn interface_member_ambiguity(ctx: &mut Ctx, node: Node) {
         }
     }
     if let Some(member) = conflict {
-        if own(t).iter().any(|m| same_member_sig(*m, member)) {
+        if own(t).iter().any(|m| same_member_sig(m, member)) {
             return;
         }
         if let Some(decl) = node.name() {
