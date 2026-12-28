@@ -1,7 +1,7 @@
 //! ReSharper's stricter declaration, nullability and usage warnings.
 use cslint_lint::project::Nullable;
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
-use cslint_lint::semantic::symbol::{Access, Flags, MemberKind, Origin, Special, TypeKind};
+use cslint_lint::semantic::symbol::{Access, Flags, MemberKind, MemberRef, Origin, Special, TypeKind};
 use cslint_lint::semantic::ty::Ann;
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
@@ -1336,16 +1336,49 @@ fn unused_partial_param(ctx: &mut Ctx, node: Node) {
     let Some(sig) = method_sig(node) else { return };
     let paired = type_members(ctx, node)
         .into_iter()
-        .any(|n| n.is(Kind::MethodDeclaration) && n.body().is_none() && n.has_modifier("partial") && method_sig(n).as_deref() == Some(sig.as_str()));
-    if !paired {
-        return;
-    }
+        .find(|n| n.is(Kind::MethodDeclaration) && n.body().is_none() && n.has_modifier("partial") && method_sig(*n).as_deref() == Some(sig.as_str()));
+    let Some(paired) = paired.filter(|n| std::ptr::eq(n.file(), ctx.file)) else { return };
     let Some(body) = node.body() else { return };
-    for p in node.params() {
+    let Some(member) = ctx.model.member_at(node) else { return };
+    let same = |other: MemberRef| other.name == member.name && other.container.self_ty().same(member.container.self_ty());
+    let called = ctx.model.nodes().any(|(n, _)| {
+        n.is(Kind::InvocationExpression) && ctx.model.call(n).is_some_and(same)
+            || n.is(Kind::Identifier) && ctx.model.member(n).is_some_and(|m| same(m) && m.decl != Some(node) && m.decl != Some(paired))
+    });
+    let remove = |method: Node, param: Node| -> Option<cslint_lint::Edit> {
+        let list: Vec<Node> = method.child(Field::Parameters)?.find_all(Kind::Parameter).collect();
+        let index = list.iter().position(|p| *p == param)?;
+        let range = if let Some(next) = list.get(index + 1) {
+            if ctx.file.comments_in(param.end()..next.start()).next().is_some() {
+                return None;
+            }
+            param.start()..next.start()
+        } else if let Some(prev) = index.checked_sub(1).and_then(|i| list.get(i)) {
+            if ctx.file.comments_in(prev.end()..param.start()).next().is_some() {
+                return None;
+            }
+            prev.end()..param.end()
+        } else {
+            param.start()..param.end()
+        };
+        Some(delete(range))
+    };
+    for (index, p) in node.params().enumerate() {
         let Some(local) = ctx.model.declared(p) else { continue };
         if !body.walk().any(|n| ctx.model.sym(n) == Sym::Local(local)) {
             if let Some(name) = p.name() {
-                ctx.report("UnusedParameterInPartialMethod", name, format!("Parameter `{}` is never used", local.name));
+                let edits = if called {
+                    vec![]
+                } else {
+                    let declaration = paired.params().nth(index);
+                    let own = remove(node, p);
+                    let other = declaration.and_then(|d| remove(paired, d));
+                    match (own, other) {
+                        (Some(a), Some(b)) => vec![a, b],
+                        _ => vec![],
+                    }
+                };
+                ctx.report_fix("UnusedParameterInPartialMethod", name, format!("Parameter `{}` is never used", local.name), Safety::Safe, edits);
             }
         }
     }
