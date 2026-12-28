@@ -1231,7 +1231,59 @@ fn pass_interpolation(ctx: &mut Ctx, node: Node) {
     let Some(indexes) = format_indexes(format) else { return };
     let wanted = args.len() - 1;
     if wanted > 0 && indexes.iter().all(|i| *i < wanted) && (0..wanted).all(|i| indexes.contains(&i)) {
-        ctx.report("PassStringInterpolation", *first, "An interpolated string avoids the format call");
+        let message = "An interpolated string avoids the format call";
+        let edits = (|| {
+            let callee = node.expr().filter(|e| e.is(Kind::MemberAccessExpression))?;
+            let receiver = callee.expr()?;
+            let mut out = String::new();
+            let chars: Vec<char> = format.chars().collect();
+            let mut i = 0;
+            while i < chars.len() {
+                let c = chars[i];
+                if c == '{' && chars.get(i + 1) == Some(&'{') {
+                    out.push_str("{{");
+                    i += 2;
+                } else if c == '}' && chars.get(i + 1) == Some(&'}') {
+                    out.push_str("}}");
+                    i += 2;
+                } else if c == '{' {
+                    let start = i + 1;
+                    let mut end = start;
+                    while end < chars.len() && chars[end] != '}' {
+                        end += 1;
+                    }
+                    let item: String = chars[start..end].iter().collect();
+                    let digits = item.chars().take_while(|c| c.is_ascii_digit()).count();
+                    let index: usize = item[..digits].parse().ok()?;
+                    let rest = &item[digits..];
+                    let arg = args.get(index + 1)?.text();
+                    out.push('{');
+                    out.push('(');
+                    out.push_str(arg);
+                    out.push(')');
+                    out.push_str(rest);
+                    out.push('}');
+                    i = end + 1;
+                } else {
+                    match c {
+                        '\\' => out.push_str("\\\\"),
+                        '"' => out.push_str("\\\""),
+                        '\n' => out.push_str("\\n"),
+                        '\r' => out.push_str("\\r"),
+                        '\t' => out.push_str("\\t"),
+                        '{' | '}' => {
+                            out.push(c);
+                            out.push(c);
+                        }
+                        _ => out.push(c),
+                    }
+                    i += 1;
+                }
+            }
+            Some(vec![replace(node, format!("{}.Append($\"{out}\")", receiver.text()))])
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("PassStringInterpolation", *first, message, Safety::Safe, edits);
     }
 }
 
