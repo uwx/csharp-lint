@@ -5320,7 +5320,22 @@ fn switch_case_pattern_variable(ctx: &mut Ctx, node: Node) {
     });
     if repeated {
         let end = ty_node.end();
-        ctx.report("UseSwitchCasePatternVariable", node.start()..end, format!("Use the pattern variable `{}` instead of casting", name.text()));
+        let edits: Vec<Edit> = section
+            .walk()
+            .filter(|n| {
+                n.is(Kind::CastExpression)
+                    && n.ty().is_some_and(|t| ctx.model.ty(t).same(ty))
+                    && n.expr().is_some_and(|e| e.unparen().text() == subject.unparen().text())
+            })
+            .map(|n| replace(n, name.text()))
+            .collect();
+        ctx.report_fix(
+            "UseSwitchCasePatternVariable",
+            node.start()..end,
+            format!("Use the pattern variable `{}` instead of casting", name.text()),
+            Safety::Safe,
+            edits,
+        );
     }
 }
 
@@ -5379,7 +5394,19 @@ fn copy_tuple_with(ctx: &mut Ctx, node: Node) {
         let changed = infos.iter().any(|o| o.receiver.as_deref() != Some(recv.as_str()));
         if changed {
             let _ = &info.direct_name;
-            ctx.report("UseWithExpressionToCopyTuple", info.arg.range(), "Copy the tuple with a `with` expression instead");
+            let edits = (|| {
+                if infos.iter().any(|o| o.receiver.as_deref().is_some_and(|r| r != recv.as_str())) {
+                    return None;
+                }
+                let changed: Vec<String> = infos
+                    .iter()
+                    .filter(|o| o.receiver.as_deref() != Some(recv.as_str()))
+                    .map(|o| Some(format!("{} = {}", o.arg.name()?.text(), o.arg.expr()?.text())))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(vec![replace(node, format!("{recv} with {{ {} }}", changed.join(", ")))])
+            })()
+            .unwrap_or_default();
+            ctx.report_fix("UseWithExpressionToCopyTuple", info.arg.range(), "Copy the tuple with a `with` expression instead", Safety::Safe, edits);
             return;
         }
     }
