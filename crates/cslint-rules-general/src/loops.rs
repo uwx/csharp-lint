@@ -20,7 +20,13 @@ pub const CHECKS: &[Check] = &[
     },
     Check { ids: &["ForCanBeConvertedToForeach", "LoopCanBeConvertedToQuery"], kinds: &[Kind::ForStatement], run: counting_loop },
     Check {
-        ids: &["CollectionNeverQueried.Local", "PossibleMultipleEnumeration", "AccessToModifiedClosure", "AccessToDisposedClosure"],
+        ids: &[
+            "CollectionNeverQueried.Local",
+            "PossibleMultipleEnumeration",
+            "AccessToModifiedClosure",
+            "AccessToDisposedClosure",
+            "AccessToForEachVariableInClosure",
+        ],
         kinds: &[Kind::CompilationUnit],
         run: variables,
     },
@@ -474,6 +480,10 @@ fn captured(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
         // The outermost closure between the use and the variable.
         let closure = n.ancestors().take_while(|a| !a.contains(local.decl)).filter(|a| a.kind().is_lambda() || a.is(Kind::LocalFunctionStatement)).last();
         let Some(closure) = closure.filter(|c| owner != Some(*c) && !runs_at_once(ctx, *c) && !ctx.in_expression_tree(*n)) else { continue };
+        if local.kind == LocalKind::Foreach && ctx.project.info.lang_version.0 < 50 {
+            ctx.report("AccessToForEachVariableInClosure", *n, format!("`{}` is captured by a closure inside the loop", local.name));
+            continue;
+        }
         if local.kind == LocalKind::Using
             || local
                 .decl

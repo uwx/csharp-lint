@@ -7,9 +7,10 @@ use crate::project::{Nullable, ProjectInfo};
 use crate::syntax::{DirectiveKind, Field, Kind, Node, SourceFile};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 type TypeKey = (&'static str, &'static str, usize);
 
@@ -26,6 +27,21 @@ pub struct World {
 impl World {
     /// Loads metadata references (deduplicated by simple name, highest version wins).
     pub fn load(paths: &[PathBuf]) -> &'static World {
+        static WORLDS: OnceLock<Mutex<HashMap<Vec<PathBuf>, &'static World>>> = OnceLock::new();
+        let mut key = paths.to_vec();
+        key.sort();
+        key.dedup();
+        let cache = WORLDS.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(world) = guard.get(&key) {
+            return *world;
+        }
+        let world = Self::load_uncached(&key);
+        guard.insert(key, world);
+        world
+    }
+
+    fn load_uncached(paths: &[PathBuf]) -> &'static World {
         let world: &'static World = Box::leak(Box::default());
         let files: FxHashMap<PathBuf, &'static Assembly> = paths.par_iter().filter_map(|p| Some((p.clone(), metadata::load(p).ok()?))).collect();
         let mut by_name: FxHashMap<String, &'static Assembly> = FxHashMap::default();

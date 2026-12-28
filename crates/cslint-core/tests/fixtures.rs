@@ -57,6 +57,13 @@ fn copy_of(path: &Path) -> PathBuf {
     });
     let name = path.file_name().expect("file name");
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let project = path.with_extension("csproj");
+    if project.exists() {
+        let own = dir.join(&stem);
+        std::fs::create_dir_all(&own).expect("temp dir");
+        std::fs::copy(&project, own.join(project.file_name().expect("project name"))).expect("fixture project");
+        return own.join(name);
+    }
     if !stem.starts_with("aspnet") {
         return dir.join(name);
     }
