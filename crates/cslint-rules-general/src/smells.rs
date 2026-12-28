@@ -442,6 +442,7 @@ fn deconstruction(ctx: &mut Ctx, node: Node) {
         return;
     }
     let mut parts: Vec<&str> = Vec::new();
+    let mut accesses: FxHashMap<&str, Vec<Node>> = FxHashMap::default();
     let mut copied = false;
     for n in uses(ctx, local) {
         let Some(access) = n.parent().filter(|p| p.is(Kind::MemberAccessExpression) && p.expr() == Some(n)) else { return };
@@ -452,10 +453,62 @@ fn deconstruction(ctx: &mut Ctx, node: Node) {
         if !parts.contains(&part) {
             parts.push(part);
         }
+        accesses.entry(part).or_default().push(access);
         copied |= access.parent().is_some_and(|p| p.is(Kind::VariableDeclarator) && ctx.model.declared(p).is_some());
     }
     if copied && parts.len() > 1 {
-        ctx.report("UseDeconstruction", name, "Deconstruct the value instead of copying its parts");
+        let edits = (|| {
+            let def = ty.def()?;
+            let deconstruct = def
+                .members()
+                .named("Deconstruct")
+                .iter()
+                .copied()
+                .find(|m| m.kind == MemberKind::Method && parts.iter().all(|p| m.params.iter().any(|param| param.name == *p)))?;
+            let declaration = node.parent().filter(|p| p.is(Kind::VariableDeclaration))?;
+            let statement = declaration.parent().filter(|p| p.is(Kind::LocalDeclarationStatement) && std::ptr::eq(p.file(), ctx.file))?;
+            if declaration.find_all(Kind::VariableDeclarator).count() != 1 {
+                return None;
+            }
+            let mut names: FxHashMap<&str, String> = FxHashMap::default();
+            for part in &parts {
+                let list = &accesses[part];
+                let copied_name = list.iter().find_map(|acc| {
+                    let decl = acc.parent().filter(|p| p.is(Kind::VariableDeclarator) && ctx.model.declared(*p).is_some())?;
+                    decl.name().map(|n| n.text().to_string())
+                });
+                let var = copied_name.unwrap_or_else(|| {
+                    let mut camel = part.to_string();
+                    if let Some(first) = camel.get(0..1) {
+                        camel.replace_range(0..1, &first.to_lowercase());
+                    }
+                    cslint_rules_base::edits::fresh_name(list[0], &camel)
+                });
+                names.insert(part, var);
+            }
+            let designations: Vec<String> = deconstruct.params.iter().map(|param| names.get(param.name).cloned().unwrap_or_else(|| "_".to_string())).collect();
+            let mut edits = Vec::new();
+            for part in &parts {
+                let var = &names[part];
+                let mut removed: Vec<Node> = Vec::new();
+                for acc in &accesses[part] {
+                    if let Some(decl) = acc.parent().filter(|p| p.is(Kind::VariableDeclarator) && ctx.model.declared(*p).is_some()) {
+                        if let Some(decl_stmt) = decl.parent().filter(|d| d.find_all(Kind::VariableDeclarator).count() == 1).and_then(Node::parent) {
+                            if decl_stmt.is(Kind::LocalDeclarationStatement) && std::ptr::eq(decl_stmt.file(), ctx.file) && !removed.contains(&decl_stmt) {
+                                edits.push(delete(whole_lines(decl_stmt)));
+                                removed.push(decl_stmt);
+                                continue;
+                            }
+                        }
+                    }
+                    edits.push(replace(*acc, var.clone()));
+                }
+            }
+            edits.push(replace(statement, format!("var ({}) = {};", designations.join(", "), value.text())));
+            Some(edits)
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("UseDeconstruction", name, "Deconstruct the value instead of copying its parts", Safety::Suggestion, edits);
     }
 }
 

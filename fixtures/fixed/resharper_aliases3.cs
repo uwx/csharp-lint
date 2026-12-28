@@ -114,12 +114,11 @@ namespace P
 
         public int Pick(Board[] boards)
         {
-            var selected = boards[0];
-            var key = selected.Key;
+            var (key, carKeys) = boards[0];
             var inline = boards[1];
             var single = boards[2];
             var only = single.Key;
-            return key.Length + only.Length + selected.CarKeys.Length + inline.Key.Length + inline.CarKeys.Length;
+            return key.Length + only.Length + carKeys.Length + inline.Key.Length + inline.CarKeys.Length;
         }
     }
 }
