@@ -4335,7 +4335,48 @@ fn short_lived_http_client(ctx: &mut Ctx, node: Node) {
         }
     }
     let Some(content_type) = node.ty() else { return };
-    ctx.report("ShortLivedHttpClient", node.start()..content_type.end(), "`HttpClient` should be reused instead of created in a short-lived scope");
+    let edits = (|| {
+        if !std::ptr::eq(node.file(), ctx.file) {
+            return None;
+        }
+        let uses_local = node.args().filter_map(Node::expr).any(|a| a.walk().any(|n| n.is(Kind::Identifier) && ctx.model.local(n).is_some()));
+        let using_local = node
+            .ancestors()
+            .take_while(|a| !a.kind().is_function_boundary())
+            .any(|a| (a.is(Kind::LocalDeclarationStatement) && a.has(Kind::KwUsing)) || a.is(Kind::UsingStatement));
+        if uses_local || using_local {
+            return None;
+        }
+        let holder = node.ancestors().find(|a| a.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration]))?;
+        let close = holder.last_leaf();
+        if close.text() != "}" {
+            return None;
+        }
+        let ty = cslint_rules_base::edits::spell_type(ctx, node, ty);
+        let name = cslint_rules_base::edits::fresh_name(node, "_httpClient");
+        let field = format!("private static readonly {ty} {name} = {};", node.text());
+        let mut edits = cslint_rules_base::edits::new_members(ctx, holder, std::slice::from_ref(&field));
+        if edits.is_empty() {
+            edits.push(insert(close.start(), format!("{field} ")));
+        }
+        let text = node.text().to_string();
+        for (n, _) in ctx
+            .model
+            .nodes()
+            .filter(|(n, _)| n.is(Kind::ObjectCreationExpression) && std::ptr::eq(n.file(), ctx.file) && holder.contains(*n) && n.text() == text)
+        {
+            edits.push(replace(n, name.clone()));
+        }
+        Some(edits)
+    })()
+    .unwrap_or_default();
+    ctx.report_fix(
+        "ShortLivedHttpClient",
+        node.start()..content_type.end(),
+        "`HttpClient` should be reused instead of created in a short-lived scope",
+        Safety::Suggestion,
+        edits,
+    );
 }
 
 fn all_underscore_parameter(ctx: &mut Ctx, node: Node) {
