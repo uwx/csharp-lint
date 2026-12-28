@@ -92,9 +92,9 @@ public class Expr
     public string Nm2(object o, [CallerArgumentExpression(nameof(o))] string s = "") => s;
     public void Col() {
         ImmutableArray<int> a = ImmutableArray.Create(1, 2);
-        var b = ImmutableArray.CreateBuilder<int>();
-        b.Add(1);
-        ImmutableArray<int> c = b.ToImmutable();
+        
+        
+        ImmutableArray<int> c = [1];
         Span<int> s = [1, 2];
         List<int> l = new[] { 1 }.ToList();
         Console.WriteLine($"{a}{c}{l}{s.Length}"); }

@@ -587,7 +587,40 @@ fn builder(ctx: &mut Ctx, node: Node) {
     let finished = next.is_some_and(|s| s.walk().any(|n| on_builder(n, "ToImmutable")));
     if finished && uses(ctx, local).len() == added.len() + 1 {
         let name = if called.is(Kind::GenericName) { called.first_leaf() } else { called };
-        for at in [node, name].into_iter().chain(added) {
+        let edits = (|| {
+            let items: Option<Vec<String>> = added
+                .iter()
+                .map(|s| {
+                    let call = s.expr()?;
+                    let access = call.expr()?;
+                    let method = access.name()?.text();
+                    let arg = call.args().filter_map(Node::expr).next()?;
+                    match method {
+                        "Add" => Some(arg.text().to_string()),
+                        "AddRange" => Some(format!(".. {}", arg.text())),
+                        _ => None,
+                    }
+                })
+                .collect();
+            let items = items?;
+            let to_imm = next?.walk().find(|n| on_builder(*n, "ToImmutable"))?;
+            let target_typed = to_imm
+                .ancestors()
+                .find(|a| a.is(Kind::VariableDeclarator))
+                .and_then(Node::parent)
+                .and_then(Node::ty)
+                .is_some_and(|t| !t.is(Kind::ImplicitType))
+                || to_imm.ancestors().any(|a| a.is(Kind::ReturnStatement));
+            if !target_typed {
+                return None;
+            }
+            let mut edits = vec![delete(node.range()), replace(to_imm, format!("[{}]", items.join(", ")))];
+            edits.extend(added.iter().map(|s| delete(s.range())));
+            Some(edits)
+        })()
+        .unwrap_or_default();
+        ctx.report_fix("IDE0304", node, "A collection expression needs no builder", Safety::Suggestion, edits);
+        for at in [name].into_iter().chain(added) {
             ctx.report("IDE0304", at, "A collection expression needs no builder");
         }
     }
