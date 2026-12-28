@@ -3624,7 +3624,7 @@ fn enumerator_not_disposed(ctx: &mut Ctx, node: Node) {
                     .is_some_and(|p| p.expr().and_then(Node::name).is_some_and(|nm| nm.text() == "Dispose")))
     });
     if !disposed {
-        ctx.report("GenericEnumeratorNotDisposed", name, "The enumerator is never disposed");
+        ctx.report_fix("GenericEnumeratorNotDisposed", name, "The enumerator is never disposed", Safety::Suggestion, vec![insert(node.start(), "using ")]);
     }
 }
 

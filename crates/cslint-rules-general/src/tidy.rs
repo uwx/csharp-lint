@@ -1127,7 +1127,8 @@ fn discarded_assignment(ctx: &mut Ctx, node: Node) {
     let args: Vec<Node> = left.named().filter(|n| n.is(Kind::Argument)).collect();
     let all = !args.is_empty() && args.iter().all(|a| a.expr().is_some_and(|e| e.is_any(&[Kind::Discard]) || e.text() == "_"));
     if all {
-        ctx.report("AssignmentIsFullyDiscarded", left.start()..op.end(), "Every element of this assignment is discarded");
+        let edits = if node.op() == "=" { node.right().map(|r| vec![replace(node, format!("_ = {}", r.text()))]).unwrap_or_default() } else { vec![] };
+        ctx.report_fix("AssignmentIsFullyDiscarded", left.start()..op.end(), "Every element of this assignment is discarded", Safety::Safe, edits);
     }
 }
 
