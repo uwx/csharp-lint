@@ -17,7 +17,7 @@ namespace NetMisc
 {
 public class Eq { public int V; public static bool operator ==(Eq a, Eq b) => true; public static bool operator !=(Eq a, Eq b) => false; public override bool Equals(object? o) => false; public override int GetHashCode() => 0; }
 public interface ISec { bool Check(); } internal interface ISeci { bool Check(); }
-public class Sec : ISeci { public virtual bool Check() => true; }
+public class Sec : ISeci { public bool Check() => true; }
 public class Ne { public static Ne operator -(Ne a, Ne b) => a; public static Ne operator *(Ne a, Ne b) => a; public static Ne operator |(Ne a, Ne b) => a; public static Ne operator ==(Ne a, Ne b) => a; public static Ne operator !=(Ne a, Ne b) => a; }
 public static class Vx
 {
