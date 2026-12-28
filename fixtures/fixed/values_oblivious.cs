@@ -39,7 +39,7 @@ public class P2
     public int Ov2(int a) { long l = int.MaxValue + 1L; uint u = 0; u--; u = 0; u -= 1; int n = int.MinValue; n = -n; if (a > 5) a = a + int.MaxValue; int k = 100000; k = k * k; return (int)(l + u) + n + a + k; }
     public int Ov3() { int i = int.MaxValue; int j = i + 1; int m = unchecked(i + 1); int c = checked(i + 1); return j + m + c; }
     public void Tries3() { try { Use(1); } catch (InvalidOperationException) { Use(2); } finally { Use(3); } try { try { Use(1); } catch { Use(2); } Use(1); } finally { Use(3); } try { try { Use(1); } catch { Use(2); } finally { Use(9); } } finally { Use(3); } try { try { Use(1); } finally { Use(9); } } finally { Use(3); } try { try { Use(1); } catch { Use(9); } } catch { Use(3); } }
-    public void Imm() { var a = new ImmutableArray<int> { }; ImmutableArray<int> b = new() { 1 }; Use(a); Use(b); var c = new ImmutableArray<int>(); Use(c); }
+    public void Imm() { var a = new ImmutableArray<int> { }; ImmutableArray<int> b = System.Collections.Immutable.ImmutableArray.Create(1); Use(a); Use(b); var c = new ImmutableArray<int>(); Use(c); }
     [Conditional("DEBUG")] public static void Dbg(object x) => Console.WriteLine(x);
     private int _fld; private int Get() { _fld++; return 1; } private int Pure2() => 1;
     public void SideEff(Queue<int> q, HashSet<int> h) { int i = 0; Dbg(i = 2); Use(i); Dbg(--i); Dbg(Get()); Dbg(Pure2()); Dbg(q.Dequeue()); Debug.Assert(h.Add(1)); Dbg(_fld++); Dbg(q.Peek()); Dbg(q.Count); Dbg(new object()); Trace.Assert(h.Remove(1)); Debug.WriteLine(_fld = 2); int k = 0; Dbg(k++); Dbg(Console.ReadLine()); }

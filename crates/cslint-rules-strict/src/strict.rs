@@ -1702,7 +1702,19 @@ fn nested_try(ctx: &mut Ctx, node: Node) {
 fn immutable_array_initializer(ctx: &mut Ctx, node: Node) {
     let filled = node.child(Field::Initializer).or_else(|| node.find(Kind::InitializerExpression)).filter(|i| i.named().next().is_some());
     if let Some(initializer) = filled.filter(|_| ctx.model.ty(node).is_named("System.Collections.Immutable", "ImmutableArray", 1)) {
-        ctx.report("ImmutableArrayWithCollectionInitializer", initializer, "A new `ImmutableArray` has no storage, so adding to it throws");
+        let values: Vec<String> = initializer.named().map(|n| n.text().to_string()).collect();
+        let edits = if values.is_empty() || values.iter().any(|v| v.contains("//")) {
+            vec![]
+        } else {
+            vec![replace(node, format!("System.Collections.Immutable.ImmutableArray.Create({})", values.join(", ")))]
+        };
+        ctx.report_fix(
+            "ImmutableArrayWithCollectionInitializer",
+            initializer,
+            "A new `ImmutableArray` has no storage, so adding to it throws",
+            Safety::Suggestion,
+            edits,
+        );
     }
 }
 
