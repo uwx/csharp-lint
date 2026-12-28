@@ -169,12 +169,14 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
     let (Some(managed), Some(at)) = (named(args[0]), named(args[2])) else { return };
     let (managed, mode) = (ctx.model.ty(managed), args[1].text().rsplit('.').next().unwrap_or(""));
     let Some(shape) = ctx.model.ty(at).def().filter(|d| d.is_source() && d.is_static()) else { return };
-    let method = |name: &str| shape.members().named(name).first().copied();
     let out = matches!(mode, "Default" | "ManagedToUnmanagedIn" | "UnmanagedToManagedOut" | "ManagedToUnmanagedRef" | "UnmanagedToManagedRef");
     let back = matches!(mode, "Default" | "ManagedToUnmanagedOut" | "UnmanagedToManagedIn" | "ManagedToUnmanagedRef" | "UnmanagedToManagedRef");
     let takes = |m: MemberRef| m.params.first().is_some_and(|p| p.ty.same(managed));
-    let missing_out = out && !method("ConvertToUnmanaged").is_some_and(takes);
-    let missing_back = back && !["ConvertToManaged", "ConvertToManagedFinally"].iter().any(|n| method(n).is_some_and(|m| m.ty.same(managed)));
+    let missing_out = out && !shape.members().named("ConvertToUnmanaged").iter().any(|m| takes(*m));
+    let missing_back = back && !["ConvertToManaged", "ConvertToManagedFinally"].iter().any(|n| shape.members().named(n).iter().any(|m| m.ty.same(managed)));
+    let same_signature = |name: &str| shape.members().named(name).iter().any(|m| m.params.len() == 1 && m.params[0].ty.same(managed));
+    let want_out = missing_out;
+    let want_back = missing_back && !same_signature("ConvertToManaged") && !same_signature("ConvertToManagedFinally");
     let special = managed.special();
     let simple = special.is_numeric() && special != cslint_lint::semantic::symbol::Special::Decimal
         || matches!(special, cslint_lint::semantic::symbol::Special::Boolean | cslint_lint::semantic::symbol::Special::Char);
@@ -195,7 +197,10 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
                         let out = format!("public static {ty} ConvertToUnmanaged({ty} managed) => managed;");
                         let back = format!("public static {ty} ConvertToManaged({ty} unmanaged) => unmanaged;");
                         let members: Vec<String> =
-                            [(missing_out, &out), (missing_back, &back)].into_iter().filter_map(|(needed, text)| needed.then(|| text.clone())).collect();
+                            [(want_out, &out), (want_back, &back)].into_iter().filter(|(needed, _)| *needed).map(|(_, text)| text.clone()).collect();
+                        if members.is_empty() {
+                            return None;
+                        }
                         let mut edits = cslint_rules_base::edits::new_members(ctx, *owner, &members);
                         if edits.is_empty() {
                             edits.push(insert(close.start(), format!("{} ", members.join(" "))));
