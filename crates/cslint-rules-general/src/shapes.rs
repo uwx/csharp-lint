@@ -462,6 +462,9 @@ fn equality(ctx: &mut Ctx, node: Node) {
                     let value = if g.is(Kind::InvocationExpression) { g.expr()?.expr()?.text().to_string() } else { g.text().to_string() };
                     values.push(value);
                 }
+                if values.is_empty() || values.len() > 8 {
+                    return None;
+                }
                 let helper = cslint_rules_base::edits::type_name(ctx, node, "System", "HashCode");
                 let indent = ctx.file.indent_at(node.start());
                 let step = if indent.starts_with('\t') { "\t" } else { "    " };

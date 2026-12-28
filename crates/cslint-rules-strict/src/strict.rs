@@ -3698,7 +3698,7 @@ fn tuple_hashcode_combine(ctx: &mut Ctx, node: Node) {
     if ty.tuple_elements().is_some_and(|els| els.len() >= 2) {
         if let Some(name) = callee.name() {
             let args: Vec<Node> = receiver.named().filter(|a| a.name().is_none()).collect();
-            let simple = receiver.is(Kind::TupleExpression) && args.len() >= 2 && args.iter().all(|a| a.expr().is_some());
+            let simple = receiver.is(Kind::TupleExpression) && (2..=8).contains(&args.len()) && args.iter().all(|a| a.expr().is_some());
             let edits = if simple {
                 let helper = cslint_rules_base::edits::type_name(ctx, node, "System", "HashCode");
                 let values: Vec<String> = args.iter().filter_map(|a| a.expr().map(|e| e.text().to_string())).collect();
