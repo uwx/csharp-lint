@@ -105,6 +105,9 @@ pub const CHECKS: &[Check] = &[
             "StringCompareIsCultureSpecific.2",
             "StringCompareIsCultureSpecific.3",
             "StringLastIndexOfIsCultureSpecific.1",
+            "StringCompareIsCultureSpecific.4",
+            "StringCompareIsCultureSpecific.5",
+            "StringCompareIsCultureSpecific.6",
         ],
         kinds: &[Kind::InvocationExpression],
         run: culture,
@@ -748,6 +751,14 @@ fn culture(ctx: &mut Ctx, node: Node) {
         ("StartsWith" | "EndsWith", 1) if folded => return,
         ("StartsWith", 1) if texts => "StringStartsWithIsCultureSpecific",
         ("EndsWith", 1) if texts => "StringEndsWithIsCultureSpecific",
+        ("Compare", 5) if first && number(1) && number(3) && number(4) => "StringCompareIsCultureSpecific.4",
+        ("Compare", 6) if first && number(1) && number(3) && number(4) && m.params[5].ty.is_bool() => {
+            match node.args().nth(5).and_then(Node::expr).filter(|e| e.kind().is_literal()).and_then(|e| ctx.model.constant(e)) {
+                Some(Const::Bool(false)) => "StringCompareIsCultureSpecific.5",
+                Some(Const::Bool(true)) => "StringCompareIsCultureSpecific.6",
+                _ => return,
+            }
+        }
         ("Compare", 3) if first && m.params[2].ty.is_bool() => {
             match node.args().nth(2).and_then(Node::expr).filter(|e| e.kind().is_literal()).and_then(|e| ctx.model.constant(e)) {
                 Some(Const::Bool(false)) => "StringCompareIsCultureSpecific.2",
@@ -763,6 +774,8 @@ fn culture(ctx: &mut Ctx, node: Node) {
         _ if named => vec![],
         ("StringCompareIsCultureSpecific.2", Some(flag)) => vec![replace(flag, format!("{comparison}.Ordinal"))],
         ("StringCompareIsCultureSpecific.3", Some(flag)) => vec![replace(flag, format!("{comparison}.OrdinalIgnoreCase"))],
+        ("StringCompareIsCultureSpecific.5", Some(flag)) => vec![replace(flag, format!("{comparison}.Ordinal"))],
+        ("StringCompareIsCultureSpecific.6", Some(flag)) => vec![replace(flag, format!("{comparison}.OrdinalIgnoreCase"))],
         ("StringCompareToIsCultureSpecific", Some(other)) => {
             receiver.map(|r| replace(node, format!("string.CompareOrdinal({}, {})", r.text(), other.text()))).into_iter().collect()
         }
