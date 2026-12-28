@@ -2108,14 +2108,29 @@ fn format_string_problem(ctx: &mut Ctx, node: Node) {
     let mut used = vec![false; supplied];
     for (idx, start, end) in &items {
         if *idx >= supplied {
-            ctx.report("FormatStringProblem", *start..*end, format!("No argument for format item {{{idx}}}"));
+            let edits = vec![delete(*start..*end)];
+            ctx.report_fix("FormatStringProblem", *start..*end, format!("No argument for format item {{{idx}}}"), Safety::Suggestion, edits);
         } else {
             used[*idx] = true;
         }
     }
+    let raw: Vec<Node> = node.args().collect();
     for (i, arg) in args[1..].iter().enumerate() {
         if !used[i] {
-            ctx.report("FormatStringProblem", arg.range(), "Argument is not referenced by the format string");
+            let raw_arg = raw.get(i + 1).copied();
+            let edits = raw_arg
+                .and_then(|a| {
+                    let range = if let Some(next) = raw.get(i + 2) {
+                        a.start()..next.start()
+                    } else if let Some(prev) = raw.get(i) {
+                        prev.end()..a.end()
+                    } else {
+                        return None;
+                    };
+                    Some(vec![delete(range)])
+                })
+                .unwrap_or_default();
+            ctx.report_fix("FormatStringProblem", arg.range(), "Argument is not referenced by the format string", Safety::Suggestion, edits);
         }
     }
 }
