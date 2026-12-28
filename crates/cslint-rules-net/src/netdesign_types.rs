@@ -14,7 +14,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1054", "CA1055", "CA1056"], kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::PropertyDeclaration], run: text_uris },
     Check { ids: &["CA2226"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: operator_symmetry },
     Check { ids: &["CA1047"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: sealed_protected },
-    Check { ids: &["CA1014", "CA1017"], kinds: &[Kind::CompilationUnit], run: assembly_attributes },
+    Check { ids: &["CA1014", "CA1017", "CA1016", "CA1824"], kinds: &[Kind::CompilationUnit], run: assembly_attributes },
     Check { ids: &["CA1058", "CA1844", "CA2237"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: bases },
     Check { ids: &["CA1508"], kinds: &[Kind::CompilationUnit], run: dead_conditions },
     Check { ids: &["CA1517"], kinds: &[Kind::Parameter], run: read_only_span },
@@ -262,7 +262,7 @@ fn assembly_attributes(ctx: &mut Ctx, node: Node) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }
-    let (mut cls, mut com) = (false, false);
+    let (mut cls, mut com, mut version, mut neutral) = (false, false, false, false);
     for f in &ctx.project.files {
         for list in f.root().find_all(Kind::AttributeList) {
             if list.first_leaf().next_leaf().map(Node::text) != Some("assembly") {
@@ -276,6 +276,12 @@ fn assembly_attributes(ctx: &mut Ctx, node: Node) {
                 if matches!(name, "ComVisible" | "ComVisibleAttribute") {
                     com = true;
                 }
+                if matches!(name, "AssemblyVersion" | "AssemblyVersionAttribute") {
+                    version = true;
+                }
+                if matches!(name, "NeutralResourcesLanguage" | "NeutralResourcesLanguageAttribute") {
+                    neutral = true;
+                }
             }
         }
     }
@@ -285,6 +291,14 @@ fn assembly_attributes(ctx: &mut Ctx, node: Node) {
     }
     if !com {
         ctx.report("CA1017", at, "Mark assemblies with `ComVisible`");
+    }
+    let generated =
+        ctx.project.info.path.is_some() && !ctx.project.info.properties.get("GenerateAssemblyInfo").is_some_and(|v| v.eq_ignore_ascii_case("false"));
+    if !generated && !version {
+        ctx.report("CA1016", at, "Mark assemblies with `AssemblyVersion`");
+    }
+    if !generated && !neutral {
+        ctx.report("CA1824", at, "Mark assemblies with `NeutralResourcesLanguage`");
     }
 }
 
