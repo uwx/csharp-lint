@@ -349,7 +349,17 @@ fn attributes(ctx: &mut Ctx, node: Node) {
         }
         ("UnityEngine.Serialization", "FormerlySerializedAsAttribute") => {
             if declarators.len() > 1 {
-                ctx.report("Unity.PossibleMisapplicationOfAttributeToMultipleFields", node, "All of these fields would take the same old value");
+                let prefix = ctx.file.slice(owner.start()..declarators[0].start());
+                let indent = ctx.file.indent_at(owner.start());
+                let nl = ctx.file.newline();
+                let text = declarators.iter().map(|d| format!("{prefix}{};", d.text())).collect::<Vec<_>>().join(&format!("{nl}{indent}"));
+                ctx.report_fix(
+                    "Unity.PossibleMisapplicationOfAttributeToMultipleFields",
+                    node,
+                    "All of these fields would take the same old value",
+                    Safety::Safe,
+                    vec![replace(owner, text)],
+                );
                 return;
             }
             let old = node.args().next().and_then(Node::expr).and_then(|e| ctx.model.constant(e)).and_then(Const::as_str);
