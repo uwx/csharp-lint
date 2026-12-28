@@ -154,7 +154,7 @@ fn tail_call(ctx: &mut Ctx, node: Node) {
                 return None;
             }
             let same_call = |c: Node| ctx.model.call(c) == Some(callee);
-            if owner.walk_same_function().filter(|c| c.is(Kind::InvocationExpression) && *c != node && same_call(*c)).next().is_some() {
+            if owner.walk_same_function().any(|c| c.is(Kind::InvocationExpression) && c != node && same_call(c)) {
                 return None;
             }
             let names: Vec<String> = params.iter().filter_map(|p| p.name()).map(|n| n.text().to_string()).collect();
