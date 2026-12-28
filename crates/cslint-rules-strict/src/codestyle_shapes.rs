@@ -647,10 +647,37 @@ fn idle_unsafe(ctx: &mut Ctx, node: Node) {
 }
 
 fn idle_async(ctx: &mut Ctx, node: Node) {
-    let Some(owner) = node.parent().filter(|_| node.text() == "async") else { return };
+    let Some(owner) = node.parent().filter(|_| node.text() == "async" && node.is(Kind::Modifier)) else { return };
     let Some(body) = owner.body().or_else(|| owner.find(Kind::ArrowExpressionClause)) else { return };
     let waits = |n: Node| n.is(Kind::AwaitExpression) || n.children().any(|c| c.is(Kind::KwAwait));
-    if !waits(body) && !body.walk_same_function().any(waits) {
-        ctx.report("IDE0390", node, "Nothing in here is awaited, so it can run synchronously");
+    if waits(body) || body.walk_same_function().any(waits) {
+        return;
     }
+    let message = "Nothing in here is awaited, so it can run synchronously";
+    let mut edits = vec![delete(node.start()..node.next_leaf().map_or(node.end(), Node::start))];
+    let ty = owner.ty().map(|t| ctx.model.ty(t));
+    if let (Some(t), Some(block)) = (ty, body.is(Kind::Block).then_some(body)) {
+        let task = t.is_named("System.Threading.Tasks", "Task", 0);
+        let value_task = t.is_named("System.Threading.Tasks", "ValueTask", 0);
+        if task || value_task {
+            let returns: Vec<Node> = block.walk_same_function().filter(|n| n.is(Kind::ReturnStatement)).collect();
+            if returns.iter().any(|r| r.expr().is_some()) {
+                return;
+            }
+            let value = if task { format!("{}.CompletedTask", owner.ty().map_or("Task".into(), Node::text)) } else { "default".to_string() };
+            for r in &returns {
+                edits.push(replace(*r, format!("return {value};")));
+            }
+            let last = block.named().last();
+            if !last.is_some_and(|n| n.is_any(&[Kind::ReturnStatement, Kind::ThrowStatement])) {
+                let close = block.last_leaf();
+                let line = ctx.file.line_range(close.line());
+                let indent = ctx.file.indent_at(close.start());
+                let step = if indent.starts_with('\t') { "\t" } else { "    " };
+                let at = if ctx.file.slice(line.clone()).trim_start().starts_with('}') { line.start } else { close.start() };
+                edits.push(insert(at, format!("{indent}{step}return {value};{}", ctx.file.newline())));
+            }
+        }
+    }
+    ctx.report_fix("IDE0390", node, message, Safety::Suggestion, edits);
 }

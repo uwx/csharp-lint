@@ -110,8 +110,11 @@ public class Expr
     public string Sup(string s) { return s!; }
     public string? Sup2(string? s) { return s!; }
     public void Uns() { Console.WriteLine(); }
-    public async Task NoAw() { Console.WriteLine(); }
-    public async Task<int> NoAw2() { return 1; }
+    public Task NoAw() {
+        Console.WriteLine();
+        return Task.CompletedTask;
+}
+    public Task<int> NoAw2() { return 1; }
     public void NameG() {
         Console.WriteLine(nameof(List<>));
         Console.WriteLine(typeof(List<int>).Name); }
