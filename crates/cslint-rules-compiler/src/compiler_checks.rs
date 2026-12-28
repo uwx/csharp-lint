@@ -11,7 +11,7 @@ const TYPES: &[Kind] =
     &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration, Kind::InterfaceDeclaration, Kind::EnumDeclaration, Kind::DelegateDeclaration];
 
 pub const CHECKS: &[Check] = &[
-    Check { ids: &["CS1072", "CS1633", "CS1634", "CS1695", "CS1696", "CS1697"], kinds: &[Kind::CompilationUnit], run: pragmas },
+    Check { ids: &["CS1072", "CS1633", "CS1634", "CS1695", "CS1696", "CS1697", "CS1692"], kinds: &[Kind::CompilationUnit], run: pragmas },
     Check { ids: &["CS8860", "CS8981"], kinds: &[Kind::CompilationUnit], run: type_names },
     Check { ids: &["CS0282"], kinds: &[Kind::StructDeclaration], run: split_struct },
     Check { ids: &["CS0251"], kinds: &[Kind::ElementAccessExpression], run: negative_index },
@@ -52,6 +52,15 @@ pub const CHECKS: &[Check] = &[
 fn pragmas(ctx: &mut Ctx, _: Node) {
     let mut checksums: Vec<(String, String, String)> = Vec::new();
     let file = ctx.file;
+    for d in file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Line) {
+        let first = d.argument.split_whitespace().next().unwrap_or("");
+        if first == "hidden" || first == "default" {
+            continue;
+        }
+        if !first.parse::<u32>().is_ok_and(|n| (1..=16_707_566).contains(&n)) {
+            ctx.report("CS1692", d.start..d.end, "A line number, `hidden` or `default` belongs here");
+        }
+    }
     for d in file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Pragma) {
         let text = file.slice(d.start..d.end);
         let line = text.split("//").next().unwrap_or(text).trim_end();
