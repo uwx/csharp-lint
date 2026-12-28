@@ -1837,7 +1837,21 @@ fn constant_conditional_access(ctx: &mut Ctx, node: Node) {
     let Some(qualifier) = node.expr() else { return };
     if constant_qualifier(qualifier) {
         if let Some(op) = node.operator() {
-            ctx.report("ConstantConditionalAccessQualifier", op, "The qualifier is never null; the conditional access is unnecessary");
+            let ty = ctx.model.ty(node);
+            let edits = if ty.has_error() {
+                vec![]
+            } else {
+                let mut text = node.text().to_string();
+                let offset = (op.start() - node.start()) as usize;
+                if text.as_bytes().get(offset) == Some(&b'?') {
+                    text.remove(offset);
+                    let cast = cslint_rules_base::edits::spell_type(ctx, node, ty);
+                    vec![replace(node, format!("(({cast}){text})"))]
+                } else {
+                    vec![]
+                }
+            };
+            ctx.report_fix("ConstantConditionalAccessQualifier", op, "The qualifier is never null; the conditional access is unnecessary", Safety::Safe, edits);
         }
     }
 }
