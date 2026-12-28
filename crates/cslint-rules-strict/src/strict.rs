@@ -5320,15 +5320,17 @@ fn switch_case_pattern_variable(ctx: &mut Ctx, node: Node) {
     });
     if repeated {
         let end = ty_node.end();
-        let edits: Vec<Edit> = section
-            .walk()
-            .filter(|n| {
-                n.is(Kind::CastExpression)
-                    && n.ty().is_some_and(|t| ctx.model.ty(t).same(ty))
-                    && n.expr().is_some_and(|e| e.unparen().text() == subject.unparen().text())
-            })
-            .map(|n| replace(n, name.text()))
-            .collect();
+        let mut edits: Vec<Edit> = vec![replace(name, name.text())];
+        edits.extend(
+            section
+                .walk()
+                .filter(|n| {
+                    n.is(Kind::CastExpression)
+                        && n.ty().is_some_and(|t| ctx.model.ty(t).same(ty))
+                        && n.expr().is_some_and(|e| e.unparen().text() == subject.unparen().text())
+                })
+                .map(|n| replace(n, name.text())),
+        );
         ctx.report_fix(
             "UseSwitchCasePatternVariable",
             node.start()..end,
