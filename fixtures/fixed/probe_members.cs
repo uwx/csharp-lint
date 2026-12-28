@@ -33,8 +33,8 @@ public class Av
         V2(); V3(null, EventArgs.Empty); E1 += V7; E1?.Invoke(); V8();
         async void L() { await Task.Delay(1); }
         L();
-        Action a = async () => await Task.Delay(1);
-        Action b = async delegate { await Task.Delay(1); };
+        var a = async () => await Task.Delay(1);
+        System.Func<System.Threading.Tasks.Task> b = async delegate { await Task.Delay(1); };
         var c = async () => await Task.Delay(1);
         Take(async () => await Task.Delay(1)); TakeT(async () => await Task.Delay(1));
         a(); b(); c();

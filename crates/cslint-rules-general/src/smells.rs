@@ -585,7 +585,23 @@ fn async_functions(ctx: &mut Ctx, node: Node) {
                 "AsyncVoidMethod"
             };
             let message = "An exception in an `async void` function ends the process";
-            let edits = if id == "AsyncVoidMethod" && node.is(Kind::MethodDeclaration) && node.ty().is_some() {
+            let edits = if id == "AsyncVoidLambda" {
+                let decl = node.parent().filter(|p| p.is(Kind::VariableDeclarator));
+                let statement = decl.and_then(Node::parent).and_then(Node::parent).filter(|s| s.is(Kind::LocalDeclarationStatement));
+                let single = statement.is_some_and(|s| s.walk().filter(|n| n.is(Kind::VariableDeclarator)).count() == 1);
+                let ty = decl.and_then(Node::parent).and_then(Node::ty);
+                let action = ty.is_some_and(|t| matches!(t.text(), "Action" | "System.Action"));
+                let local = decl.and_then(|d| ctx.model.declared(d));
+                let safe = local.is_some_and(|l| {
+                    ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(l) && n.is(Kind::Identifier) && Some(*n) != decl.and_then(Node::name)).all(
+                        |(n, _)| {
+                            n.parent().is_some_and(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(n))
+                                && n.parent().and_then(Node::parent).is_some_and(|p| p.is(Kind::ExpressionStatement))
+                        },
+                    )
+                });
+                if single && action && safe { vec![replace(ty.unwrap(), "System.Func<System.Threading.Tasks.Task>")] } else { vec![] }
+            } else if id == "AsyncVoidMethod" && node.is(Kind::MethodDeclaration) && node.ty().is_some() {
                 let blocked = node.has_modifier("override")
                     || node.has_modifier("virtual")
                     || node.has_modifier("abstract")
