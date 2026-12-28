@@ -140,7 +140,20 @@ fn catch_clause(ctx: &mut Ctx, node: Node) {
     let empty = node.body().is_some_and(|b| b.is(Kind::Block) && b.first_named().is_none() && !b.has_comments());
     if general && empty {
         let at = node.find(Kind::KwCatch).unwrap_or(node);
-        ctx.report("EmptyGeneralCatchClause", at, "An empty `catch` hides every error");
+        let edits = node
+            .parent()
+            .filter(|p| p.is(Kind::TryStatement) && std::ptr::eq(p.file(), ctx.file))
+            .and_then(|try_stmt| {
+                let catches = try_stmt.find_all(Kind::CatchClause).count();
+                if catches == 1 && !try_stmt.has(Kind::FinallyClause) {
+                    let body = try_stmt.children().find(|c| c.is(Kind::Block))?;
+                    Some(vec![replace(try_stmt, body.text())])
+                } else {
+                    Some(vec![delete(node.range())])
+                }
+            })
+            .unwrap_or_default();
+        ctx.report_fix("EmptyGeneralCatchClause", at, "An empty `catch` hides every error", Safety::Suggestion, edits);
     }
 }
 
