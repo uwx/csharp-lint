@@ -962,7 +962,10 @@ fn partial_method(ctx: &mut Ctx, node: Node) {
             && !node.modifiers().any(|m| matches!(m.text(), "public" | "private" | "protected" | "internal" | "extern"));
         if !implemented && classic {
             if let Some(partial) = node.modifiers().find(|m| m.text() == "partial") {
-                ctx.report("PartialMethodWithSinglePart", partial, "The partial method has no implementing declaration");
+                let m = ctx.model.member_at(node);
+                let used = m.is_some_and(|m| ctx.model.nodes().any(|(n, i)| i.sym.member() == Some(m) && !node.contains(n)));
+                let edits = if used { vec![] } else { vec![delete(whole_lines(node))] };
+                ctx.report_fix("PartialMethodWithSinglePart", partial, "The partial method has no implementing declaration", Safety::Suggestion, edits);
             }
         }
         return;
