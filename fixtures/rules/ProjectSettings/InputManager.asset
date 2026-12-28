@@ -1,0 +1,5 @@
+%YAML 1.1
+--- !u!13 &1
+InputManager:
+  m_Axes:
+  - m_Name: Fire1

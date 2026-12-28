@@ -46,6 +46,8 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.ParameterNotDerivedFromComponent"], kinds: &[Kind::MethodDeclaration], run: draw_gizmo_parameter },
     Check { ids: &["Unity.SharedStaticUnmanagedType"], kinds: &[Kind::InvocationExpression], run: shared_static },
     Check { ids: &["Unity.UnknownTag"], kinds: &[Kind::InvocationExpression, Kind::BinaryExpression, Kind::AssignmentExpression], run: unknown_tag },
+    Check { ids: &["Unity.UnknownLayer"], kinds: &[Kind::InvocationExpression], run: unknown_layer },
+    Check { ids: &["Unity.UnknownInputAxes"], kinds: &[Kind::InvocationExpression], run: unknown_input_axis },
     Check { ids: &["Unity.DuplicateShortcut"], kinds: &[Kind::CompilationUnit], run: shortcuts },
     Check { ids: &["Unity.PerformanceCriticalCodeCameraMain", "Unity.PerformanceCriticalCodeInvocation"], kinds: NAMES, run: frequent_calls },
     Check {
@@ -166,6 +168,83 @@ fn unknown_tag(ctx: &mut Ctx, node: Node) {
             }
         }
         _ => {}
+    }
+}
+
+fn project_layers(ctx: &Ctx) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(ctx.project.info.dir.join("ProjectSettings").join("TagManager.asset")).ok()?;
+    let mut layers = vec!["Default".to_string(), "TransparentFX".to_string(), "Ignore Raycast".to_string(), "Water".to_string(), "UI".to_string()];
+    let mut inside = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t == "layers:" {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("- ") {
+            let name = rest.trim().trim_matches('"');
+            if !name.is_empty() {
+                layers.push(name.to_string());
+            }
+        } else if !t.is_empty() && !t.starts_with('#') {
+            break;
+        }
+    }
+    Some(layers)
+}
+
+fn unknown_layer(ctx: &mut Ctx, node: Node) {
+    let Some(layers) = project_layers(ctx) else { return };
+    let Some(m) = ctx.model.call(node) else { return };
+    if !(m.container.is_named("UnityEngine", "LayerMask") && m.name == "NameToLayer") {
+        return;
+    }
+    let Some((e, text)) = literal(ctx, node) else { return };
+    if !layers.iter().any(|l| l == text) {
+        ctx.report("Unity.UnknownLayer", e, format!("No layer `{text}` is defined in Tags & Layers"));
+    }
+}
+
+fn project_axes(ctx: &Ctx) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(ctx.project.info.dir.join("ProjectSettings").join("InputManager.asset")).ok()?;
+    let mut axes = vec![
+        "Horizontal".to_string(),
+        "Vertical".to_string(),
+        "Fire1".to_string(),
+        "Fire2".to_string(),
+        "Fire3".to_string(),
+        "Jump".to_string(),
+        "Mouse X".to_string(),
+        "Mouse Y".to_string(),
+        "Mouse ScrollWheel".to_string(),
+        "Submit".to_string(),
+        "Cancel".to_string(),
+    ];
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("m_Name:") {
+            let name = rest.trim().trim_matches('"');
+            if !name.is_empty() && !axes.iter().any(|a| a == name) {
+                axes.push(name.to_string());
+            }
+        }
+    }
+    Some(axes)
+}
+
+fn unknown_input_axis(ctx: &mut Ctx, node: Node) {
+    let Some(axes) = project_axes(ctx) else { return };
+    let Some(m) = ctx.model.call(node) else { return };
+    let api = m.container.is_named("UnityEngine", "Input") && matches!(m.name, "GetAxis" | "GetAxisRaw" | "GetButton" | "GetButtonDown" | "GetButtonUp");
+    if !api {
+        return;
+    }
+    let Some((e, text)) = literal(ctx, node) else { return };
+    if !axes.iter().any(|a| a == text) {
+        ctx.report("Unity.UnknownInputAxes", e, format!("No input axis `{text}` is defined in the Input Manager"));
     }
 }
 
