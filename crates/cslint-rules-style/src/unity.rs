@@ -48,6 +48,7 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::BinaryExpression],
         run: frequent_operators,
     },
+    Check { ids: &["Unity.ExplicitTagComparison"], kinds: &[Kind::BinaryExpression], run: explicit_tag_comparison },
     Check { ids: &["Unity.NoNullCoalescing"], kinds: &[Kind::BinaryExpression, Kind::AssignmentExpression], run: coalescing },
     Check { ids: &["Unity.NoNullPropagation"], kinds: &[Kind::ConditionalAccessExpression], run: propagation },
     Check { ids: &["Unity.NoNullPatternMatching"], kinds: &[Kind::IsPatternExpression, Kind::IsExpression], run: null_pattern },
@@ -445,6 +446,39 @@ fn frequent_calls(ctx: &mut Ctx, node: Node) {
 
 fn is_vector(ty: Ty) -> bool {
     ty.def().is_some_and(|d| d.namespace == "UnityEngine" && matches!(d.name, "Vector2" | "Vector3" | "Vector4" | "Matrix4x4"))
+}
+
+fn explicit_tag_comparison(ctx: &mut Ctx, node: Node) {
+    let op = node.op();
+    if !matches!(op, "==" | "!=") {
+        return;
+    }
+    let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
+    let tag_side = |e: Node| {
+        let e = e.unparen();
+        if !e.is(Kind::MemberAccessExpression) {
+            return None;
+        }
+        let m = ctx.model.member(e)?;
+        if m.name != "tag" || m.container.namespace != "UnityEngine" || !matches!(m.container.name, "Component" | "GameObject") {
+            return None;
+        }
+        Some(e.expr()?)
+    };
+    let (receiver, literal) = if let Some(recv) = tag_side(l) {
+        (recv, r)
+    } else if let Some(recv) = tag_side(r) {
+        (recv, l)
+    } else {
+        return;
+    };
+    if ctx.model.constant(literal).and_then(Const::as_str).is_none() {
+        return;
+    }
+    let call =
+        if receiver.text() == "this" { format!("CompareTag({})", literal.text()) } else { format!("{}.CompareTag({})", receiver.text(), literal.text()) };
+    let text = if op == "!=" { format!("!{call}") } else { call };
+    ctx.report_fix("Unity.ExplicitTagComparison", node, "Use `CompareTag` instead of comparing the tag string", Safety::Suggestion, vec![replace(node, text)]);
 }
 
 fn factors(node: Node, out: &mut Vec<Node>) {
