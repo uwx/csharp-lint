@@ -2,7 +2,7 @@
 use cslint_lint::project::Nullable;
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
 use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Origin, Special, TypeKind};
-use cslint_lint::semantic::ty::Ann;
+use cslint_lint::semantic::ty::{Ann, TyKind};
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, insert, replace};
@@ -71,13 +71,13 @@ pub const CHECKS: &[Check] = &[
         run: precondition_parameter,
     },
     Check { ids: &["SuspiciousParameterNameInArgumentNullException"], kinds: &[Kind::ObjectCreationExpression], run: argument_null_name },
-    Check { ids: &["UnusedLocalFunction.Compiler"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_function },
+    Check { ids: &["UnusedLocalFunction", "UnusedLocalFunction.Compiler"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_function },
     Check { ids: &["UnusedLocalFunctionParameter"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_parameter },
     Check { ids: &["UseNameofForDependencyProperty"], kinds: &[Kind::InvocationExpression], run: dependency_property_name },
     Check { ids: &["UseNullableAttributesSupportedByCompiler"], kinds: &[Kind::Attribute], run: nullable_attribute },
     Check { ids: &["UnusedLocalFunctionReturnValue"], kinds: &[Kind::LocalFunctionStatement], run: local_return_unused },
     Check { ids: &["RedundantWithExpression"], kinds: &[Kind::WithExpression], run: with_expression },
-    Check { ids: &["RedundantNullableDirective", "IDE0240"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
+    Check { ids: &["RedundantNullableDirective", "IDE0240", "UnusedNullableDirective"], kinds: &[Kind::CompilationUnit], run: nullable_directive },
     Check { ids: &["ShebangDirectiveBadPlacement"], kinds: &[Kind::CompilationUnit], run: shebang_directive },
     Check { ids: &["CA2266", "CA2267"], kinds: &[Kind::CompilationUnit], run: file_based_entry },
     Check { ids: &["RedundantRecordClassKeyword"], kinds: &[Kind::RecordDeclaration], run: record_class_keyword },
@@ -278,7 +278,7 @@ pub const CHECKS: &[Check] = &[
         run: inconsistent_lock_order,
     },
     Check {
-        ids: &["ReadAccessInDoubleCheckLocking", "PossibleMultipleWriteAccessInDoubleCheckLocking"],
+        ids: &["ReadAccessInDoubleCheckLocking", "PossibleMultipleWriteAccessInDoubleCheckLocking", "NonVolatileFieldInDoubleCheckLocking"],
         kinds: &[Kind::LockStatement],
         run: read_access_double_check,
     },
@@ -344,6 +344,11 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["NotObservableAnnotationRedundancy"], kinds: &[Kind::PropertyDeclaration], run: not_observable_annotation },
     Check { ids: &["UseNameofExpressionForPartOfTheString"], kinds: &[Kind::StringLiteral, Kind::VerbatimStringLiteral], run: use_nameof_part },
     Check { ids: &["AccessRightsInText", "StaticProblemInText", "MultipleResolveCandidatesInText"], kinds: &[Kind::Attribute], run: debugger_display_text },
+    Check { ids: &["AddressOfMarshalByRefObject"], kinds: &[Kind::Argument], run: marshal_by_ref_argument },
+    Check { ids: &["ConstructorInitializerLoop"], kinds: &[Kind::ConstructorDeclaration], run: constructor_initializer_loop },
+    Check { ids: &["UselessComparisonToIntegralConstant"], kinds: &[Kind::BinaryExpression], run: useless_integral_comparison },
+    Check { ids: &["MoveToExistingPositionalDeconstructionPattern"], kinds: &[Kind::RecursivePattern], run: move_to_positional_deconstruction },
+    Check { ids: &["SwitchStatementForEnumMissesDefaultSection"], kinds: &[Kind::SwitchStatement], run: enum_switch_missing_default },
 ];
 
 fn suffix(access: Access) -> &'static str {
@@ -770,6 +775,7 @@ fn unused_local_function(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.member_at(node) else { return };
     if local_function_uses(ctx, node, m).is_empty() {
         if let Some(name) = node.name() {
+            ctx.report("UnusedLocalFunction", name, format!("Local function `{}` is never used", m.name));
             let edits = without_declaration(ctx, node);
             ctx.report_fix("UnusedLocalFunction.Compiler", name, format!("Local function `{}` is never used", m.name), Safety::Safe, edits);
         }
@@ -913,7 +919,7 @@ fn nullable_directive(ctx: &mut Ctx, _: Node) {
             if d.start == 0 { if file.generated { Nullable::default() } else { project.info.nullable } } else { project.nullable_at(file, d.start - 1) };
         let after = project.nullable_at(file, d.end);
         if before == after {
-            for id in ["RedundantNullableDirective", "IDE0240"] {
+            for id in ["RedundantNullableDirective", "IDE0240", "UnusedNullableDirective"] {
                 ctx.report_directive_fix(id, d.start..d.end, "The nullable context is already this", vec![Edit { range: d.start..d.end, text: String::new() }]);
             }
         }
@@ -5659,6 +5665,7 @@ fn lock_body_mentions_field(ctx: &Ctx, node: Node, m: cslint_lint::semantic::sym
 fn read_access_double_check(ctx: &mut Ctx, node: Node) {
     let Some(body) = node.body() else { return };
     let Some(owner) = function_owner(node) else { return };
+    let mut non_volatile_reported: Vec<MemberRef> = Vec::new();
     for (n, _info) in ctx.model.nodes() {
         if !n.is(Kind::AssignmentExpression) || n.op() != "=" || !body.contains(n) {
             continue;
@@ -5674,6 +5681,10 @@ fn read_access_double_check(ctx: &mut Ctx, node: Node) {
             .any(|x| x.is(Kind::IfStatement) && x.start() < node.start() && x.condition().is_some_and(|c| lock_body_mentions_field(ctx, c, m)));
         if !inner_check || !outer_check {
             continue;
+        }
+        if !m.flags.has(Flags::VOLATILE) && !non_volatile_reported.contains(&m) {
+            non_volatile_reported.push(m);
+            ctx.report("NonVolatileFieldInDoubleCheckLocking", left.range(), format!("Field `{}` is checked without `volatile`", m.name));
         }
         let first_write = ctx
             .model
@@ -7874,4 +7885,183 @@ fn use_nameof_part(ctx: &mut Ctx, node: Node) {
         Safety::Safe,
         vec![replace(node, replacement)],
     );
+}
+
+fn marshal_by_ref_argument(ctx: &mut Ctx, node: Node) {
+    if !(node.has_modifier("ref") || node.has_modifier("out") || node.has_modifier("in")) {
+        return;
+    }
+    let Some(expr) = node.expr().map(Node::unparen) else { return };
+    let Some(member) = ctx.model.member(expr).filter(|m| m.kind == MemberKind::Field && !m.is_static()) else { return };
+    if ctx.project.implements(member.container.self_ty(), "System", "MarshalByRefObject", 0).is_none() {
+        return;
+    }
+    ctx.report("AddressOfMarshalByRefObject", expr.range(), "A field of a marshal-by-reference type passed by reference may fail at runtime");
+}
+
+fn constructor_initializer_loop(ctx: &mut Ctx, node: Node) {
+    let Some(own) = ctx.model.member_at(node).filter(|m| m.kind == MemberKind::Constructor) else { return };
+    let mut seen = vec![own];
+    let mut current = node;
+    loop {
+        let Some(initializer) = current.find(Kind::ConstructorInitializer).filter(|i| i.has(Kind::This)) else { return };
+        let Some(next) = ctx.model.call(initializer).filter(|m| m.kind == MemberKind::Constructor) else { return };
+        if seen.contains(&next) {
+            let at = node.name().map_or_else(|| initializer.range(), Node::range);
+            ctx.report("ConstructorInitializerLoop", at, "This constructor call chain cycles back to itself");
+            return;
+        }
+        seen.push(next);
+        let Some(decl) = next.decl else { return };
+        current = decl;
+    }
+}
+
+fn useless_integral_comparison(ctx: &mut Ctx, node: Node) {
+    let op = node.op();
+    if !matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=") {
+        return;
+    }
+    let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
+    let (left, right) = (left.unparen(), right.unparen());
+    let (value, constant) = match (ctx.model.constant(left), ctx.model.constant(right)) {
+        (None, Some(Const::Int(v))) => (left, *v),
+        (Some(Const::Int(v)), None) => (right, *v),
+        _ => return,
+    };
+    let ty = ctx.model.ty(value);
+    if !ty.is_known() || ty.has_error() || ty.is_type_param() || ty.nullable_underlying().is_some() {
+        return;
+    }
+    let special = ty.special();
+    let valid = matches!(
+        special,
+        Special::SByte | Special::Byte | Special::Int16 | Special::UInt16 | Special::Int32 | Special::UInt32 | Special::Int64 | Special::UInt64 | Special::Char
+    );
+    if !valid {
+        return;
+    }
+    let Some((lo, hi)) = special.range() else { return };
+    let promotes = match special {
+        Special::UInt64 => constant >= 0,
+        Special::Int64 => (i64::MIN as i128..=i64::MAX as i128).contains(&constant),
+        Special::Int32 | Special::Int16 | Special::SByte => constant <= i64::MAX as i128,
+        _ => true,
+    };
+    if !promotes {
+        return;
+    }
+    let (constant_result, result) = match op {
+        "==" => (constant < lo || constant > hi, false),
+        "!=" => (constant < lo || constant > hi, true),
+        "<" => (constant <= lo || constant > hi, hi < constant),
+        "<=" => (constant < lo || constant >= hi, hi <= constant),
+        ">" => (constant < lo || constant >= hi, lo > constant),
+        ">=" => (constant <= lo || constant > hi, lo >= constant),
+        _ => return,
+    };
+    if constant_result {
+        ctx.report("UselessComparisonToIntegralConstant", node.range(), format!("This comparison is always {result}"));
+    }
+}
+
+fn positional_parts(ty: cslint_lint::semantic::ty::Ty) -> Option<Vec<Option<&'static str>>> {
+    if !ty.is_known() || ty.has_error() || ty.is_type_param() {
+        return None;
+    }
+    match ty.kind {
+        TyKind::Tuple(elements, names) if elements.len() >= 2 => Some(names.to_vec()),
+        TyKind::Named(def, _) => {
+            let mut found = def.members().named("Deconstruct").iter().filter(|m| !m.is_static() && m.params.iter().all(|p| p.flags.has(Flags::OUT)));
+            let deconstruct = match (found.next(), found.next()) {
+                (Some(m), None) if m.params.len() >= 2 => m,
+                _ => return None,
+            };
+            Some(deconstruct.params.iter().map(|p| Some(p.name)).collect())
+        }
+        _ => None,
+    }
+}
+
+fn move_to_positional_deconstruction(ctx: &mut Ctx, node: Node) {
+    let direct = node.parent().is_some_and(|p| p.is_any(&[Kind::IsPatternExpression, Kind::SwitchExpressionArm, Kind::CaseLabel]));
+    if !direct {
+        return;
+    }
+    let matched = match node.ty() {
+        Some(ty) => ctx.model.ty(ty),
+        None => {
+            let governing = node.ancestor_any(&[Kind::SwitchExpression, Kind::IsPatternExpression, Kind::SwitchStatement]).and_then(Node::expr);
+            governing.map_or_else(cslint_lint::semantic::ty::Ty::error, |g| ctx.model.ty(g))
+        }
+    };
+    let Some(parts) = positional_parts(matched) else { return };
+    let Some(property) = node.find(Kind::PropertyPatternClause) else { return };
+    let written_nodes: Vec<Node> = property.named().filter(|n| n.is(Kind::Subpattern)).collect();
+    let written: Vec<(Node, Node)> = written_nodes.iter().filter_map(|s| Some((s.name()?, s.child(Field::Pattern)?))).collect();
+    if written.is_empty() || written.len() != written_nodes.len() {
+        return;
+    }
+    let mut mapped: Vec<Option<Node>> = vec![None; parts.len()];
+    for (name, pattern) in &written {
+        let text = name.text();
+        let Some(index) = parts.iter().position(|p| p.is_some_and(|n| n.eq_ignore_ascii_case(text))) else { return };
+        if mapped[index].is_some() {
+            return;
+        }
+        mapped[index] = Some(*pattern);
+    }
+    let Some(positional) = node.find(Kind::PositionalPatternClause) else {
+        let text: Vec<&str> = mapped.iter().map(|p| p.map_or("_", Node::text)).collect();
+        let replacement = format!("({})", text.join(", "));
+        let edits = if property.has_comments() { vec![] } else { vec![replace(property, replacement)] };
+        ctx.report_fix("MoveToExistingPositionalDeconstructionPattern", written[0].0.range(), "Match these members by position", Safety::Suggestion, edits);
+        return;
+    };
+    let slots: Vec<Node> = positional.named().filter(|n| n.is(Kind::Subpattern)).collect();
+    if slots.len() != parts.len() {
+        return;
+    }
+    let mut texts: Vec<String> = Vec::with_capacity(slots.len());
+    let mut changed = false;
+    for (i, slot) in slots.iter().enumerate() {
+        let existing = slot.child(Field::Pattern);
+        let replaceable = existing.is_some_and(|p| p.is(Kind::DiscardPattern) || p.is(Kind::VarPattern) && p.text().trim() == "var _");
+        if let Some(pattern) = mapped[i].filter(|_| replaceable) {
+            texts.push(pattern.text().to_string());
+            changed = true;
+        } else if mapped[i].is_some() {
+            return;
+        } else {
+            let Some(existing) = existing else { return };
+            texts.push(existing.text().to_string());
+        }
+    }
+    if !changed {
+        return;
+    }
+    let range = positional.start()..property.end();
+    let comments = positional.has_comments() || property.has_comments() || ctx.file.comments_in(range.clone()).next().is_some();
+    let edits = if comments { vec![] } else { vec![Edit { range, text: format!("({})", texts.join(", ")) }] };
+    ctx.report_fix(
+        "MoveToExistingPositionalDeconstructionPattern",
+        written[0].0.range(),
+        "Move these members into the existing positional pattern",
+        Safety::Suggestion,
+        edits,
+    );
+}
+
+fn enum_switch_missing_default(ctx: &mut Ctx, node: Node) {
+    let Some(subject) = node.expr() else { return };
+    let ty = ctx.model.ty(subject);
+    if !ty.is_enum() || ty.is_type_param() || ty.has_error() {
+        return;
+    }
+    let has_default = node.find_all(Kind::SwitchSection).filter(|s| s.ancestor(Kind::SwitchStatement) == Some(node)).any(|s| s.has(Kind::DefaultLabel));
+    if has_default {
+        return;
+    }
+    let at = node.find(Kind::KwSwitch).map_or_else(|| node.range(), Node::range);
+    ctx.report("SwitchStatementForEnumMissesDefaultSection", at, "This switch over an enum has no default section");
 }
