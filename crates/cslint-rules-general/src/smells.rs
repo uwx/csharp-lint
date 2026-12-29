@@ -1093,3 +1093,110 @@ fn context_value(ctx: &mut Ctx, node: Node) {
     let text = if let Some(m) = context.member.filter(|m| m.is_static()) { format!("{}.{}", m.container.name, context.name) } else { context.name.to_string() };
     ctx.report_fix("ContextValueIsProvided", node, format!("Use the provided context value `{}`", context.name), Safety::Suggestion, vec![replace(node, text)]);
 }
+
+/// Consecutive `///` comments directly above a declaration.
+fn leading_docs(ctx: &Ctx, node: Node) -> Vec<cslint_lint::syntax::lexer::Comment> {
+    let mut comments = Vec::new();
+    let mut cursor = node.start();
+    for c in ctx.file.comments.iter().rev() {
+        if c.end > cursor {
+            continue;
+        }
+        let gap = &ctx.file.text[c.end as usize..cursor as usize];
+        if !gap.trim().is_empty() || !c.doc {
+            break;
+        }
+        comments.push(*c);
+        cursor = c.start;
+    }
+    comments.reverse();
+    comments
+}
+
+fn documented_decl(decl: Node) -> bool {
+    let from = decl.prev_leaf().map_or(0, Node::end);
+    decl.file().comments_in(from..decl.start()).any(|c| c.doc)
+}
+
+fn inheritdoc_usage(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.member_at(node) else { return };
+    let docs = leading_docs(ctx, node);
+    if docs.is_empty() {
+        return;
+    }
+    let has_inherit = docs.iter().any(|c| ctx.file.slice(c.start..c.end).contains("<inheritdoc"));
+    if has_inherit {
+        return;
+    }
+    let base_documented = ctx.project.overridden(m).and_then(|f| f.member.decl).is_some_and(documented_decl)
+        || ctx.project.implemented(m).iter().any(|f| f.member.decl.is_some_and(documented_decl));
+    if !base_documented {
+        return;
+    }
+    let at = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()).unwrap_or(node);
+    let first = docs[0];
+    let indent = ctx.file.indent_at(first.start);
+    let text = format!("/// <inheritdoc />{}{indent}", ctx.file.newline());
+    ctx.report_fix(
+        "InheritdocConsiderUsage",
+        at,
+        "The base member is documented; `<inheritdoc />` avoids repeating its documentation",
+        Safety::Safe,
+        vec![insert(first.start, text)],
+    );
+}
+
+fn private_member_doc(ctx: &mut Ctx, node: Node) {
+    if !ctx.enabled("InternalOrPrivateMemberNotDocumented") {
+        return;
+    }
+    let is_type = node.kind().is_type_declaration();
+    let (holder, at, name, access, documented) = if is_type {
+        let Some(t) = ctx.model.type_at(node) else { return };
+        let decls = t.decls.get().map_or(&[][..], Vec::as_slice);
+        if decls.first() != Some(&node) {
+            return;
+        }
+        let access = t.effective_access();
+        if !matches!(access, Access::Private | Access::ProtectedAndInternal | Access::Internal) {
+            return;
+        }
+        let documented = decls.iter().any(|d| {
+            let from = d.prev_leaf().map_or(0, Node::end);
+            d.file().comments_in(from..d.start()).any(|c| c.doc)
+        });
+        let Some(at) = node.name() else { return };
+        (node, at, t.name.to_string(), access, documented)
+    } else {
+        let Some(m) = ctx.model.member_at(node) else { return };
+        if m.flags.has(Flags::SYNTHESIZED)
+            || m.is_override()
+            || m.explicit_interface.is_some()
+            || m.kind == MemberKind::Destructor
+            || m.attributes().iter().any(|a| a.is("CompilerGeneratedAttribute"))
+        {
+            return;
+        }
+        let access = m.access.min(m.container.effective_access());
+        if !matches!(access, Access::Private | Access::ProtectedAndInternal | Access::Internal) {
+            return;
+        }
+        let holder = if node.is(Kind::VariableDeclarator) { node.parent().and_then(Node::parent).unwrap_or(node) } else { node };
+        let documented = documented_decl(holder);
+        let at = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()).unwrap_or(node);
+        (holder, at, m.name.to_string(), access, documented)
+    };
+    if documented {
+        return;
+    }
+    let indent = ctx.file.indent_at(holder.start());
+    let line = ctx.file.line_range(holder.line()).start;
+    let alone = ctx.file.line_col(holder.start()).1 as usize == indent.len() && ctx.file.slice(line..holder.start()).trim().is_empty();
+    let edits = if alone {
+        let nl = ctx.file.newline();
+        vec![insert(holder.start(), format!("/// <summary>{nl}{indent}/// {nl}{indent}/// </summary>{nl}{indent}"))]
+    } else {
+        vec![]
+    };
+    ctx.report_fix("InternalOrPrivateMemberNotDocumented", at, format!("`{name}` is {} but nothing documents it", access.text()), Safety::Safe, edits);
+}

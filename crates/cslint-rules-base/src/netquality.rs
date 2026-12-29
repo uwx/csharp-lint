@@ -477,3 +477,404 @@ fn not_copied_local(ctx: &mut Ctx, _: Node) {
         );
     }
 }
+
+/// Types that the metrics rules never count.
+fn ignored_type(t: TypeRef) -> bool {
+    matches!(
+        t.special,
+        Special::Boolean
+            | Special::Byte
+            | Special::Char
+            | Special::Double
+            | Special::Int16
+            | Special::Int32
+            | Special::Int64
+            | Special::UInt16
+            | Special::UInt32
+            | Special::UInt64
+            | Special::IntPtr
+            | Special::UIntPtr
+            | Special::SByte
+            | Special::Single
+            | Special::String
+            | Special::Object
+            | Special::ValueType
+            | Special::Void
+    ) || t.attribute("CompilerGeneratedAttribute").is_some()
+        || t.attribute("CompilerGeneratedCodeAttribute").is_some()
+        || t.name.starts_with('<')
+}
+
+fn add_ty(out: &mut FxHashSet<TypeRef>, ty: Ty) {
+    match ty.kind {
+        TyKind::Named(def, args) => {
+            if !ignored_type(def) {
+                out.insert(def);
+            }
+            for a in args {
+                add_ty(out, *a);
+            }
+        }
+        TyKind::Array(e, _) | TyKind::Pointer(e) => add_ty(out, e),
+        TyKind::Tuple(elems, _) | TyKind::FnPointer(elems) => {
+            for e in elems {
+                add_ty(out, *e);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn add_value(out: &mut FxHashSet<TypeRef>, v: &AttrValue) {
+    match v {
+        AttrValue::Type(t) => add_ty(out, *t),
+        AttrValue::Array(items) => {
+            for i in items {
+                add_value(out, i);
+            }
+        }
+        AttrValue::Const(_) => {}
+    }
+}
+
+fn add_attr(out: &mut FxHashSet<TypeRef>, a: &Attr) {
+    add_ty(out, a.ty);
+    for v in a.args.iter().chain(a.named.iter().map(|(_, v)| v)) {
+        add_value(out, v);
+    }
+}
+
+fn scan_coupling(ctx: &Ctx, node: Node, out: &mut FxHashSet<TypeRef>, root_type: bool) {
+    add_ty(out, ctx.model.ty(node));
+    if let Some(m) = ctx.model.member(node).filter(|m| m.is_static()) {
+        add_ty(out, Ty::named(m.container, &[]));
+    }
+    if let Some(c) = ctx.model.call(node).filter(|c| c.is_static() || c.is_extension()) {
+        add_ty(out, Ty::named(c.container, &[]));
+    }
+    for child in node.named() {
+        let nested = child.kind().is_type_declaration()
+            || child.is(Kind::LocalFunctionStatement)
+            || child.kind().is_member_declaration() && !child.is(Kind::AccessorDeclaration);
+        if nested || root_type && child.is(Kind::AccessorDeclaration) {
+            continue;
+        }
+        scan_coupling(ctx, child, out, root_type);
+    }
+}
+
+fn member_coupling(ctx: &Ctx, decl: Node, m: MemberRef, out: &mut FxHashSet<TypeRef>) {
+    add_ty(out, m.ty);
+    for p in m.params {
+        add_ty(out, p.ty);
+    }
+    for a in m.attributes() {
+        add_attr(out, a);
+    }
+    for a in m.return_attributes() {
+        add_attr(out, a);
+    }
+    scan_coupling(ctx, decl, out, false);
+}
+
+fn type_coupling(ctx: &Ctx, node: Node, t: TypeRef) -> FxHashSet<TypeRef> {
+    let mut out = FxHashSet::default();
+    for a in t.attributes() {
+        add_attr(&mut out, a);
+    }
+    if let Some(b) = t.base() {
+        add_ty(&mut out, b);
+    }
+    for i in t.interfaces() {
+        add_ty(&mut out, *i);
+    }
+    scan_coupling(ctx, node, &mut out, true);
+    for m in t.members().all.iter().filter(|m| !m.flags.has(Flags::SYNTHESIZED)) {
+        if let Some(d) = m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file)) {
+            member_coupling(ctx, d, m, &mut out);
+        }
+    }
+    let mut c = Some(t);
+    while let Some(x) = c {
+        out.remove(x);
+        c = x.container;
+    }
+    out
+}
+
+fn member_coupling_full(ctx: &Ctx, node: Node, m: MemberRef) -> FxHashSet<TypeRef> {
+    let mut out = FxHashSet::default();
+    member_coupling(ctx, node, m, &mut out);
+    let mut c = Some(m.container);
+    while let Some(x) = c {
+        out.remove(x);
+        c = x.container;
+    }
+    out
+}
+
+fn coupling(ctx: &mut Ctx, node: Node) {
+    if !ctx.enabled("CA1506") {
+        return;
+    }
+    if node.is(Kind::VariableDeclarator) && ctx.model.member_at(node).is_none() {
+        return;
+    }
+    let (at, label, threshold, types) = if node.kind().is_type_declaration() {
+        let Some(t) = ctx.model.type_at(node) else { return };
+        let Some(at) = node.name() else { return };
+        (at, t.name.to_string(), 95, type_coupling(ctx, node, t))
+    } else {
+        let Some(m) = ctx.model.member_at(node) else { return };
+        if m.flags.has(Flags::SYNTHESIZED) {
+            return;
+        }
+        let at = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()).unwrap_or(node);
+        (at, m.name.to_string(), 40, member_coupling_full(ctx, node, m))
+    };
+    if types.len() > threshold {
+        let namespaces: FxHashSet<&str> = types.iter().map(|t| t.namespace).collect();
+        ctx.report(
+            "CA1506",
+            at,
+            format!(
+                "`{label}` is coupled with {} different types from {} different namespaces; keep it below {}",
+                types.len(),
+                namespaces.len(),
+                threshold + 1
+            ),
+        );
+    }
+}
+
+#[derive(Default)]
+struct Metrics {
+    lines: u64,
+    ops: u64,
+    operands: u64,
+    distinct_ops: FxHashSet<(&'static str, &'static str)>,
+    distinct_operands: FxHashSet<Sym>,
+    literal_operands: FxHashSet<&'static str>,
+    complexity: u64,
+    any: bool,
+}
+
+impl Metrics {
+    fn union(&mut self, other: &Metrics) {
+        self.lines += other.lines;
+        self.ops += other.ops;
+        self.operands += other.operands;
+        self.distinct_ops.extend(other.distinct_ops.iter().copied());
+        self.distinct_operands.extend(other.distinct_operands.iter().copied());
+        self.literal_operands.extend(other.literal_operands.iter().copied());
+        self.complexity += other.complexity;
+        self.any |= other.any;
+    }
+    fn volume(&self) -> f64 {
+        let vocab = (self.distinct_ops.len() + self.distinct_operands.len() + self.literal_operands.len()) as f64;
+        if vocab <= 1.0 { 0.0 } else { (self.ops + self.operands) as f64 * vocab.log2() }
+    }
+    fn mi(&self) -> i32 {
+        let volume = self.volume().max(0.0).ln().max(0.0);
+        let lines = if self.lines == 0 { 0.0 } else { (self.lines as f64).ln().max(0.0) };
+        let raw = 171.0 - 5.2 * volume - 0.23 * self.complexity as f64 - 16.2 * lines;
+        (raw.max(0.0) / 171.0 * 100.0).round() as i32
+    }
+}
+
+fn operand(ctx: &Ctx, node: Node, m: &mut Metrics) {
+    let sym = ctx.model.sym(node);
+    if sym != Sym::None {
+        m.distinct_operands.insert(sym);
+    } else {
+        m.literal_operands.insert(node.text());
+    }
+    m.operands += 1;
+}
+
+fn count_metrics(ctx: &Ctx, node: Node, m: &mut Metrics, root: Node) {
+    if node != root && (node.kind().is_type_declaration() || node.kind().is_member_declaration() || node.is(Kind::LocalFunctionStatement)) {
+        return;
+    }
+    let kind = node.kind();
+    match kind {
+        Kind::ExpressionStatement
+        | Kind::LocalDeclarationStatement
+        | Kind::IfStatement
+        | Kind::SwitchStatement
+        | Kind::ForStatement
+        | Kind::ForeachStatement
+        | Kind::WhileStatement
+        | Kind::DoStatement
+        | Kind::TryStatement
+        | Kind::LockStatement
+        | Kind::UsingStatement
+        | Kind::FixedStatement
+        | Kind::CheckedStatement
+        | Kind::UnsafeStatement
+        | Kind::ThrowStatement
+        | Kind::YieldStatement
+        | Kind::GotoStatement
+        | Kind::BreakStatement
+        | Kind::ContinueStatement => m.lines += 1,
+        Kind::ReturnStatement if node.expr().is_some() => m.lines += 1,
+        _ => {}
+    }
+    if matches!(kind, Kind::VariableDeclarator) && node.child(Field::Value).is_some() {
+        m.lines += 1;
+    }
+    let operator: Option<(&'static str, &'static str)> = match kind {
+        Kind::BinaryExpression | Kind::PrefixUnaryExpression | Kind::PostfixUnaryExpression | Kind::AssignmentExpression => Some(("op", node.op())),
+        Kind::InvocationExpression => Some(("invoke", "")),
+        Kind::ObjectCreationExpression | Kind::ImplicitObjectCreationExpression => Some(("new", "")),
+        Kind::ElementAccessExpression => Some(("index", "")),
+        Kind::CastExpression => Some(("cast", "")),
+        Kind::AsExpression => Some(("as", "")),
+        Kind::IsExpression | Kind::IsPatternExpression => Some(("is", "")),
+        Kind::ConditionalExpression => Some(("cond", "")),
+        Kind::ConditionalAccessExpression => Some(("cond?", "")),
+        Kind::AwaitExpression => Some(("await", "")),
+        Kind::LambdaExpression | Kind::AnonymousMethodExpression => Some(("lambda", "")),
+        Kind::TypeofExpression | Kind::SizeofExpression | Kind::DefaultExpression => Some(("typeop", "")),
+        Kind::SwitchExpression => Some(("switch", "")),
+        Kind::ThrowExpression => Some(("throw", "")),
+        Kind::RangeExpression => Some(("range", "")),
+        Kind::ArrayCreationExpression | Kind::ImplicitArrayCreationExpression | Kind::InitializerExpression | Kind::CollectionExpression => Some(("init", "")),
+        Kind::AnonymousObjectCreationExpression => Some(("anon", "")),
+        Kind::InterpolatedStringExpression => Some(("interp", "")),
+        Kind::WithExpression => Some(("with", "")),
+        Kind::ReturnStatement if node.expr().is_some() => Some(("return", "")),
+        _ => None,
+    };
+    if let Some(op) = operator {
+        m.ops += 1;
+        m.distinct_ops.insert(op);
+    }
+    match kind {
+        Kind::Identifier
+        | Kind::GenericName
+        | Kind::PredefinedType
+        | Kind::IntegerLiteral
+        | Kind::RealLiteral
+        | Kind::StringLiteral
+        | Kind::VerbatimStringLiteral
+        | Kind::RawStringLiteral
+        | Kind::CharacterLiteral
+        | Kind::BooleanLiteral
+        | Kind::NullLiteral
+        | Kind::This
+        | Kind::Base => operand(ctx, node, m),
+        _ => {}
+    }
+    let branch = match kind {
+        Kind::IfStatement | Kind::ConditionalExpression | Kind::ConditionalAccessExpression => true,
+        k if k.is_loop() => true,
+        Kind::CaseLabel | Kind::DefaultLabel => true,
+        Kind::BinaryExpression => matches!(node.op(), "&&" | "||" | "??") || matches!(node.op(), "&" | "|") && ctx.model.ty(node).is_bool(),
+        _ => false,
+    };
+    if branch {
+        m.complexity += 1;
+    }
+    for child in node.named() {
+        count_metrics(ctx, child, m, root);
+    }
+}
+
+fn member_metrics(ctx: &Ctx, node: Node, m: MemberRef) -> Metrics {
+    let mut out = Metrics::default();
+    if m.is_field() || m.kind == MemberKind::Event && node.is(Kind::VariableDeclarator) {
+        if let Some(v) = node.child(Field::Value) {
+            out.any = true;
+            count_metrics(ctx, v, &mut out, v);
+        }
+    } else if m.is_property() || m.kind == MemberKind::Indexer {
+        if let Some(arrow) = node.find(Kind::ArrowExpressionClause) {
+            out.any = true;
+            count_metrics(ctx, arrow, &mut out, arrow);
+        }
+        for a in node.find_all(Kind::AccessorDeclaration) {
+            out.any = true;
+            count_metrics(ctx, a, &mut out, a);
+        }
+    } else if m.kind == MemberKind::Event {
+        for a in node.find_all(Kind::AccessorDeclaration) {
+            out.any = true;
+            count_metrics(ctx, a, &mut out, a);
+        }
+    } else if let Some(body) = node.body().or_else(|| node.find(Kind::ArrowExpressionClause)) {
+        out.any = true;
+        count_metrics(ctx, body, &mut out, body);
+    }
+    if out.any {
+        out.complexity += 1;
+    }
+    out
+}
+
+fn maintainability(ctx: &mut Ctx, node: Node) {
+    if !ctx.enabled("CA1505") {
+        return;
+    }
+    if node.is(Kind::VariableDeclarator) && ctx.model.member_at(node).is_none() {
+        return;
+    }
+    if node.kind().is_type_declaration() {
+        let Some(t) = ctx.model.type_at(node) else { return };
+        let Some(at) = node.name() else { return };
+        let mut total = Metrics::default();
+        let mut effective = 0u64;
+        let mut single_mi = None;
+        let mut field_threshold = 99i32;
+        let mut fields: Vec<(MemberRef, i32)> = Vec::new();
+        for m in t.members().all.iter().copied().filter(|m| m.container == t && !m.flags.has(Flags::SYNTHESIZED)) {
+            let Some(d) = m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file)) else { continue };
+            let metrics = member_metrics(ctx, d, m);
+            let mi = metrics.mi();
+            if m.is_field() {
+                if metrics.any && mi <= field_threshold {
+                    field_threshold -= 4;
+                    fields.push((m, mi));
+                } else {
+                    total.union(&metrics);
+                }
+                continue;
+            }
+            effective += 1;
+            single_mi = if effective == 1 { Some(mi) } else { None };
+            total.union(&metrics);
+        }
+        for (m, mi) in fields {
+            if let Some(d) = m.decl {
+                effective += 1;
+                single_mi = if effective == 1 { Some(mi) } else { None };
+                total.union(&member_metrics(ctx, d, m));
+            }
+        }
+        let mi = if effective == 0 {
+            100
+        } else if effective == 1 && single_mi.is_some() {
+            single_mi.unwrap_or_default()
+        } else {
+            let n = effective as f64;
+            let volume = (total.volume() / n).max(1.0).ln().max(0.0);
+            let lines = if total.lines == 0 { 0.0 } else { (total.lines as f64 / n).ln().max(0.0) };
+            let raw = 171.0 - 5.2 * volume - 0.23 * (total.complexity as f64 / n) - 16.2 * lines;
+            (raw.max(0.0) / 171.0 * 100.0).round() as i32
+        };
+        if mi < 10 {
+            ctx.report("CA1505", at, format!("`{}` has a maintainability index of {mi}; keep it at least 10", t.name));
+        }
+        return;
+    }
+    let Some(m) = ctx.model.member_at(node) else { return };
+    if m.flags.has(Flags::SYNTHESIZED) {
+        return;
+    }
+    let at = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()).unwrap_or(node);
+    let metrics = member_metrics(ctx, node, m);
+    let mi = metrics.mi();
+    if metrics.any && mi < 10 {
+        ctx.report("CA1505", at, format!("`{}` has a maintainability index of {mi}; keep it at least 10", m.name));
+    }
+}
