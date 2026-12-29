@@ -12,6 +12,7 @@ pub mod nullable_types;
 pub mod refactor;
 pub mod routes;
 pub mod statements;
+pub mod unreal;
 
 use cslint_lint::Check;
 use std::sync::LazyLock;
@@ -30,6 +31,7 @@ pub static CHECKS: LazyLock<Vec<&'static Check>> = LazyLock::new(|| {
         refactor::CHECKS,
         routes::CHECKS,
         statements::CHECKS,
+        unreal::CHECKS,
     ]
     .into_iter()
     .flatten()

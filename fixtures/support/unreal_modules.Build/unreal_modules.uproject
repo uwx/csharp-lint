@@ -1,0 +1,9 @@
+{
+  "FileVersion": 3,
+  "Modules": [
+    { "Name": "unreal_modules", "Type": "Runtime" }
+  ],
+  "Plugins": [
+    { "Name": "EnabledPlugin", "Enabled": true }
+  ]
+}

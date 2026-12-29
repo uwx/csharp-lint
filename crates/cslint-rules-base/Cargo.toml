@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 cslint-lint = { path = "../cslint-lint" }
 rustc-hash = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

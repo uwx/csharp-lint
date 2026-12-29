@@ -209,6 +209,7 @@ version = "0.1.0"
 dependencies = [
  "cslint-lint",
  "rustc-hash",
+ "serde_json",
 ]
 
 [[package]]

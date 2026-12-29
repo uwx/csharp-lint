@@ -19,6 +19,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA2244"], kinds: &[Kind::InitializerExpression], run: duplicate_initializer },
     Check { ids: &["CA1505"], kinds: METRIC_DECLS, run: maintainability },
     Check { ids: &["CA1506"], kinds: METRIC_DECLS, run: coupling },
+    Check { ids: &["PropertyNotResolved"], kinds: &[Kind::Attribute], run: property_not_resolved },
 ];
 
 const METRIC_DECLS: &[Kind] = &[
@@ -37,6 +38,155 @@ const METRIC_DECLS: &[Kind] = &[
     Kind::EventDeclaration,
     Kind::VariableDeclarator,
 ];
+
+/// The string argument of an attribute, by parameter name or position.
+fn string_arg(ctx: &Ctx, node: Node, named: Option<&str>, position: usize) -> Option<(Node, &'static str)> {
+    let argument = match named {
+        Some(name) => node.args().find(|a| a.name().is_some_and(|n| n.text() == name)),
+        None => node.args().filter(|a| a.name().is_none()).nth(position),
+    }?;
+    let expr = argument.expr()?.unparen();
+    let text = ctx.model.constant(expr).and_then(Const::as_str)?;
+    expr.kind().is_string_literal().then_some((expr, text))
+}
+
+/// Whether `path` names a property reachable from `ty`, following dotted navigation properties.
+fn resolves_property(ctx: &Ctx, ty: Ty, path: &str) -> bool {
+    let mut current = ty.strip_nullable();
+    for part in path.split('.') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if !current.is_known() || current.has_error() || current.def().is_none() {
+            return true;
+        }
+        let found = ctx.project.base_chain(current).filter_map(Ty::def).flat_map(|d| d.members().named(part).iter().copied()).find(|m| m.is_property());
+        let Some(member) = found else { return false };
+        current = member.ty.strip_nullable();
+        if let Some(element) = collection_element(current) {
+            current = element;
+        }
+    }
+    true
+}
+
+/// The element type of an array or common generic collection.
+fn collection_element(ty: Ty) -> Option<Ty> {
+    if let Some(element) = ty.element() {
+        return Some(element.strip_nullable());
+    }
+    let def = ty.def()?;
+    let collection = def.namespace == "System.Collections.Generic"
+        && matches!(def.name, "List" | "IList" | "ICollection" | "IEnumerable" | "IReadOnlyList" | "IReadOnlyCollection" | "HashSet" | "ISet");
+    if collection { ty.args().first().map(|t| t.strip_nullable()) } else { None }
+}
+
+fn has_member(ctx: &Ctx, ty: Ty, name: &str, fields: bool) -> bool {
+    if !ty.is_known() || ty.has_error() || ty.def().is_none() {
+        return true;
+    }
+    ctx.project.base_chain(ty).filter_map(Ty::def).flat_map(|d| d.members().named(name).iter().copied()).any(|m| m.is_property() || fields && m.is_field())
+}
+
+fn owner_member(ctx: &Ctx, owner: Node) -> Option<MemberRef> {
+    if owner.is(Kind::PropertyDeclaration) {
+        return ctx.model.member_at(owner);
+    }
+    if owner.is(Kind::FieldDeclaration) {
+        return owner.walk().find(|n| n.is(Kind::VariableDeclarator)).and_then(|v| ctx.model.member_at(v));
+    }
+    None
+}
+
+fn property_not_resolved(ctx: &mut Ctx, node: Node) {
+    let Some(d) = node.name().and_then(|n| ctx.model.ty(n).def()) else { return };
+    let Some(owner) = node.parent().and_then(Node::parent) else { return };
+    let mut found: Option<(Node, String)> = None;
+    match (d.namespace, d.name) {
+        ("System.ComponentModel.DataAnnotations", "CompareAttribute") => {
+            if !matches!(owner.kind(), Kind::PropertyDeclaration | Kind::FieldDeclaration) {
+                return;
+            }
+            let Some((at, value)) = string_arg(ctx, node, None, 0) else { return };
+            let Some(ty) = ctx.model.enclosing_type(node) else { return };
+            if !resolves_property(ctx, ty.self_ty(), value) {
+                found = Some((at, format!("`{value}` is not a property of `{}`", ty.name)));
+            }
+        }
+        ("System.ComponentModel.DataAnnotations.Schema", "ForeignKeyAttribute") => {
+            if !matches!(owner.kind(), Kind::PropertyDeclaration | Kind::FieldDeclaration) {
+                return;
+            }
+            let Some((at, value)) = string_arg(ctx, node, None, 0) else { return };
+            let Some(ty) = ctx.model.enclosing_type(node) else { return };
+            if !resolves_property(ctx, ty.self_ty(), value) {
+                found = Some((at, format!("`{value}` is not a property of `{}`", ty.name)));
+            }
+        }
+        ("System.ComponentModel.DataAnnotations.Schema", "InversePropertyAttribute") => {
+            if !matches!(owner.kind(), Kind::PropertyDeclaration | Kind::FieldDeclaration) {
+                return;
+            }
+            let Some((at, value)) = string_arg(ctx, node, None, 0) else { return };
+            let Some(member) = owner_member(ctx, owner) else { return };
+            let ty = member.ty.strip_nullable();
+            let related = collection_element(ty).unwrap_or(ty);
+            if !resolves_property(ctx, related, value) {
+                let name = related.def().map_or("this type", |d| d.name);
+                found = Some((at, format!("`{value}` is not a property of `{name}`")));
+            }
+        }
+        ("Microsoft.AspNetCore.Mvc", "RemoteAttribute") | ("System.Web.Mvc", "RemoteAttribute") => {
+            if !matches!(owner.kind(), Kind::PropertyDeclaration | Kind::FieldDeclaration) {
+                return;
+            }
+            let Some((at, value)) = string_arg(ctx, node, Some("AdditionalFields"), usize::MAX) else { return };
+            let Some(ty) = ctx.model.enclosing_type(node) else { return };
+            if let Some(missing) = value.split(',').map(str::trim).find(|p| !p.is_empty() && !resolves_property(ctx, ty.self_ty(), p)) {
+                found = Some((at, format!("`{missing}` is not a property of `{}`", ty.name)));
+            }
+        }
+        ("Microsoft.AspNetCore.Mvc", "BindAttribute") | ("System.Web.Mvc", "BindAttribute") => {
+            let Some((at, value)) = string_arg(ctx, node, Some("Include"), 0) else { return };
+            let ty = if owner.is(Kind::Parameter) {
+                owner.ty().map(|t| ctx.model.ty(t))
+            } else if owner.kind().is_type_declaration() {
+                ctx.model.type_at(owner).map(|t| t.self_ty())
+            } else {
+                None
+            };
+            let Some(ty) = ty else { return };
+            if let Some(missing) = value.split(',').map(str::trim).find(|p| !p.is_empty() && !resolves_property(ctx, ty, p)) {
+                found = Some((at, format!("`{missing}` is not a property of this model")));
+            }
+        }
+        ("System.Windows.Markup", "ContentPropertyAttribute") => {
+            if !owner.kind().is_type_declaration() {
+                return;
+            }
+            let Some((at, value)) = string_arg(ctx, node, None, 0) else { return };
+            let Some(ty) = ctx.model.type_at(owner) else { return };
+            if !has_member(ctx, ty.self_ty(), value, true) {
+                found = Some((at, format!("`{value}` is not a property of `{}`", ty.name)));
+            }
+        }
+        ("System.ComponentModel", "DefaultPropertyAttribute") => {
+            if !owner.kind().is_type_declaration() {
+                return;
+            }
+            let Some((at, value)) = string_arg(ctx, node, None, 0) else { return };
+            let Some(ty) = ctx.model.type_at(owner) else { return };
+            if !has_member(ctx, ty.self_ty(), value, false) {
+                found = Some((at, format!("`{value}` is not a property of `{}`", ty.name)));
+            }
+        }
+        _ => {}
+    }
+    if let Some((at, message)) = found {
+        ctx.report("PropertyNotResolved", at, message);
+    }
+}
 
 /// Names that differ from an earlier one only by case, one per group.
 fn case_clashes(names: impl Iterator<Item = &'static str>) -> usize {

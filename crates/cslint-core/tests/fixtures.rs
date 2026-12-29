@@ -62,6 +62,10 @@ fn copy_of(path: &Path) -> PathBuf {
         let own = dir.join(&stem);
         std::fs::create_dir_all(&own).expect("temp dir");
         std::fs::copy(&project, own.join(format!("{stem}.csproj"))).expect("fixture project");
+        let aux = root().join("support").join(&stem);
+        if aux.is_dir() {
+            copy_tree(&aux, &own);
+        }
         return own.join(name);
     }
     if !stem.starts_with("aspnet") {
@@ -71,6 +75,20 @@ fn copy_of(path: &Path) -> PathBuf {
     std::fs::create_dir_all(&own).expect("temp dir");
     std::fs::write(own.join(name).with_extension("csproj"), WEB_PROJECT).expect("project");
     own.join(name)
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    let Ok(entries) = std::fs::read_dir(from) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let dest = to.join(entry.file_name());
+        if path.is_dir() {
+            std::fs::create_dir_all(&dest).expect("aux dir");
+            copy_tree(&path, &dest);
+        } else {
+            std::fs::copy(&path, &dest).expect("aux file");
+        }
+    }
 }
 
 const WEB_PROJECT: &str = r#"<Project Sdk="Microsoft.NET.Sdk.Web">
