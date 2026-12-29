@@ -1,7 +1,7 @@
 //! Compiler warnings about single expressions and declarations.
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Model, Sym};
 use cslint_lint::semantic::relations::Found;
-use cslint_lint::semantic::symbol::{Access, Assembly, Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind, TypeRef};
+use cslint_lint::semantic::symbol::{Access, Assembly, AssemblyReference, AttrValue, Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind, TypeRef};
 use cslint_lint::semantic::ty::{Ann, Ty, TyKind};
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
@@ -78,6 +78,10 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS8029"], kinds: &[Kind::CompilationUnit], run: long_local_names },
     Check { ids: &["CS1927", "CS2002", "CS7033"], kinds: &[Kind::CompilationUnit], run: project_options },
     Check { ids: &["CS8105"], kinds: &[Kind::CompilationUnit], run: public_signing_attributes },
+    Check { ids: &["CS3013", "CS7090"], kinds: &[Kind::CompilationUnit], run: added_modules },
+    Check { ids: &["CS1685"], kinds: &[Kind::CompilationUnit], run: duplicate_predefined },
+    Check { ids: &["CS1701", "CS1702"], kinds: &[Kind::CompilationUnit], run: unified_references },
+    Check { ids: &["CS1762"], kinds: &[Kind::CompilationUnit], run: indirect_embedded },
 ];
 
 fn first_file(ctx: &Ctx) -> bool {

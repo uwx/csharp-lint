@@ -8,7 +8,7 @@ use crate::syntax::{DirectiveKind, Field, Kind, Node, SourceFile};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -104,6 +104,16 @@ impl World {
         self.specials.get().and_then(|s| s.get(&special)).copied().unwrap_or_else(Ty::error)
     }
 
+    /// Every type with this metadata name, in load order.
+    pub fn lookup_all(&self, namespace: &str, name: &str, arity: usize) -> &[TypeRef] {
+        self.lookup(namespace, name, arity)
+    }
+
+    /// The assembly loaded from this path, if it was part of the world.
+    pub fn assembly_at(&self, path: &Path) -> Option<&'static Assembly> {
+        self.files.get()?.get(path).copied()
+    }
+
     pub fn find(&self, namespace: &str, name: &str, arity: usize) -> Option<TypeRef> {
         self.lookup(namespace, name, arity).iter().find(|t| t.access == Access::Public).copied()
     }
@@ -116,6 +126,15 @@ impl World {
     pub fn nullable(&self, ty: Ty) -> Ty {
         self.generic(Special::Nullable, &[ty.with_ann(Ann::Oblivious)])
     }
+}
+
+/// Reads a netmodule without adding its types to the world.
+pub fn load_module(path: &Path, world: &'static World) -> Option<&'static Assembly> {
+    let assembly = metadata::load(path).ok()?;
+    if let Some(m) = &assembly.module {
+        m.declare(assembly, world);
+    }
+    Some(assembly)
 }
 
 /// Borrowed lookup into maps keyed by `TypeKey`.

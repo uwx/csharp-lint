@@ -259,6 +259,16 @@ impl std::ops::BitOrAssign for Flags {
     }
 }
 
+/// An assembly reference from an AssemblyRef row.
+#[derive(Clone, Debug)]
+pub struct AssemblyReference {
+    pub name: String,
+    pub version: (u16, u16, u16, u16),
+    pub culture: String,
+    /// Public key or token, as stored in metadata.
+    pub key: Vec<u8>,
+}
+
 /// An assembly: a referenced module or a source project.
 pub struct Assembly {
     pub name: String,

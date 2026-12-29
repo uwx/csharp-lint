@@ -52,6 +52,12 @@ pub struct ProjectInfo {
     /// Files named more than once in the compile items.
     pub duplicate_sources: Vec<PathBuf>,
     pub references: Vec<PathBuf>,
+    /// References whose `EmbedInteropTypes` metadata is true.
+    pub embed_interop_references: FxHashSet<PathBuf>,
+    /// References with a non-global alias, which are not in the global alias.
+    pub aliased_references: FxHashSet<PathBuf>,
+    /// Added net modules (`AddModules`).
+    pub add_modules: Vec<PathBuf>,
     pub project_references: Vec<PathBuf>,
     pub friends: Vec<String>,
     pub properties: FxHashMap<String, String>,
@@ -790,13 +796,28 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
     }
     let mut references = framework_references(&tfm, &frameworks);
     references.extend(package_references(&evaluation, assets.as_ref(), &tfm));
+    let mut embed_interop_references = FxHashSet::default();
+    let mut aliased_references = FxHashSet::default();
     for item in evaluation.items("Reference").filter(|i| !i.remove) {
         let hint = item.metadata.iter().find(|(k, _)| k.eq_ignore_ascii_case("HintPath")).map(|(_, v)| v.as_str());
         let candidate = normalize(&item.dir.join(hint.unwrap_or(&item.spec).replace('\\', "/")));
         if candidate.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")) && candidate.is_file() {
+            let flag = |name: &str| item.metadata.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
+            if flag("EmbedInteropTypes").is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "enable" | "yes" | "on")) {
+                embed_interop_references.insert(candidate.clone());
+            }
+            if flag("Aliases").is_some_and(|v| v.split(',').map(str::trim).any(|a| !a.is_empty() && !a.eq_ignore_ascii_case("global"))) {
+                aliased_references.insert(candidate.clone());
+            }
             references.push(candidate);
         }
     }
+    let add_modules: Vec<PathBuf> = evaluation
+        .items("AddModules")
+        .filter(|i| !i.remove)
+        .map(|item| normalize(&item.dir.join(item.spec.replace('\\', "/"))))
+        .filter(|p| p.is_file())
+        .collect();
 
     let mut defines: FxHashSet<String> =
         evaluation.get("DefineConstants").split([';', ',']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
@@ -855,6 +876,9 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
         sources,
         duplicate_sources,
         references,
+        embed_interop_references,
+        aliased_references,
+        add_modules,
         project_references: evaluation
             .items("ProjectReference")
             .filter(|i| !i.remove)
@@ -1017,6 +1041,9 @@ pub fn ad_hoc(dir: &Path, sources: Vec<PathBuf>) -> ProjectInfo {
         sources,
         duplicate_sources: Vec::new(),
         references: framework_references(&tfm, &["Microsoft.NETCore.App"]),
+        embed_interop_references: FxHashSet::default(),
+        aliased_references: FxHashSet::default(),
+        add_modules: Vec::new(),
         project_references: Vec::new(),
         friends: Vec::new(),
         properties: FxHashMap::default(),

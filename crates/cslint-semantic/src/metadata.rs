@@ -208,7 +208,49 @@ pub fn load(path: &Path) -> Result<&'static Assembly> {
     Ok(Box::leak(Box::new(Assembly { name, version, module: Some(module), friends: OnceLock::new(), types: OnceLock::new(), attributes: OnceLock::new() })))
 }
 
+impl Assembly {
+    /// Assemblies named by this assembly's AssemblyRef table.
+    pub fn references(&'static self) -> Vec<AssemblyReference> {
+        self.module.as_ref().map_or_else(Vec::new, |m| m.assembly_references())
+    }
+
+    /// Full public key of the assembly, empty when it is not strong-named.
+    pub fn public_key(&self) -> &'static [u8] {
+        self.module.as_ref().map_or(&[], |m| m.public_key())
+    }
+
+    /// Name of the manifest module, when metadata has one.
+    pub fn module_name(&self) -> Option<&'static str> {
+        self.module.as_ref().and_then(Module::module_name)
+    }
+}
+
 impl Module {
+    fn assembly_references(&self) -> Vec<AssemblyReference> {
+        (1..=self.rows(ASSEMBLY_REF))
+            .map(|row| {
+                let v = |c| self.get(ASSEMBLY_REF, row, c) as u16;
+                AssemblyReference {
+                    name: self.str(ASSEMBLY_REF, row, 6).to_string(),
+                    version: (v(0), v(1), v(2), v(3)),
+                    culture: self.str(ASSEMBLY_REF, row, 7).to_string(),
+                    key: self.blob(self.get(ASSEMBLY_REF, row, 5)).data.to_vec(),
+                }
+            })
+            .collect()
+    }
+
+    fn public_key(&self) -> &'static [u8] {
+        if self.rows(ASSEMBLY) == 0 {
+            return &[];
+        }
+        self.blob(self.get(ASSEMBLY, 1, 6)).data
+    }
+
+    fn module_name(&self) -> Option<&'static str> {
+        (self.rows(0) > 0).then(|| self.str(0, 1, 1)).filter(|n| !n.is_empty())
+    }
+
     /// Whether the assembly itself contains a top-level type.
     pub fn defines(&self, namespace: &str, name: &str, arity: usize) -> bool {
         let full = if arity == 0 { name.to_string() } else { format!("{name}`{arity}") };
