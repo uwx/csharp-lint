@@ -36,7 +36,15 @@ and compiling does not prove unchanged behavior: review fixes before committing.
 cargo build --release    # target/release/csharp-lint
 ```
 
-Rust 1.90 or newer. The release workflow also builds .NET tool packages.
+Or install the native binary as a .NET tool (needs .NET 10 SDK or newer; Windows
+x64, Linux x64 and macOS arm64):
+
+```sh
+dotnet tool install -g csharp-lint
+```
+
+Rust 1.90 or newer. The release workflow packs the .NET tool packages and
+pushes them to NuGet for `v*` tags when `NUGET_USER` is configured.
 
 ## Quick start
 
