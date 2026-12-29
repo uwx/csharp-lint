@@ -318,6 +318,9 @@ fn duplicate_usings(ctx: &mut Ctx, node: Node) {
 
 /// The doc comment block directly before a declaration, if any.
 fn doc_block(ctx: &Ctx, decl: Node) -> Option<(u32, u32)> {
+    if !std::ptr::eq(decl.file(), ctx.file) {
+        return None;
+    }
     let mut cursor = decl.start();
     let mut first = None;
     let mut last_end = None;

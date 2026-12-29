@@ -206,6 +206,15 @@
         "CA1012": {
           "$ref": "#/definitions/severity"
         },
+        "CA1014": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA1016": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA1017": {
+          "$ref": "#/definitions/severity"
+        },
         "CA1018": {
           "$ref": "#/definitions/severity"
         },
@@ -258,6 +267,9 @@
           "$ref": "#/definitions/severity"
         },
         "CA1046": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA1047": {
           "$ref": "#/definitions/severity"
         },
         "CA1050": {
@@ -369,6 +381,12 @@
           "$ref": "#/definitions/severity"
         },
         "CA1502": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA1505": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA1506": {
           "$ref": "#/definitions/severity"
         },
         "CA1507": {
@@ -483,6 +501,9 @@
           "$ref": "#/definitions/severity"
         },
         "CA1823": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA1824": {
           "$ref": "#/definitions/severity"
         },
         "CA1825": {
@@ -761,6 +782,9 @@
         "CA2225": {
           "$ref": "#/definitions/severity"
         },
+        "CA2226": {
+          "$ref": "#/definitions/severity"
+        },
         "CA2227": {
           "$ref": "#/definitions/severity"
         },
@@ -848,6 +872,12 @@
         "CA2265": {
           "$ref": "#/definitions/severity"
         },
+        "CA2266": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA2267": {
+          "$ref": "#/definitions/severity"
+        },
         "CA2300": {
           "$ref": "#/definitions/severity"
         },
@@ -884,7 +914,13 @@
         "CA2327": {
           "$ref": "#/definitions/severity"
         },
+        "CA2328": {
+          "$ref": "#/definitions/severity"
+        },
         "CA2329": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA2330": {
           "$ref": "#/definitions/severity"
         },
         "CA2350": {
@@ -903,6 +939,15 @@
           "$ref": "#/definitions/severity"
         },
         "CA2355": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA2356": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA2361": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA2362": {
           "$ref": "#/definitions/severity"
         },
         "CA3001": {
@@ -1037,6 +1082,9 @@
         "CA5382": {
           "$ref": "#/definitions/severity"
         },
+        "CA5383": {
+          "$ref": "#/definitions/severity"
+        },
         "CA5384": {
           "$ref": "#/definitions/severity"
         },
@@ -1089,6 +1137,9 @@
           "$ref": "#/definitions/severity"
         },
         "CA5401": {
+          "$ref": "#/definitions/severity"
+        },
+        "CA5402": {
           "$ref": "#/definitions/severity"
         },
         "CA5403": {
@@ -1154,6 +1205,9 @@
         "CS0253": {
           "$ref": "#/definitions/severity"
         },
+        "CS0278": {
+          "$ref": "#/definitions/severity"
+        },
         "CS0279": {
           "$ref": "#/definitions/severity"
         },
@@ -1175,7 +1229,13 @@
         "CS0420": {
           "$ref": "#/definitions/severity"
         },
+        "CS0435": {
+          "$ref": "#/definitions/severity"
+        },
         "CS0436": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS0437": {
           "$ref": "#/definitions/severity"
         },
         "CS0440": {
@@ -1316,16 +1376,28 @@
         "CS1591": {
           "$ref": "#/definitions/severity"
         },
+        "CS1592": {
+          "$ref": "#/definitions/severity"
+        },
         "CS1633": {
           "$ref": "#/definitions/severity"
         },
         "CS1634": {
           "$ref": "#/definitions/severity"
         },
+        "CS1635": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS1645": {
+          "$ref": "#/definitions/severity"
+        },
         "CS1658": {
           "$ref": "#/definitions/severity"
         },
         "CS1690": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS1692": {
           "$ref": "#/definitions/severity"
         },
         "CS1695": {
@@ -1350,6 +1422,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS1718": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS1720": {
           "$ref": "#/definitions/severity"
         },
         "CS1723": {
@@ -1475,7 +1550,16 @@
         "CS7095": {
           "$ref": "#/definitions/severity"
         },
+        "CS8018": {
+          "$ref": "#/definitions/severity"
+        },
         "CS8019": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8020": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8029": {
           "$ref": "#/definitions/severity"
         },
         "CS8073": {
@@ -1497,6 +1581,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS8360": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8371": {
           "$ref": "#/definitions/severity"
         },
         "CS8383": {
@@ -1625,6 +1712,9 @@
         "CS8643": {
           "$ref": "#/definitions/severity"
         },
+        "CS8644": {
+          "$ref": "#/definitions/severity"
+        },
         "CS8645": {
           "$ref": "#/definitions/severity"
         },
@@ -1733,6 +1823,9 @@
         "CS8909": {
           "$ref": "#/definitions/severity"
         },
+        "CS8933": {
+          "$ref": "#/definitions/severity"
+        },
         "CS8947": {
           "$ref": "#/definitions/severity"
         },
@@ -1784,6 +1877,12 @@
         "CS9042": {
           "$ref": "#/definitions/severity"
         },
+        "CS9073": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9074": {
+          "$ref": "#/definitions/severity"
+        },
         "CS9080": {
           "$ref": "#/definitions/severity"
         },
@@ -1824,6 +1923,15 @@
           "$ref": "#/definitions/severity"
         },
         "CS9093": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9094": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9095": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9097": {
           "$ref": "#/definitions/severity"
         },
         "CS9099": {
@@ -1889,6 +1997,12 @@
         "CS9201": {
           "$ref": "#/definitions/severity"
         },
+        "CS9204": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9208": {
+          "$ref": "#/definitions/severity"
+        },
         "CS9209": {
           "$ref": "#/definitions/severity"
         },
@@ -1908,6 +2022,15 @@
           "$ref": "#/definitions/severity"
         },
         "CS9266": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9268": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9269": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9270": {
           "$ref": "#/definitions/severity"
         },
         "CS9336": {
@@ -2543,6 +2666,9 @@
               ]
             }
           ]
+        },
+        "IDE0035": {
+          "$ref": "#/definitions/severity"
         },
         "IDE0036": {
           "oneOf": [
@@ -3831,6 +3957,9 @@
         "IDE0220": {
           "$ref": "#/definitions/severity"
         },
+        "IDE0221": {
+          "$ref": "#/definitions/severity"
+        },
         "IDE0230": {
           "oneOf": [
             {
@@ -4241,10 +4370,16 @@
             }
           ]
         },
+        "IDE0370": {
+          "$ref": "#/definitions/severity"
+        },
         "IDE0380": {
           "$ref": "#/definitions/severity"
         },
         "IDE0390": {
+          "$ref": "#/definitions/severity"
+        },
+        "IDE0391": {
           "$ref": "#/definitions/severity"
         },
         "IDE1005": {
@@ -4614,7 +4749,13 @@
         "SYSLIB1099": {
           "$ref": "#/definitions/severity"
         },
+        "AccessRightsInText": {
+          "$ref": "#/definitions/severity"
+        },
         "AccessToDisposedClosure": {
+          "$ref": "#/definitions/severity"
+        },
+        "AccessToForEachVariableInClosure": {
           "$ref": "#/definitions/severity"
         },
         "AccessToModifiedClosure": {
@@ -5137,16 +5278,28 @@
         "BitwiseOperatorOnEnumWithoutFlags": {
           "$ref": "#/definitions/severity"
         },
+        "BothContextCallDeclaration.Global": {
+          "$ref": "#/definitions/severity"
+        },
+        "BothContextCallUsage.Global": {
+          "$ref": "#/definitions/severity"
+        },
         "BuiltInTypeReferenceStyle": {
           "$ref": "#/definitions/severity"
         },
         "BuiltInTypeReferenceStyleForMemberAccess": {
           "$ref": "#/definitions/severity"
         },
+        "ByRefArgumentIsVolatileField": {
+          "$ref": "#/definitions/severity"
+        },
         "CannotApplyEqualityOperatorToType": {
           "$ref": "#/definitions/severity"
         },
         "CanReplaceCastWithLambdaReturnType": {
+          "$ref": "#/definitions/severity"
+        },
+        "CanReplaceCastWithShorterTypeArgument": {
           "$ref": "#/definitions/severity"
         },
         "CanReplaceCastWithTypeArgument": {
@@ -5236,6 +5389,12 @@
         "CollectionNeverUpdated.Local": {
           "$ref": "#/definitions/severity"
         },
+        "CommandInvasionDeclaration.Global": {
+          "$ref": "#/definitions/severity"
+        },
+        "CommandInvasionUsage.Global": {
+          "$ref": "#/definitions/severity"
+        },
         "CompareNonConstrainedGenericWithNull": {
           "$ref": "#/definitions/severity"
         },
@@ -5254,6 +5413,9 @@
         "ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract": {
           "$ref": "#/definitions/severity"
         },
+        "ConflictCqrsAttribute": {
+          "$ref": "#/definitions/severity"
+        },
         "ConfusingCharAsIntegerInConstructor": {
           "$ref": "#/definitions/severity"
         },
@@ -5270,6 +5432,9 @@
           "$ref": "#/definitions/severity"
         },
         "ContainerAnnotationRedundancy": {
+          "$ref": "#/definitions/severity"
+        },
+        "ContextValueIsProvided": {
           "$ref": "#/definitions/severity"
         },
         "ContractAnnotationNotParsed": {
@@ -5357,6 +5522,12 @@
           "$ref": "#/definitions/severity"
         },
         "CoVariantArrayConversion": {
+          "$ref": "#/definitions/severity"
+        },
+        "CqrsDebug": {
+          "$ref": "#/definitions/severity"
+        },
+        "CqrsNamingRecommendation": {
           "$ref": "#/definitions/severity"
         },
         "CSharp14OverloadResolutionWithSpanBreakingChange": {
@@ -5741,6 +5912,9 @@
         "ForeachCanBePartlyConvertedToQueryUsingAnotherGetEnumerator": {
           "$ref": "#/definitions/severity"
         },
+        "FormatSpecifierCapturesRightBraces": {
+          "$ref": "#/definitions/severity"
+        },
         "FormatStringProblem": {
           "$ref": "#/definitions/severity"
         },
@@ -5783,6 +5957,9 @@
         "IndexingByInvalidRange": {
           "$ref": "#/definitions/severity"
         },
+        "InheritdocConsiderUsage": {
+          "$ref": "#/definitions/severity"
+        },
         "InheritdocInvalidUsage": {
           "$ref": "#/definitions/severity"
         },
@@ -5796,6 +5973,9 @@
           "$ref": "#/definitions/severity"
         },
         "IntDivisionByZero": {
+          "$ref": "#/definitions/severity"
+        },
+        "InternalOrPrivateMemberNotDocumented": {
           "$ref": "#/definitions/severity"
         },
         "InterpolatedStringExpressionIsNotIFormattable": {
@@ -5834,6 +6014,12 @@
         "InvokeAsExtensionMemberFromSameClass": {
           "$ref": "#/definitions/severity"
         },
+        "IsExpressionAlwaysFalse": {
+          "$ref": "#/definitions/severity"
+        },
+        "IsExpressionAlwaysTrue": {
+          "$ref": "#/definitions/severity"
+        },
         "IteratorMethodResultIsIgnored": {
           "$ref": "#/definitions/severity"
         },
@@ -5867,7 +6053,13 @@
         "LocalVariableHidesPrimaryConstructorParameter": {
           "$ref": "#/definitions/severity"
         },
+        "LongLiteralEndingLowerL": {
+          "$ref": "#/definitions/severity"
+        },
         "LoopCanBeConvertedToQuery": {
+          "$ref": "#/definitions/severity"
+        },
+        "LoopCanBePartlyConvertedToQuery": {
           "$ref": "#/definitions/severity"
         },
         "LoopVariableIsNeverChangedInsideLoop": {
@@ -6010,16 +6202,25 @@
         "MoveLocalFunctionAfterJumpStatement": {
           "$ref": "#/definitions/severity"
         },
+        "MoveToExistingPositionalDeconstructionPattern": {
+          "$ref": "#/definitions/severity"
+        },
         "MoveToExtensionBlock": {
           "$ref": "#/definitions/severity"
         },
         "MoveVariableDeclarationInsideLoopCondition": {
           "$ref": "#/definitions/severity"
         },
+        "MultipleCqrsEntity": {
+          "$ref": "#/definitions/severity"
+        },
         "MultipleNullableAttributesUsage": {
           "$ref": "#/definitions/severity"
         },
         "MultipleOrderBy": {
+          "$ref": "#/definitions/severity"
+        },
+        "MultipleResolveCandidatesInText": {
           "$ref": "#/definitions/severity"
         },
         "MultipleSpaces": {
@@ -6040,7 +6241,22 @@
         "Mvc.ControllerNotResolved": {
           "$ref": "#/definitions/severity"
         },
+        "Mvc.InvalidModelType": {
+          "$ref": "#/definitions/severity"
+        },
+        "Mvc.MasterpageNotResolved": {
+          "$ref": "#/definitions/severity"
+        },
         "Mvc.PartialViewNotResolved": {
+          "$ref": "#/definitions/severity"
+        },
+        "Mvc.TemplateNotResolved": {
+          "$ref": "#/definitions/severity"
+        },
+        "Mvc.ViewComponentNotResolved": {
+          "$ref": "#/definitions/severity"
+        },
+        "Mvc.ViewComponentViewNotResolved": {
           "$ref": "#/definitions/severity"
         },
         "Mvc.ViewNotResolved": {
@@ -6050,6 +6266,9 @@
           "$ref": "#/definitions/severity"
         },
         "NegativeEqualityExpression": {
+          "$ref": "#/definitions/severity"
+        },
+        "NegativeIndex": {
           "$ref": "#/definitions/severity"
         },
         "NestedStringInterpolation": {
@@ -6091,6 +6310,9 @@
         "NotAccessedVariable.Compiler": {
           "$ref": "#/definitions/severity"
         },
+        "NotAssignedOutParameter": {
+          "$ref": "#/definitions/severity"
+        },
         "NotDisposedResource": {
           "$ref": "#/definitions/severity"
         },
@@ -6103,6 +6325,9 @@
         "NotNullOrRequiredMemberIsNotInitialized": {
           "$ref": "#/definitions/severity"
         },
+        "NotObservableAnnotationRedundancy": {
+          "$ref": "#/definitions/severity"
+        },
         "NotResolvedInText": {
           "$ref": "#/definitions/severity"
         },
@@ -6113,6 +6338,15 @@
           "$ref": "#/definitions/severity"
         },
         "ObjectCreationAsStatement": {
+          "$ref": "#/definitions/severity"
+        },
+        "Odin.OdinMemberPresentInMultipleGroups": {
+          "$ref": "#/definitions/severity"
+        },
+        "Odin.OdinMemberWrongGroupingAttribute": {
+          "$ref": "#/definitions/severity"
+        },
+        "Odin.OdinUnknownGroupingPath": {
           "$ref": "#/definitions/severity"
         },
         "OneWayOperationContractWithReturnType": {
@@ -6172,7 +6406,16 @@
         "PassStringInterpolation": {
           "$ref": "#/definitions/severity"
         },
+        "PatternAlwaysMatches": {
+          "$ref": "#/definitions/severity"
+        },
+        "PatternIsAlwaysTrueOrFalse": {
+          "$ref": "#/definitions/severity"
+        },
         "PatternIsRedundant": {
+          "$ref": "#/definitions/severity"
+        },
+        "PatternNeverMatches": {
           "$ref": "#/definitions/severity"
         },
         "PlaceAssignmentExpressionIntoBlock": {
@@ -6212,6 +6455,9 @@
           "$ref": "#/definitions/severity"
         },
         "PossibleMultipleEnumeration": {
+          "$ref": "#/definitions/severity"
+        },
+        "PossibleMultipleWriteAccessInDoubleCheckLocking": {
           "$ref": "#/definitions/severity"
         },
         "PossibleNullReferenceException": {
@@ -6272,6 +6518,12 @@
           "$ref": "#/definitions/severity"
         },
         "PureAttributeOnVoidMethod": {
+          "$ref": "#/definitions/severity"
+        },
+        "QueryInvasionDeclaration.Global": {
+          "$ref": "#/definitions/severity"
+        },
+        "QueryInvasionUsage.Global": {
           "$ref": "#/definitions/severity"
         },
         "RawStringCanBeSimplified": {
@@ -6372,6 +6624,9 @@
               ]
             }
           ]
+        },
+        "RedundantCqrsAttribute": {
+          "$ref": "#/definitions/severity"
         },
         "RedundantDeclarationSemicolon": {
           "$ref": "#/definitions/severity"
@@ -6482,6 +6737,9 @@
           "$ref": "#/definitions/severity"
         },
         "RedundantNullnessAttributeWithNullableReferenceTypes": {
+          "$ref": "#/definitions/severity"
+        },
+        "RedundantOverflowCheckingContext": {
           "$ref": "#/definitions/severity"
         },
         "RedundantOverload.Global": {
@@ -6714,6 +6972,9 @@
         "ReplaceConditionalExpressionWithNullCoalescing": {
           "$ref": "#/definitions/severity"
         },
+        "ReplaceObjectPatternWithVarPattern": {
+          "$ref": "#/definitions/severity"
+        },
         "ReplaceSequenceEqualWithConstantPattern": {
           "$ref": "#/definitions/severity"
         },
@@ -6729,13 +6990,25 @@
         "ReplaceWithFirstOrDefault.1": {
           "$ref": "#/definitions/severity"
         },
+        "ReplaceWithFirstOrDefault.2": {
+          "$ref": "#/definitions/severity"
+        },
         "ReplaceWithFirstOrDefault.3": {
+          "$ref": "#/definitions/severity"
+        },
+        "ReplaceWithFirstOrDefault.4": {
           "$ref": "#/definitions/severity"
         },
         "ReplaceWithLastOrDefault.1": {
           "$ref": "#/definitions/severity"
         },
+        "ReplaceWithLastOrDefault.2": {
+          "$ref": "#/definitions/severity"
+        },
         "ReplaceWithLastOrDefault.3": {
+          "$ref": "#/definitions/severity"
+        },
+        "ReplaceWithLastOrDefault.4": {
           "$ref": "#/definitions/severity"
         },
         "ReplaceWithOfType": {
@@ -6837,7 +7110,13 @@
         "ReplaceWithSingleOrDefault.1": {
           "$ref": "#/definitions/severity"
         },
+        "ReplaceWithSingleOrDefault.2": {
+          "$ref": "#/definitions/severity"
+        },
         "ReplaceWithSingleOrDefault.3": {
+          "$ref": "#/definitions/severity"
+        },
+        "ReplaceWithSingleOrDefault.4": {
           "$ref": "#/definitions/severity"
         },
         "ReplaceWithStringIsNullOrEmpty": {
@@ -6850,6 +7129,12 @@
           "$ref": "#/definitions/severity"
         },
         "RequiredBaseTypesIsNotInherited": {
+          "$ref": "#/definitions/severity"
+        },
+        "ResourceItemNotResolved": {
+          "$ref": "#/definitions/severity"
+        },
+        "ResourceNotResolved": {
           "$ref": "#/definitions/severity"
         },
         "ReturnOfTaskProducedByUsingVariable": {
@@ -6871,6 +7156,9 @@
           "$ref": "#/definitions/severity"
         },
         "RouteTemplates.ActionRoutePrefixCanBeExtractedToControllerRoute": {
+          "$ref": "#/definitions/severity"
+        },
+        "RouteTemplates.AmbiguousMatchingConstraintConstructor": {
           "$ref": "#/definitions/severity"
         },
         "RouteTemplates.ConstraintArgumentCannotBeConverted": {
@@ -6912,6 +7200,9 @@
         "RouteTemplates.RouteTokenNotResolved": {
           "$ref": "#/definitions/severity"
         },
+        "RouteTemplates.SymbolNotResolved": {
+          "$ref": "#/definitions/severity"
+        },
         "RouteTemplates.SyntaxError": {
           "$ref": "#/definitions/severity"
         },
@@ -6928,6 +7219,9 @@
           "$ref": "#/definitions/severity"
         },
         "ServiceContractWithoutOperations": {
+          "$ref": "#/definitions/severity"
+        },
+        "ShebangDirectiveBadPlacement": {
           "$ref": "#/definitions/severity"
         },
         "ShiftExpressionRealShiftCountIsZero": {
@@ -6978,6 +7272,9 @@
         "StaticMemberInitializerReferesToMemberBelow": {
           "$ref": "#/definitions/severity"
         },
+        "StaticProblemInText": {
+          "$ref": "#/definitions/severity"
+        },
         "StreamReadReturnValueIgnored": {
           "$ref": "#/definitions/severity"
         },
@@ -6988,6 +7285,15 @@
           "$ref": "#/definitions/severity"
         },
         "StringCompareIsCultureSpecific.3": {
+          "$ref": "#/definitions/severity"
+        },
+        "StringCompareIsCultureSpecific.4": {
+          "$ref": "#/definitions/severity"
+        },
+        "StringCompareIsCultureSpecific.5": {
+          "$ref": "#/definitions/severity"
+        },
+        "StringCompareIsCultureSpecific.6": {
           "$ref": "#/definitions/severity"
         },
         "StringCompareToIsCultureSpecific": {
@@ -7050,10 +7356,16 @@
         "SuggestVarOrType_BuiltInTypes": {
           "$ref": "#/definitions/severity"
         },
+        "SuggestVarOrType_DeconstructionDeclarations": {
+          "$ref": "#/definitions/severity"
+        },
         "SuggestVarOrType_Elsewhere": {
           "$ref": "#/definitions/severity"
         },
         "SuggestVarOrType_SimpleTypes": {
+          "$ref": "#/definitions/severity"
+        },
+        "SuppressNullableWarningExpressionAsInvertedIsExpression": {
           "$ref": "#/definitions/severity"
         },
         "SuspiciousLockOverSynchronizationPrimitive": {
@@ -7074,10 +7386,16 @@
         "SwitchExpressionHandlesSomeKnownEnumValuesWithExceptionInDefault": {
           "$ref": "#/definitions/severity"
         },
+        "SwitchStatementForEnumMissesDefaultSection": {
+          "$ref": "#/definitions/severity"
+        },
         "SwitchStatementHandlesSomeKnownEnumValuesWithDefault": {
           "$ref": "#/definitions/severity"
         },
         "SwitchStatementMissingSomeEnumCasesNoDefault": {
+          "$ref": "#/definitions/severity"
+        },
+        "SymbolFromNotCopiedLocallyReferenceUsedWarning": {
           "$ref": "#/definitions/severity"
         },
         "TabsAndSpacesMismatch": {
@@ -7136,6 +7454,12 @@
         "TypeParameterCanBeVariant": {
           "$ref": "#/definitions/severity"
         },
+        "TypeWithSuspiciousEqualityIsUsedInRecord.Global": {
+          "$ref": "#/definitions/severity"
+        },
+        "TypeWithSuspiciousEqualityIsUsedInRecord.Local": {
+          "$ref": "#/definitions/severity"
+        },
         "UnassignedField.Compiler": {
           "$ref": "#/definitions/severity"
         },
@@ -7160,10 +7484,16 @@
         "Unity.BurstAccessingManagedMethod": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.BurstBoxingNotSupported": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.BurstCreatingManagedType": {
           "$ref": "#/definitions/severity"
         },
         "Unity.BurstDebugLogInvalidArgument": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.BurstForeachNotSupported": {
           "$ref": "#/definitions/severity"
         },
         "Unity.BurstFunctionSignatureContainsManagedTypes": {
@@ -7181,6 +7511,15 @@
         "Unity.BurstSharedStaticCreate": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.BurstStringFormatInvalidArgument": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.BurstStringFormatInvalidFormat": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.BurstTryNotSupported": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.BurstTypeofExpression": {
           "$ref": "#/definitions/severity"
         },
@@ -7193,10 +7532,28 @@
         "Unity.DuplicateShortcut": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.Entities.AspectWrongFieldsType": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.Entities.InconsistentModifiersForDotsInheritor": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.Entities.MustBeStructForDotsInheritor": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.Entities.NotUpdatedComponentLookup": {
           "$ref": "#/definitions/severity"
         },
         "Unity.Entities.SingletonMustBeRequested": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.ExpectedComponent": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.ExpectedScriptableObject": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.ExplicitTagComparison": {
           "$ref": "#/definitions/severity"
         },
         "Unity.IncorrectMethodSignature": {
@@ -7211,10 +7568,31 @@
         "Unity.IncorrectScriptableObjectInstantiation": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.InefficientMultidimensionalArrayUsage": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.InefficientMultiplicationOrder": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.InefficientPropertyAccess": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.InstantiateWithoutParent": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.LoadSceneAmbiguousSceneName": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.LoadSceneDisabledSceneName": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.LoadSceneUnexistingScene": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.LoadSceneUnknownSceneName": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.LoadSceneWrongIndex": {
           "$ref": "#/definitions/severity"
         },
         "Unity.NoNullCoalescing": {
@@ -7224,6 +7602,9 @@
           "$ref": "#/definitions/severity"
         },
         "Unity.NoNullPropagation": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.ParameterNotDerivedFromComponent": {
           "$ref": "#/definitions/severity"
         },
         "Unity.PerformanceCriticalCodeCameraMain": {
@@ -7238,6 +7619,9 @@
         "Unity.PossibleMisapplicationOfAttributeToMultipleFields": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.PreferAddressByIdToGraphicsParams": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.PreferGenericMethodOverload": {
           "$ref": "#/definitions/severity"
         },
@@ -7245,6 +7629,9 @@
           "$ref": "#/definitions/severity"
         },
         "Unity.PropertyDrawerOnGUIBase": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.RedundantAttributeOnTarget": {
           "$ref": "#/definitions/severity"
         },
         "Unity.RedundantEventFunction": {
@@ -7262,7 +7649,22 @@
         "Unity.RedundantSerializeFieldAttribute": {
           "$ref": "#/definitions/severity"
         },
+        "Unity.SharedStaticUnmanagedType": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.UnknownAnimatorStateName": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.UnknownInputAxes": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.UnknownLayer": {
+          "$ref": "#/definitions/severity"
+        },
         "Unity.UnknownResource": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.UnknownTag": {
           "$ref": "#/definitions/severity"
         },
         "Unity.UnresolvedComponentOrScriptableObject": {
@@ -7296,6 +7698,9 @@
           "$ref": "#/definitions/severity"
         },
         "UnusedLocalFunction.Compiler": {
+          "$ref": "#/definitions/severity"
+        },
+        "UnusedLocalFunctionParameter": {
           "$ref": "#/definitions/severity"
         },
         "UnusedLocalFunctionReturnValue": {
@@ -7481,6 +7886,12 @@
         "UseNameofExpression": {
           "$ref": "#/definitions/severity"
         },
+        "UseNameofExpressionForPartOfTheString": {
+          "$ref": "#/definitions/severity"
+        },
+        "UseNameofForDependencyProperty": {
+          "$ref": "#/definitions/severity"
+        },
         "UseNameOfInsteadOfToString": {
           "$ref": "#/definitions/severity"
         },
@@ -7494,6 +7905,9 @@
           "$ref": "#/definitions/severity"
         },
         "UseNullableAnnotationInsteadOfAttribute": {
+          "$ref": "#/definitions/severity"
+        },
+        "UseNullableAttributesSupportedByCompiler": {
           "$ref": "#/definitions/severity"
         },
         "UseNullableReferenceTypesAnnotationSyntax": {
@@ -7518,6 +7932,9 @@
           "$ref": "#/definitions/severity"
         },
         "UseSwitchCasePatternVariable": {
+          "$ref": "#/definitions/severity"
+        },
+        "UseSymbolAlias": {
           "$ref": "#/definitions/severity"
         },
         "UseThrowIfNullMethod": {
