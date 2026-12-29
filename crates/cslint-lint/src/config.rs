@@ -467,7 +467,10 @@ fn parse_editorconfig(text: &str) -> Vec<Section> {
         let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
         if !in_section {
             if key == "root" && value.eq_ignore_ascii_case("true") {
-                out.insert(0, Section { files: GlobSet::empty(), rules: Vec::new(), style_rules: Vec::new(), options: Vec::new(), bulk: Vec::new() });
+                out.insert(
+                    0,
+                    Section { files: GlobSet::empty(), rules: Vec::new(), style_rules: Vec::new(), options: Vec::new(), bulk: Vec::new(), custom: Vec::new() },
+                );
             }
             continue;
         }

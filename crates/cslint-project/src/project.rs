@@ -814,6 +814,11 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
             references.push(candidate);
         }
     }
+    let mut analyzers: Vec<PathBuf> =
+        evaluation.items("Analyzer").filter(|i| !i.remove).map(|i| normalize(&i.dir.join(i.spec.replace('\\', "/")))).filter(|p| p.is_file()).collect();
+    analyzers.extend(package_analyzers(&evaluation, assets.as_ref(), &tfm));
+    analyzers.sort();
+    analyzers.dedup();
     let add_modules: Vec<PathBuf> = evaluation
         .items("AddModules")
         .filter(|i| !i.remove)
