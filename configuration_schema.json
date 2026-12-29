@@ -1316,6 +1316,9 @@
         "CS0809": {
           "$ref": "#/definitions/severity"
         },
+        "CS0811": {
+          "$ref": "#/definitions/severity"
+        },
         "CS0824": {
           "$ref": "#/definitions/severity"
         },

@@ -74,6 +74,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS8020"], kinds: &[Kind::CompilationUnit], run: unused_extern_aliases },
     Check { ids: &["CS8018"], kinds: &[Kind::CompilationUnit], run: doc_crefs },
     Check { ids: &["CS2029"], kinds: &[Kind::CompilationUnit], run: define_constants },
+    Check { ids: &["CS0811"], kinds: &[Kind::CompilationUnit], run: debug_name_too_long },
     Check { ids: &["CS8029"], kinds: &[Kind::CompilationUnit], run: long_local_names },
     Check { ids: &["CS1927", "CS2002", "CS7033"], kinds: &[Kind::CompilationUnit], run: project_options },
     Check { ids: &["CS8105"], kinds: &[Kind::CompilationUnit], run: public_signing_attributes },
@@ -142,6 +143,25 @@ fn public_signing_attributes(ctx: &mut Ctx, _: Node) {
     for name in found {
         ctx.report("CS8105", name, "Public signing ignores this key attribute");
     }
+}
+
+fn debug_name_too_long(ctx: &mut Ctx, node: Node) {
+    let props = &ctx.project.info.properties;
+    let debug_type = props.get("debugtype").map(|v| v.to_ascii_lowercase()).unwrap_or_default();
+    if !matches!(debug_type.as_str(), "full" | "pdbonly") || props.get("debugsymbols").is_some_and(|v| v.eq_ignore_ascii_case("false")) {
+        return;
+    }
+    let long = node.find_all(Kind::UsingDirective).any(|u| {
+        let Some(alias) = u.name() else { return false };
+        let target = u.ty().map(Node::text).unwrap_or("");
+        let encoded = format!("A{} U{}", alias.text(), target);
+        encoded.len() > 2046
+    });
+    if !long {
+        return;
+    }
+    let at = node.walk().find(|n| n.is(Kind::MethodDeclaration) || n.is(Kind::AccessorDeclaration)).and_then(|n| n.name()).unwrap_or_else(|| node.first_leaf());
+    ctx.report("CS0811", at, "A fully qualified debug name is too long for PDB information");
 }
 
 fn define_constants(ctx: &mut Ctx, node: Node) {
