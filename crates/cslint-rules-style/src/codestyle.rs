@@ -1816,3 +1816,267 @@ fn unnecessary_forgiving(ctx: &mut Ctx, node: Node) {
         ctx.report_fix("IDE0370", op, "This value cannot be null", Safety::Safe, vec![delete(op.range())]);
     }
 }
+
+/// The names of the parts a deconstruction declaration with explicit types declares.
+fn explicit_designation(ctx: &Ctx, tuple: Node) -> Option<String> {
+    let mut parts = Vec::new();
+    for arg in tuple.children().filter(|c| c.is(Kind::Argument)) {
+        if arg.name().is_some() {
+            return None;
+        }
+        let element = arg.expr()?;
+        parts.push(match element.kind() {
+            Kind::TupleExpression => explicit_designation(ctx, element)?,
+            Kind::DeclarationExpression => {
+                let ty = element.ty().filter(|t| !t.is(Kind::ImplicitType))?;
+                ctx.file.slice(ty.end()..element.end()).trim().to_string()
+            }
+            Kind::Identifier if element.text() == "_" && ctx.model.local(element).is_none() && ctx.model.sym(element).member().is_none() => "_".to_string(),
+            _ => return None,
+        });
+    }
+    Some(format!("({})", parts.join(", ")))
+}
+
+/// `(int a, string b)` for a `var (a, b)` whose right side is a tuple of known element types.
+fn explicit_deconstruction(ctx: &Ctx, designation: Node, elements: &[Ty]) -> Option<String> {
+    if !designation.is(Kind::ParenthesizedDesignation) {
+        return None;
+    }
+    let items: Vec<Node> = designation.named().collect();
+    if items.len() != elements.len() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for (item, ty) in items.iter().zip(elements) {
+        match item.kind() {
+            Kind::Identifier => {
+                if !ty.is_known() || ty.has_error() || !cslint_rules_base::refactor::is_nameable(ctx, *item, *ty) {
+                    return None;
+                }
+                parts.push(format!("{} {}", cslint_rules_base::edits::spell_type(ctx, *item, *ty), item.text()));
+            }
+            Kind::Discard => parts.push("_".to_string()),
+            Kind::ParenthesizedDesignation => {
+                let inner = ty.tuple_elements()?;
+                parts.push(explicit_deconstruction(ctx, *item, inner)?);
+            }
+            _ => return None,
+        }
+    }
+    Some(format!("({})", parts.join(", ")))
+}
+
+fn deconstruction_style(ctx: &mut Ctx, node: Node) {
+    if node.op() != "=" {
+        return;
+    }
+    let Some(left) = node.left() else { return };
+    match ctx.option("csharp_style_var_elsewhere") {
+        Some("true") => {
+            if !left.is(Kind::TupleExpression) {
+                return;
+            }
+            let Some(joined) = explicit_designation(ctx, left) else { return };
+            let Some(at) = left.walk().find(|n| n.is(Kind::DeclarationExpression) && n.ty().is_some_and(|t| !t.is(Kind::ImplicitType))).and_then(|n| n.ty())
+            else {
+                return;
+            };
+            ctx.report_fix(
+                "SuggestVarOrType_DeconstructionDeclarations",
+                at,
+                "Use `var` in this deconstruction declaration",
+                Safety::Safe,
+                vec![replace(left, format!("var {joined}"))],
+            );
+        }
+        Some("false") => {
+            let Some(decl) = Some(left).filter(|l| l.is(Kind::DeclarationExpression) && l.ty().is_some_and(|t| t.is(Kind::ImplicitType))) else { return };
+            let Some(desig) = decl.find(Kind::ParenthesizedDesignation) else { return };
+            let Some(rhs) = node.right() else { return };
+            let ty = ctx.model.ty(rhs);
+            let Some(elements) = ty.tuple_elements() else { return };
+            let Some(text) = explicit_deconstruction(ctx, desig, elements) else { return };
+            let at = decl.ty().unwrap_or(decl);
+            ctx.report_fix(
+                "SuggestVarOrType_DeconstructionDeclarations",
+                at,
+                "Use explicit types in this deconstruction declaration",
+                Safety::Suggestion,
+                vec![replace(decl, text)],
+            );
+        }
+        _ => {}
+    }
+}
+
+fn positional_parts(ty: Ty) -> Vec<Option<&'static str>> {
+    if let TyKind::Tuple(elements, names) = ty.kind {
+        return (0..elements.len()).map(|i| names.get(i).copied().flatten()).collect();
+    }
+    let Some(d) = ty.def() else { return Vec::new() };
+    let mut found = d.members().named("Deconstruct").iter().filter(|m| !m.is_static() && m.params.iter().all(|p| p.flags.has(Flags::OUT)));
+    match (found.next(), found.next()) {
+        (Some(m), None) => m.params.iter().map(|p| Some(p.name)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn move_to_positional_pattern(ctx: &mut Ctx, node: Node) {
+    let Some(clause) = node.find(Kind::PropertyPatternClause) else { return };
+    if node.has(Kind::PositionalPatternClause) {
+        return;
+    }
+    let matched = if let Some(ty) = node.ty() {
+        ctx.model.ty(ty)
+    } else {
+        let governing = node.ancestor_any(&[Kind::SwitchExpression, Kind::IsPatternExpression, Kind::SwitchStatement]).and_then(Node::expr);
+        let direct = node.parent().is_some_and(|p| p.is_any(&[Kind::IsPatternExpression, Kind::SwitchExpressionArm, Kind::CaseLabel]));
+        governing.filter(|_| direct).map_or(ctx.model.ty(node), |g| ctx.model.ty(g))
+    };
+    let parts = positional_parts(matched);
+    if parts.len() < 2 {
+        return;
+    }
+    let written: Vec<(Node, Node)> =
+        clause.named().filter(|s| s.is(Kind::Subpattern)).map(|s| Some((s.name()?, s.child(Field::Pattern)?))).collect::<Option<Vec<_>>>().unwrap_or_default();
+    if written.is_empty() {
+        return;
+    }
+    let mut placed: Vec<Option<Node>> = vec![None; parts.len()];
+    for (name, pattern) in &written {
+        if !name.is(Kind::Identifier) {
+            return;
+        }
+        let Some(index) = parts.iter().position(|p| p.is_some_and(|n| n == name.text())) else { return };
+        if placed[index].is_some() {
+            return;
+        }
+        placed[index] = Some(*pattern);
+    }
+    // The all-named case is handled by `UsePositionalDeconstructionPattern`.
+    if written.len() == parts.len() {
+        return;
+    }
+    let slots: Vec<&str> = placed.iter().map(|p| p.map_or("_", Node::text)).collect();
+    let edits = if clause.has_comments() { vec![] } else { vec![replace(clause, format!("({})", slots.join(", ")))] };
+    ctx.report_fix(
+        "MoveToExistingPositionalDeconstructionPattern",
+        written[0].0,
+        "Move these member checks into the positional pattern",
+        Safety::Suggestion,
+        edits,
+    );
+}
+
+fn unify_type_argument(expected: Ty, actual: Ty, params: &[TypeParamRef], out: &mut Vec<(TypeParamRef, Ty)>) -> bool {
+    if let TyKind::Param(p) = expected.kind {
+        if params.iter().any(|q| std::ptr::eq(*q, p)) {
+            if let Some((_, bound)) = out.iter().find(|(q, _)| std::ptr::eq(*q, p)) {
+                return bound.same(actual);
+            }
+            out.push((p, actual));
+            return true;
+        }
+        return expected.same(actual);
+    }
+    match (expected.kind, actual.kind) {
+        (TyKind::Named(a, xs), TyKind::Named(b, ys)) if a == b && xs.len() == ys.len() => {
+            xs.iter().zip(ys).all(|(x, y)| unify_type_argument(*x, *y, params, out))
+        }
+        (TyKind::Tuple(xs, _), TyKind::Tuple(ys, _)) if xs.len() == ys.len() => xs.iter().zip(ys).all(|(x, y)| unify_type_argument(*x, *y, params, out)),
+        _ => expected.same(actual),
+    }
+}
+
+fn shorter_cast_type_arg(ctx: &mut Ctx, node: Node) {
+    let (Some(ty_node), Some(expr)) = (node.ty(), node.expr()) else { return };
+    let target = ctx.model.ty(node);
+    let source = ctx.model.ty(expr);
+    if !source.is_known() || !target.is_known() || source.has_error() || target.has_error() || source.same(target) {
+        return;
+    }
+    if ctx.project.implicit(source, None, target).is_none() {
+        return;
+    }
+    let Some(lambda) = node.ancestors().find(|a| a.kind().is_lambda()) else { return };
+    if lambda.body().is_none_or(|b| b.unparen().range() != node.range()) {
+        return;
+    }
+    let Some(arg) = lambda.ancestors().find(|a| a.is(Kind::Argument)) else { return };
+    let Some(call) = arg.ancestors().find(|a| a.is(Kind::InvocationExpression)) else { return };
+    let Some(m) = ctx.model.call(call).filter(|m| !m.type_params.is_empty()) else { return };
+    if let Some(callee) = call.expr() {
+        let explicit =
+            if callee.is(Kind::MemberAccessExpression) { callee.name().is_some_and(|n| n.is(Kind::GenericName)) } else { callee.is(Kind::GenericName) };
+        if explicit {
+            return;
+        }
+    }
+    let args: Vec<Node> = call.args().collect();
+    let Some(index) = args.iter().position(|a| *a == arg) else { return };
+    let offset = usize::from(m.is_extension() && call.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression)));
+    let Some(param) = m.params.get(index + offset) else { return };
+    let Some(invoke) = param.ty.def().filter(|d| d.is_delegate()).and_then(|d| d.invoke()) else { return };
+    let expected = cslint_lint::semantic::relations::Found { member: invoke, owner: param.ty }.ty();
+    let mut bindings: Vec<(TypeParamRef, Ty)> = Vec::new();
+    if !unify_type_argument(expected, target, m.type_params, &mut bindings) || bindings.len() != m.type_params.len() {
+        return;
+    }
+    let Some(callee) = call.expr() else { return };
+    let name = if callee.is(Kind::MemberAccessExpression) { callee.name() } else { Some(callee) };
+    let Some(name) = name.filter(|n| !n.is(Kind::GenericName)) else { return };
+    let type_args: Vec<String> = m
+        .type_params
+        .iter()
+        .map(|p| {
+            bindings
+                .iter()
+                .find(|(q, _)| std::ptr::eq(*q, *p))
+                .map_or_else(|| p.name.to_string(), |(_, ty)| cslint_rules_base::edits::spell_type(ctx, call, *ty))
+        })
+        .collect();
+    let edits = vec![replace(node, operand(expr)), replace(name, format!("{}<{}>", name.text(), type_args.join(", ")))];
+    ctx.report_fix(
+        "CanReplaceCastWithShorterTypeArgument",
+        ty_node,
+        "Use an explicit type argument instead of casting inside the lambda",
+        Safety::Suggestion,
+        edits,
+    );
+}
+
+fn enum_missing_default(ctx: &mut Ctx, node: Node) {
+    let Some(governing) = node.condition().or_else(|| node.expr()) else { return };
+    let ty = ctx.model.ty(governing);
+    let ty = ty.nullable_underlying().unwrap_or(ty);
+    let Some(def) = ty.def().filter(|d| d.is_enum()) else { return };
+    let sections: Vec<Node> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
+    if sections.iter().any(|s| s.has(Kind::DefaultLabel)) {
+        return;
+    }
+    let mut handled: Vec<i128> = Vec::new();
+    for label in sections.iter().flat_map(|s| s.named()) {
+        if label.is(Kind::CaseLabel) {
+            if label.has(Kind::WhenClause) {
+                return;
+            }
+            let Some(v) = label.child(Field::Pattern).and_then(Node::expr).and_then(|c| ctx.model.constant(c)).and_then(Const::as_int) else {
+                return;
+            };
+            handled.push(v);
+        }
+    }
+    let mut members = 0;
+    for m in def.members().all.iter().copied().filter(|m| m.kind == MemberKind::EnumMember) {
+        members += 1;
+        if m.constant().and_then(Const::as_int).is_some_and(|v| !handled.contains(&v)) {
+            return;
+        }
+    }
+    if members == 0 {
+        return;
+    }
+    let keyword = node.find(Kind::KwSwitch).unwrap_or(node);
+    ctx.report("SwitchStatementForEnumMissesDefaultSection", keyword, "This switch covers every enum value but has no `default` section");
+}

@@ -1093,6 +1093,134 @@ fn burst_load(ctx: &mut Ctx, node: Node) {
     }
 }
 
+fn is_builtin_component_property(ctx: &Ctx, m: MemberRef) -> bool {
+    if !m.is_property() || m.is_static() || m.container.namespace != "UnityEngine" {
+        return false;
+    }
+    if m.container.is_named("UnityEngine", "Component") || m.container.is_named("UnityEngine", "GameObject") {
+        return m.name == "transform";
+    }
+    derives(ctx.project, m.container, "UnityEngine", "Transform")
+        && matches!(
+            m.name,
+            "position"
+                | "localPosition"
+                | "rotation"
+                | "localRotation"
+                | "eulerAngles"
+                | "localEulerAngles"
+                | "localScale"
+                | "lossyScale"
+                | "forward"
+                | "up"
+                | "right"
+                | "parent"
+                | "root"
+        )
+}
+
+fn property_access(ctx: &Ctx, node: Node) -> Option<(MemberRef, Access)> {
+    if !node.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) {
+        return None;
+    }
+    if node.parent().is_some_and(|p| p.is(Kind::MemberAccessExpression) && p.name() == Some(node)) {
+        return None;
+    }
+    let m = ctx.model.member(node)?;
+    if !is_builtin_component_property(ctx, m) {
+        return None;
+    }
+    Some((m, access_of(node)))
+}
+
+fn chain_leaf(ctx: &Ctx, node: Node) -> (Node, MemberRef) {
+    let mut current = node;
+    while let Some(parent) = current.parent().filter(|p| p.is(Kind::MemberAccessExpression) && p.expr() == Some(current)) {
+        if ctx.model.member(parent).is_some_and(|m| is_builtin_component_property(ctx, m)) {
+            current = parent;
+        } else {
+            break;
+        }
+    }
+    (current, ctx.model.member(current).unwrap_or(ctx.model.member(node).unwrap()))
+}
+
+fn simple_write(node: Node) -> bool {
+    access_of(node) == Access::Write && node.parent().is_some_and(|p| p.is(Kind::AssignmentExpression) && p.op() == "=" && p.left() == Some(node))
+}
+
+fn canonical_receiver(ctx: &Ctx, node: Node) -> String {
+    if node.is(Kind::Identifier) {
+        if ctx.model.local(node).is_some() {
+            return node.text().to_string();
+        }
+        if ctx.model.member(node).is_some() {
+            return format!("this.{}", node.text());
+        }
+        return node.text().to_string();
+    }
+    if node.is(Kind::MemberAccessExpression) && node.expr().is_some_and(|r| r.is(Kind::This)) {
+        if let Some(name) = node.name() {
+            return format!("this.{}", name.text());
+        }
+    }
+    node.text().to_string()
+}
+
+fn access_receiver(ctx: &Ctx, node: Node) -> String {
+    if node.is(Kind::MemberAccessExpression) { node.expr().map_or_else(|| "this".to_string(), |e| canonical_receiver(ctx, e)) } else { "this".to_string() }
+}
+
+fn inefficient_property_access(ctx: &mut Ctx, node: Node) {
+    if node.is_any(&[Kind::PropertyDeclaration, Kind::IndexerDeclaration]) && node.find(Kind::AccessorList).is_some() {
+        return;
+    }
+    if !unity::is_unity(ctx.project) {
+        return;
+    }
+    let mut state: HashMap<(String, MemberRef), (bool, bool)> = HashMap::new();
+    for access in node.walk_same_function() {
+        if access.is_any(&[
+            Kind::IfStatement,
+            Kind::ForStatement,
+            Kind::ForeachStatement,
+            Kind::WhileStatement,
+            Kind::DoStatement,
+            Kind::SwitchStatement,
+            Kind::TryStatement,
+            Kind::UsingStatement,
+            Kind::LockStatement,
+            Kind::FixedStatement,
+            Kind::CheckedStatement,
+            Kind::UnsafeStatement,
+        ]) {
+            state.clear();
+            continue;
+        }
+        let Some((m, kind)) = property_access(ctx, access) else { continue };
+        let key = (access_receiver(ctx, access), m);
+        let (seen, read) = state.get(&key).copied().unwrap_or((false, false));
+        let leaf = chain_leaf(ctx, access);
+        let leaf_simple_write = simple_write(leaf.0);
+        let leaf_receiver = if leaf.0.is(Kind::MemberAccessExpression) { access_receiver(ctx, leaf.0) } else { access_receiver(ctx, access) };
+        let leaf_key = (leaf_receiver, leaf.1);
+        let leaf_read = state.get(&leaf_key).is_some_and(|(_, r)| *r);
+        let skip = match kind {
+            Access::Write if simple_write(access) => read,
+            Access::Read if leaf_simple_write && leaf_read => true,
+            _ => false,
+        };
+        if seen && !skip {
+            ctx.report("Unity.InefficientPropertyAccess", access, "Repeated property access of built in component is inefficient");
+        }
+        let entry = state.entry(key).or_insert((false, false));
+        entry.0 = true;
+        if kind != Access::Write {
+            entry.1 = true;
+        }
+    }
+}
+
 /// For [`super::solution`]: functions Unity calls without any code that says so.
 pub fn is_called_by_unity(ctx: &Ctx, m: MemberRef) -> bool {
     m.is_method()

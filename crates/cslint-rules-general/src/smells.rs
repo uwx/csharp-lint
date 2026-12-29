@@ -993,3 +993,78 @@ fn nullable_attribute(ctx: &mut Ctx, node: Node) {
     let edits = if alone && !commented { vec![delete(list.start()..next), Edit { range: ty.end()..ty.end(), text: "?".into() }] } else { vec![] };
     ctx.report_fix("UseNullableAnnotationInsteadOfAttribute", node, "`?` says this without an attribute", Safety::Suggestion, edits);
 }
+
+/// A value available as a `[ProvidesContext]` member or parameter of the current scope.
+struct ContextValue {
+    name: &'static str,
+    ty: Ty,
+    member: Option<MemberRef>,
+    local: Option<LocalRef>,
+    decl: Option<Node>,
+}
+
+fn has_provides_context(node: Node) -> bool {
+    node.find_all(Kind::Attribute).any(|a| {
+        a.name().is_some_and(|n| {
+            let text = n.text();
+            let short = text.rsplit('.').next().unwrap_or(text);
+            short == "ProvidesContext" || short == "ProvidesContextAttribute"
+        })
+    })
+}
+
+fn context_values(ctx: &Ctx, node: Node) -> Vec<ContextValue> {
+    let mut out = Vec::new();
+    if let Some(t) = ctx.model.enclosing_type(node) {
+        for m in t.members().all.iter().copied() {
+            if !matches!(m.kind, MemberKind::Field | MemberKind::Property) || !m.attributes().iter().any(|a| a.is("ProvidesContextAttribute")) {
+                continue;
+            }
+            out.push(ContextValue { name: m.name, ty: m.ty, member: Some(m), local: None, decl: m.decl });
+        }
+    }
+    for a in node.ancestors() {
+        if a.kind().is_member_declaration() || a.kind().is_type_declaration() {
+            break;
+        }
+        if !a.is(Kind::ParameterList) {
+            continue;
+        }
+        for p in a.find_all(Kind::Parameter).filter(|p| has_provides_context(*p)) {
+            let Some(name) = p.name() else { continue };
+            let Some(ty) = p.ty().map(|t| ctx.model.ty(t)) else { continue };
+            let local = ctx.model.declared(p).or_else(|| ctx.model.local(name));
+            out.push(ContextValue { name: name.text(), ty, member: None, local, decl: Some(p) });
+        }
+    }
+    out
+}
+
+fn context_value(ctx: &mut Ctx, node: Node) {
+    if node.is(Kind::MemberAccessExpression) && node.expr().is_some_and(|e| ctx.model.ty(e).same(ctx.model.ty(node))) {
+        return;
+    }
+    let ty = ctx.model.ty(node);
+    if !ty.is_known() || ty.has_error() {
+        return;
+    }
+    let contexts = context_values(ctx, node);
+    let matches: Vec<&ContextValue> = contexts.iter().filter(|c| c.ty.same(ty)).collect();
+    let [context] = matches[..] else { return };
+    if context.decl.is_some_and(|d| d.contains(node)) {
+        return;
+    }
+    if context.member.is_some_and(|m| ctx.model.member(node) == Some(m)) {
+        return;
+    }
+    if context.local.is_some_and(|l| ctx.model.local(node) == Some(l)) {
+        return;
+    }
+    // An instance context value is not reachable from a static member.
+    let in_static = node.ancestors().find(|a| a.kind().is_member_declaration()).is_some_and(|m| m.has_modifier("static"));
+    if in_static && context.member.is_some_and(|m| !m.is_static()) {
+        return;
+    }
+    let text = if let Some(m) = context.member.filter(|m| m.is_static()) { format!("{}.{}", m.container.name, context.name) } else { context.name.to_string() };
+    ctx.report_fix("ContextValueIsProvided", node, format!("Use the provided context value `{}`", context.name), Safety::Suggestion, vec![replace(node, text)]);
+}

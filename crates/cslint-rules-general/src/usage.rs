@@ -315,3 +315,151 @@ fn duplicate_usings(ctx: &mut Ctx, node: Node) {
         ctx.report_fix("CS0105", n, format!("`{ns}` is already imported"), Safety::Safe, vec![delete(whole_lines(n))]);
     }
 }
+
+/// The doc comment block directly before a declaration, if any.
+fn doc_block(ctx: &Ctx, decl: Node) -> Option<(u32, u32)> {
+    let mut cursor = decl.start();
+    let mut first = None;
+    let mut last_end = None;
+    for c in ctx.file.comments.iter().rev() {
+        if c.end > cursor {
+            continue;
+        }
+        let gap = &ctx.file.text[c.end as usize..cursor as usize];
+        if !gap.trim().is_empty() || gap.matches('\n').count() > 1 {
+            break;
+        }
+        if !c.doc {
+            break;
+        }
+        first = Some(c.start);
+        last_end.get_or_insert(c.end);
+        cursor = c.start;
+    }
+    Some((first?, last_end?))
+}
+
+fn documented_member(ctx: &Ctx, m: MemberRef) -> bool {
+    if !m.is_source() {
+        return true;
+    }
+    m.decl.is_some_and(|d| doc_block(ctx, d).is_some())
+}
+
+fn matching_base_constructors(ctx: &Ctx, m: MemberRef) -> Vec<MemberRef> {
+    let mut out = Vec::new();
+    let Some(base) = m.container.base() else { return out };
+    for ty in ctx.project.base_chain(base) {
+        let Some(d) = ty.def() else { continue };
+        if d.is_named("System", "Object") {
+            break;
+        }
+        for c in d.members().named(".ctor") {
+            if c.params.len() != m.params.len() {
+                continue;
+            }
+            let fits = c.params.iter().zip(m.params).all(|(base, own)| ctx.project.implicit(own.ty, None, base.ty).is_some());
+            if fits && !out.contains(c) {
+                out.push(*c);
+            }
+        }
+    }
+    out
+}
+
+fn inheritdoc_consider_usage(ctx: &mut Ctx, node: Node) {
+    if ctx.file.generated {
+        return;
+    }
+    let Some(m) = ctx.model.member_at(node) else { return };
+    let Some((first, last)) = doc_block(ctx, node) else { return };
+    let text = ctx.file.slice(first..last);
+    if text.contains("<inheritdoc") {
+        return;
+    }
+    let candidates: Vec<MemberRef> = if m.kind == MemberKind::Constructor {
+        matching_base_constructors(ctx, m)
+    } else {
+        ctx.project.overridden(m).map(|f| f.member).into_iter().chain(ctx.project.implemented(m).into_iter().map(|f| f.member)).collect()
+    };
+    let documented: Vec<MemberRef> = candidates.into_iter().filter(|c| documented_member(ctx, c)).collect();
+    if documented.is_empty() {
+        return;
+    }
+    let Some(at) = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()) else { return };
+    let line = ctx.file.line_col(first).0;
+    let line_start = ctx.file.line_range(line).start;
+    let alone = ctx.file.slice(line_start..first).trim().is_empty();
+    let edits = if alone {
+        let indent = ctx.file.indent_at(first);
+        vec![insert(line_start, format!("{indent}/// <inheritdoc />{}", ctx.file.newline()))]
+    } else {
+        vec![]
+    };
+    ctx.report_fix("InheritdocConsiderUsage", at, "Use `<inheritdoc />` to inherit documentation from the base member", Safety::Suggestion, edits);
+}
+
+fn internal_or_private(access: SymAccess) -> bool {
+    matches!(access, SymAccess::Private | SymAccess::ProtectedAndInternal | SymAccess::Internal)
+}
+
+fn documented_here(ctx: &Ctx, decl: Node) -> bool {
+    cslint_rules_base::compiler::has_doc_comment(ctx, decl)
+}
+
+fn internal_private_documented(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.info.documentation || ctx.file.generated {
+        return;
+    }
+    let (at, decl, visible): (Node, Node, bool) = if node.is(Kind::VariableDeclarator) {
+        let Some(parent) = node
+            .parent()
+            .filter(|p| p.is_any(&[Kind::FieldDeclaration, Kind::EventFieldDeclaration]))
+            .or_else(|| node.parent().and_then(Node::parent).filter(|p| p.is_any(&[Kind::FieldDeclaration, Kind::EventFieldDeclaration])))
+        else {
+            return;
+        };
+        let Some(m) = ctx.model.member_at(node) else { return };
+        if m.flags.has(Flags::SYNTHESIZED) {
+            return;
+        }
+        let Some(name) = node.name() else { return };
+        (name, parent, internal_or_private(m.access.min(m.container.effective_access())))
+    } else if let Some(t) = ctx.model.type_at(node).filter(|_| node.kind().is_type_declaration()) {
+        if !t.is_source() {
+            return;
+        }
+        let documented = t.decls.get().is_some_and(|ds| ds.iter().any(|d| std::ptr::eq(d.file(), ctx.file) && documented_here(ctx, *d)));
+        if documented {
+            return;
+        }
+        let Some(name) = node.name() else { return };
+        (name, node, internal_or_private(t.effective_access()))
+    } else if let Some(m) = ctx.model.member_at(node) {
+        if m.flags.has(Flags::SYNTHESIZED) || m.kind == MemberKind::Destructor || m.is_override() || m.explicit_interface.is_some() {
+            return;
+        }
+        if m.container.is_interface() {
+            return;
+        }
+        let Some(name) = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()) else { return };
+        (name, node, internal_or_private(m.access.min(m.container.effective_access())))
+    } else {
+        return;
+    };
+    if !visible || documented_here(ctx, decl) {
+        return;
+    }
+    let line = ctx.file.line_col(decl.start()).0;
+    let line_start = ctx.file.line_range(line).start;
+    let indent = ctx.file.indent_at(decl.start());
+    let alone = ctx.file.slice(line_start..decl.start()).trim().is_empty();
+    let single = !node.is(Kind::VariableDeclarator) || decl.find_all(Kind::VariableDeclarator).count() == 1;
+    let edits = if alone && single {
+        let nl = ctx.file.newline();
+        vec![insert(decl.start(), format!("/// <summary>{nl}{indent}/// {nl}{indent}/// </summary>{nl}{indent}"))]
+    } else {
+        vec![]
+    };
+    ctx.report_fix("InternalOrPrivateMemberNotDocumented", at, format!("`{}` has no XML documentation", at.text()), Safety::Safe, edits);
+}
