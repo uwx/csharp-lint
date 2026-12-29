@@ -273,8 +273,8 @@ fn doc_comments(ctx: &mut Ctx, root: Node) {
 }
 
 /// A method group without a parameter list could mean any overload.
-fn overloaded_reference(ctx: &mut Ctx, at: u32, text: &str, scope: Option<TypeRef>, find: &dyn Fn(&str) -> Option<TypeRef>) {
-    if !ctx.project.info.documentation || !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) {
+fn overloaded_reference(ctx: &mut Ctx, at: u32, text: &str, scope: Option<TypeRef>, find: &dyn Fn(&str) -> Option<TypeRef>, arity: Option<usize>) {
+    if !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) {
         return;
     }
     let (owner, name) = match text.rsplit_once('.') {
@@ -282,9 +282,14 @@ fn overloaded_reference(ctx: &mut Ctx, at: u32, text: &str, scope: Option<TypeRe
         Some(_) => return,
         None => (scope, text),
     };
-    let overloads = owner.map_or(0, |t| t.members().named(name).iter().filter(|m| m.is_method() && m.type_params.is_empty()).count());
+    let overloads = owner.map_or(0, |t| {
+        t.members().named(name).iter().filter(|m| m.is_method() && arity.map_or(m.type_params.is_empty(), |n| m.type_params.len() == n)).count()
+    });
     if overloads > 1 {
-        ctx.report("CS0419", at..at + text.len() as u32, format!("`{text}` has several overloads; add the parameter types"));
+        if ctx.project.info.documentation {
+            ctx.report("CS0419", at..at + text.len() as u32, format!("`{text}` has several overloads; add the parameter types"));
+        }
+        ctx.report("InvalidXmlDocComment", at..at + text.len() as u32, format!("`{text}` has several overloads; add the parameter types"));
     }
 }
 
@@ -344,14 +349,33 @@ fn reference(ctx: &mut Ctx, at: u32, text: &str, owner: Node) {
     }
     let len = text.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(text.len());
     let (name, rest) = text.split_at(len);
-    // `T:Name`, `global::Name`, generic and operator references are not checked.
-    let checked = !name.is_empty() && !text.contains('{') && !rest.starts_with(':') && name != "operator" && name != "this";
-    if !checked || Special::from_keyword(name) != Special::None {
-        return;
-    }
     let scope = ctx.model.type_at(owner).or_else(|| ctx.model.enclosing_type(owner));
     let env = ctx.project.env(owner, scope);
     let file = ctx.file;
+    if let Some(open) = text.find('{') {
+        let close = text[open + 1..].find('}').map_or(text.len(), |i| open + 1 + i);
+        let plain = format!("{}{}", &text[..open], &text[close + 1..]);
+        if !plain.contains('(') {
+            let arity = text[open + 1..close].split(',').filter(|a| !a.trim().is_empty()).count();
+            overloaded_reference(
+                ctx,
+                at,
+                &plain,
+                scope,
+                &|n| match env.simple(file, n, 0) {
+                    Some(cslint_lint::semantic::world::Named::Type(t)) => Some(t),
+                    _ => None,
+                },
+                Some(arity),
+            );
+        }
+        return;
+    }
+    // `T:Name`, `global::Name` and operator references are not checked.
+    let checked = !name.is_empty() && !rest.starts_with(':') && name != "operator" && name != "this";
+    if !checked || Special::from_keyword(name) != Special::None {
+        return;
+    }
     let parameter = |word: &str| {
         let lists = owner.ancestors().chain([owner]).filter_map(|a| a.child(Field::TypeParameters));
         lists.flat_map(|l| l.named()).filter_map(Node::name).any(|p| p.text() == word)
@@ -374,10 +398,17 @@ fn reference(ctx: &mut Ctx, at: u32, text: &str, owner: Node) {
             }
         }
     }
-    overloaded_reference(ctx, at, text, scope, &|n| match env.simple(file, n, 0) {
-        Some(cslint_lint::semantic::world::Named::Type(t)) => Some(t),
-        _ => None,
-    });
+    overloaded_reference(
+        ctx,
+        at,
+        text,
+        scope,
+        &|n| match env.simple(file, n, 0) {
+            Some(cslint_lint::semantic::world::Named::Type(t)) => Some(t),
+            _ => None,
+        },
+        None,
+    );
     let member = std::iter::successors(scope, |t| t.container)
         .any(|t| t.name == name || !ctx.project.lookup(t.self_ty(), name).is_empty() || !t.members().named(name).is_empty());
     if !member && env.simple(ctx.file, name, 0).is_none() {
@@ -452,7 +483,7 @@ fn tags(ctx: &mut Ctx, start: u32, end: u32, owner: Node) {
                 .and_then(|(_, v)| v.trim_start().strip_prefix('='))
                 .and_then(|v| v.trim_start().get(1..)?.split(['"', '\'']).next())
         };
-        if let Some(value) = attribute("name").filter(|_| matches!(name, "typeparam" | "typeparamref") && ctx.project.info.documentation) {
+        if let Some(value) = attribute("name").filter(|_| matches!(name, "typeparam" | "typeparamref")) {
             let from = start + (value.as_ptr() as usize - text.as_ptr() as usize) as u32;
             let at = from..from + value.len() as u32;
             let own = type_parameters.iter().any(|p| p.text() == value);
@@ -460,10 +491,16 @@ fn tags(ctx: &mut Ctx, start: u32, end: u32, owner: Node) {
                 || owner.ancestors().filter_map(|a| a.child(Field::TypeParameters)).flat_map(|l| l.named()).filter_map(Node::name).any(|p| p.text() == value);
             if name == "typeparamref" {
                 if !own && !outer() {
-                    ctx.report("CS1735", at, format!("There is no type parameter `{value}`"));
+                    if ctx.project.info.documentation {
+                        ctx.report("CS1735", at.clone(), format!("There is no type parameter `{value}`"));
+                    }
+                    ctx.report("InvalidXmlDocComment", at, format!("There is no type parameter `{value}`"));
                 }
             } else if !own {
-                ctx.report("CS1711", at, format!("There is no type parameter `{value}`"));
+                if ctx.project.info.documentation {
+                    ctx.report("CS1711", at.clone(), format!("There is no type parameter `{value}`"));
+                }
+                ctx.report("InvalidXmlDocComment", at, format!("There is no type parameter `{value}`"));
             } else if described.contains(&value) {
                 ctx.report("CS1710", start + (name_at + len + 1) as u32..at.end + 1, format!("`{value}` is described twice"));
             } else {
