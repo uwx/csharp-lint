@@ -5,6 +5,7 @@ pub mod blank_lines;
 pub mod blazor;
 pub mod broader;
 pub mod casts;
+pub mod cqrs;
 pub mod dataflow;
 pub mod declarations;
 pub mod expressions;
@@ -13,6 +14,7 @@ pub mod loops;
 pub mod members;
 pub mod misleading;
 pub mod nesting;
+pub mod odin;
 pub mod ownership;
 pub mod promises;
 pub mod regex;
@@ -35,6 +37,7 @@ pub static CHECKS: LazyLock<Vec<&'static Check>> = LazyLock::new(|| {
         blazor::CHECKS,
         broader::CHECKS,
         casts::CHECKS,
+        cqrs::CHECKS,
         dataflow::CHECKS,
         declarations::CHECKS,
         expressions::CHECKS,
@@ -43,6 +46,7 @@ pub static CHECKS: LazyLock<Vec<&'static Check>> = LazyLock::new(|| {
         members::CHECKS,
         misleading::CHECKS,
         nesting::CHECKS,
+        odin::CHECKS,
         ownership::CHECKS,
         promises::CHECKS,
         regex::CHECKS,
