@@ -538,7 +538,36 @@ fn lambda_expression(lambda: Node, body: Node, statement: Node) -> Vec<Edit> {
 
 fn plain_interpolation(ctx: &mut Ctx, node: Node) {
     if node.children().all(|c| !c.is(Kind::Interpolation)) {
-        ctx.report_fix("RedundantStringInterpolation", node.start()..node.start() + 1, "There is nothing to interpolate", Safety::Safe, plain_text(ctx, node));
+        // An interpolated string handler requires the `$`.
+        let is_handler = |t: Ty| t.def().is_some_and(|d| d.attribute("InterpolatedStringHandlerAttribute").is_some());
+        let handler = is_handler(ctx.model.converted(node))
+            || node
+                .parent()
+                .filter(|p| p.is(Kind::Argument))
+                .and_then(|arg| {
+                    let list = arg.parent().filter(|p| p.is(Kind::ArgumentList))?;
+                    let call = list.parent()?;
+                    let m = call.expr().and_then(|e| ctx.model.member(e))?;
+                    let param = match arg.name() {
+                        Some(n) => m.params.iter().find(|p| p.name == n.text()),
+                        None => {
+                            let index = list.named().filter(|a| a.is(Kind::Argument)).position(|a| a == arg)?;
+                            m.params.get(index + ctx.model.receiver_parameters(call, m))
+                        }
+                    };
+                    let direct = param.is_some_and(|p| is_handler(p.ty));
+                    Some(direct || m.container.members().named(m.name).iter().any(|o| o.params.iter().any(|p| is_handler(p.ty))))
+                })
+                .unwrap_or(false);
+        if !handler {
+            ctx.report_fix(
+                "RedundantStringInterpolation",
+                node.start()..node.start() + 1,
+                "There is nothing to interpolate",
+                Safety::Safe,
+                plain_text(ctx, node),
+            );
+        }
     }
 }
 

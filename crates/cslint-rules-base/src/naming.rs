@@ -81,6 +81,11 @@ fn words(name: &str) -> Vec<String> {
     out
 }
 
+fn valid_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
 fn capitalized(word: &str) -> String {
     let mut chars = word.chars();
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect())
@@ -282,7 +287,12 @@ impl Renames {
         const TAKEN: &[&str] =
             &["value", "field", "var", "async", "await", "yield", "record", "partial", "where", "dynamic", "nameof", "args", "file", "scoped"];
         let name = identifier(at);
-        if self.mentioned.contains(name) || Kind::keyword(wanted).is_some() || TAKEN.contains(&wanted) || at.text().starts_with('@') {
+        if self.mentioned.contains(name)
+            || Kind::keyword(wanted).is_some()
+            || TAKEN.contains(&wanted)
+            || at.text().starts_with('@')
+            || !valid_identifier(wanted)
+        {
             return vec![];
         }
         let member = at.ancestors().find(|a| a.kind().is_member_declaration() || a.is(Kind::GlobalStatement)).unwrap_or(ctx.file.root());

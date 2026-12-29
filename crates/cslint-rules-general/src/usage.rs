@@ -262,7 +262,24 @@ fn usings(ctx: &mut Ctx, node: Node) {
     let global =
         |ns: &str| ctx.project.global_usings.get().into_iter().flatten().any(|u| u.alias.is_none() && matches!(u.target, UsingTarget::Namespace(n) if n == ns));
     let docs: Vec<&str> = node.file().comments.iter().filter(|c| c.doc).map(|c| node.file().slice(c.start..c.end)).filter(|t| t.contains("cref=")).collect();
-    let mentioned = |ns: &str| ctx.project.namespace(ns).is_some_and(|n| docs.iter().any(|d| n.types.keys().any(|t| d.contains(t))));
+    let attributes: Vec<String> = node
+        .file()
+        .root()
+        .walk()
+        .filter(|n| n.is(Kind::Attribute))
+        .filter_map(|a| {
+            a.name().map(|n| {
+                let name = n.text();
+                let simple = name.rsplit('.').next().unwrap_or(name);
+                if simple.ends_with("Attribute") { simple.to_string() } else { format!("{simple}Attribute") }
+            })
+        })
+        .collect();
+    let mentioned = |ns: &str| {
+        ctx.project
+            .namespace(ns)
+            .is_some_and(|n| docs.iter().any(|d| n.types.keys().any(|t| d.contains(t))) || attributes.iter().any(|a| n.types.keys().any(|t| *t == a.as_str())))
+    };
     let mut found = Vec::new();
     for scope in ctx.project.scopes_of(node.file()) {
         for u in scope.usings.get().into_iter().flatten() {

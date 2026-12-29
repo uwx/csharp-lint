@@ -1874,7 +1874,10 @@ fn conditional_invoke(ctx: &mut Ctx, node: Node) {
     let Some(then) = node.child(Field::Consequence).filter(|_| node.child(Field::Alternative).is_none()) else { return };
     let statement = if then.is(Kind::Block) { then.first_named().filter(|_| then.named().count() == 1) } else { Some(then) };
     let call = statement.and_then(Node::expr).filter(|e| e.is(Kind::InvocationExpression));
-    let (Some(call), Some((tested, false))) = (call, node.condition().and_then(|c| null_test(ctx, c))) else { return };
+    let (Some(call), Some((tested, false))) = (call, node.condition().and_then(|c| null_test(ctx, c)).filter(|(t, _)| !ctx.model.ty(*t).is_any_pointer()))
+    else {
+        return;
+    };
     let Some(callee) = call.expr().filter(|c| c.same_code(tested) && ctx.model.ty(*c).is_delegate()) else { return };
     if prefers(ctx, "csharp_style_conditional_delegate_call", true) {
         let arguments = ctx.file.slice(callee.end()..call.end());

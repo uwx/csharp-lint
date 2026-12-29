@@ -964,6 +964,18 @@ fn forwards(ctx: &Ctx, node: Node, m: MemberRef, base: MemberRef) -> bool {
 fn forwarding_override(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.is_override() && !m.flags.has(Flags::SEALED) && !m.is_abstract()) else { return };
     let Some(base) = ctx.project.overridden(m).map(|f| f.member).filter(|b| !b.is_abstract()) else { return };
+    // A later override still overrides this one.
+    if ctx
+        .project
+        .types
+        .get()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t.members().named(m.name).iter().copied())
+        .any(|x| x.is_override() && ctx.project.overridden(x).is_some_and(|f| f.member == m))
+    {
+        return;
+    }
     // The compiler wants `GetHashCode` next to an `Equals` that does something.
     let equality = m.name == "GetHashCode"
         && m.container

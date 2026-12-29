@@ -859,8 +859,12 @@ fn target_type(ctx: &Ctx, node: Node, parent: Node) -> Option<Ty> {
             let object_initializer = node.is(Kind::InitializerExpression);
             parent.left().filter(|_| !object_initializer).map(|l| ctx.model.ty(l))
         }
-        Kind::PropertyDeclaration | Kind::ReturnStatement | Kind::ArrowExpressionClause => {
-            (!node.is(Kind::InvocationExpression) || !ctx.model.ty(node).is_void()).then(|| ctx.model.converted(node))
+        Kind::PropertyDeclaration => Some(ctx.model.converted(node)),
+        Kind::ReturnStatement | Kind::ArrowExpressionClause => {
+            // A lambda's result has no declared type for a collection expression to use.
+            let function =
+                node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::LocalFunctionStatement))?;
+            (!function.kind().is_lambda() && !function.is(Kind::AnonymousMethodExpression)).then(|| ctx.model.converted(node))
         }
         Kind::Argument if parent.parent().is_some_and(|l| l.parent_kind() != Kind::ElementAccessExpression && !l.is(Kind::TupleExpression)) => {
             // Inferred type arguments depend on the argument's own type.

@@ -186,6 +186,16 @@ impl Model {
         if info.flags & GUESS != 0 { None } else { info.sym.member() }
     }
 
+    /// How many of the parameters of `m` come before the first argument: one where the receiver of an extension fills it.
+    pub fn receiver_parameters(&self, call: Node, m: MemberRef) -> usize {
+        let Some(callee) = call.expr().filter(|_| m.is_extension()) else { return 0 };
+        let receiver = if callee.is(Kind::MemberAccessExpression) { callee.expr() } else { return usize::from(callee.is(Kind::MemberBindingExpression)) };
+        // `Vector.F()` of `extension(Vector) { static … }` against `Extensions.F(vector)`.
+        usize::from(
+            receiver.is_some_and(|r| !self.is_type_name(r) || m.flags.has(Flags::RECEIVER_STATIC) && !matches!(self.sym(r), Sym::Type(t) if t == m.container)),
+        )
+    }
+
     pub fn local(&self, node: Node) -> Option<LocalRef> {
         self.sym(node).local()
     }

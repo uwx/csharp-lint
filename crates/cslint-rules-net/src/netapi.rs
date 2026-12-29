@@ -431,6 +431,10 @@ fn hoist_array(ctx: &Ctx, array: Node) -> Vec<Edit> {
         return vec![];
     }
     let Some(holder) = array.ancestors().find(|n| n.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration])) else { return vec![] };
+    // The initializer must mean the same at type scope.
+    if array.walk().any(|n| n.is_any(&[Kind::This, Kind::Base]) || ctx.model.local(n).is_some() || ctx.model.member(n).is_some_and(|m| !m.is_static())) {
+        return vec![];
+    }
     let close = holder.last_leaf();
     if close.text() != "}" {
         return vec![];
