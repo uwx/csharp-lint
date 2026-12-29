@@ -259,10 +259,21 @@ fn check_namespace(ctx: &mut Ctx, node: Node) {
         ctx.project.files.iter().any(|f| f.path != ctx.file.path && f.text.contains(text))
             || ctx.file.text.matches(text).count() > namespaces.iter().filter(|(a, _)| a == text).count()
     };
+    // Moving a file out of a namespace hides the types of other files in it and its parents.
+    let breaks_types = |actual: &str| {
+        ctx.model.nodes().any(|(n, i)| match i.sym {
+            Sym::Type(t) => {
+                let related = t.namespace == actual || actual.starts_with(&format!("{}.", t.namespace));
+                let local = t.decls.get().is_some_and(|d| d.iter().any(|d| n.file().root().contains(*d)));
+                related && !local
+            }
+            _ => false,
+        })
+    };
     let single = namespaces.iter().all(|(a, _)| a.eq_ignore_ascii_case(&namespaces[0].0));
     for (actual, name) in &namespaces {
         if !actual.eq_ignore_ascii_case(&expected) {
-            let edits = if valid && single && !used_elsewhere(actual) { vec![replace(*name, expected.as_str())] } else { vec![] };
+            let edits = if valid && single && !used_elsewhere(actual) && !breaks_types(actual) { vec![replace(*name, expected.as_str())] } else { vec![] };
             ctx.report_fix("IDE0130", *name, message.clone(), Safety::Suggestion, edits);
         }
     }
@@ -292,7 +303,7 @@ fn check_namespace(ctx: &mut Ctx, node: Node) {
         if first.eq_ignore_ascii_case(&expected) || !single || top_type.is_some() {
             return;
         }
-        if !valid || used_elsewhere(&first) {
+        if !valid || used_elsewhere(&first) || breaks_types(&first) {
             for (_, name) in &namespaces {
                 report(ctx, *name, vec![]);
             }

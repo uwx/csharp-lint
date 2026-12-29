@@ -265,6 +265,11 @@ impl Ty {
         self.nullable_underlying().is_some() || !self.is_value_type() || matches!(self.kind, TyKind::Pointer(_) | TyKind::FnPointer(_))
     }
 
+    /// Pointers compare with `null` but have no `??`, `??=` or `?.`.
+    pub fn is_any_pointer(self) -> bool {
+        matches!(self.kind, TyKind::Pointer(_) | TyKind::FnPointer(_))
+    }
+
     pub fn is_type_param(self) -> bool {
         matches!(self.kind, TyKind::Param(_))
     }

@@ -900,7 +900,7 @@ fn expected_delegate(ctx: &Ctx, node: Node) -> Option<Ty> {
             let m = ctx.model.call(call)?;
             let info = ctx.model.info(call)?;
             let index = list.named().filter(|a| a.is(Kind::Argument)).position(|a| a.expr() == Some(at))?;
-            let offset = usize::from(m.is_extension() && call.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression)));
+            let offset = ctx.model.receiver_parameters(call, m);
             let declared = m.params.get(index + offset)?.ty;
             let found = cslint_lint::semantic::relations::Found { member: m, owner: info.owner };
             let substituted = found.map(declared);
@@ -1309,7 +1309,7 @@ fn pass_interpolation(ctx: &mut Ctx, node: Node) {
 
 fn arguments(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.call(node) else { return };
-    let offset = usize::from(m.is_extension() && node.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression)));
+    let offset = ctx.model.receiver_parameters(node, m);
     let declared = enclosing_member_name(node);
     for (index, arg) in node.args().enumerate() {
         if arg.name().is_some() {

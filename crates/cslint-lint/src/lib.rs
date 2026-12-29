@@ -288,7 +288,7 @@ impl Ctx<'_> {
     pub fn report_fix_at(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>, severity: Option<Severity>, safety: Safety, edits: Vec<Edit>) {
         let before = self.out.len();
         self.report_at(id, at, message, severity);
-        let edits = self.rooted(edits);
+        let edits = if self.project.shared.get().is_some_and(|s| s.contains(&self.file.path)) { vec![] } else { self.rooted(edits) };
         if let Some(d) = self.out.get_mut(before).filter(|_| !edits.is_empty()) {
             d.fix = Some(Fix { safety, edits });
         }
@@ -308,7 +308,8 @@ impl Ctx<'_> {
             self.file.comments_in(e.range.clone()).any(|c| !kept(self.file.slice(c.start..c.end)))
                 || self.file.directives.iter().any(|d| d.start < e.range.end && d.end > e.range.start)
         });
-        let edits = if loses_trivia { vec![] } else { self.rooted(edits) };
+        let shared = self.project.shared.get().is_some_and(|s| s.contains(&self.file.path));
+        let edits = if loses_trivia || shared { vec![] } else { self.rooted(edits) };
         let fix = (!edits.is_empty()).then_some(Fix { safety, edits });
         self.push(id, at.into(), message.into(), fix);
     }

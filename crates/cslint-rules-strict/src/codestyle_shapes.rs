@@ -114,7 +114,7 @@ fn throw_expression(ctx: &mut Ctx, node: Node) {
         return;
     }
     let Some(throw) = only(node.child(Field::Consequence)).filter(|t| t.is(Kind::ThrowStatement) && t.expr().is_some()) else { return };
-    let Some((tested, false)) = node.condition().and_then(|c| null_test(ctx, c)) else { return };
+    let Some((tested, false)) = node.condition().and_then(|c| null_test(ctx, c)).filter(|(t, _)| !ctx.model.ty(*t).is_any_pointer()) else { return };
     let Some(local) = ctx.model.local(tested.unparen()) else { return };
     let mut next = node.next_named();
     while let Some(s) = next {
@@ -506,7 +506,7 @@ fn coalesce(ctx: &mut Ctx, node: Node) {
     if !prefers(ctx, "dotnet_style_coalesce_expression") || node.child(Field::Alternative).is_some() {
         return;
     }
-    let Some((tested, _)) = node.condition().and_then(|c| null_test(ctx, c)) else { return };
+    let Some((tested, _)) = node.condition().and_then(|c| null_test(ctx, c)).filter(|(t, _)| !ctx.model.ty(*t).is_any_pointer()) else { return };
     let Some(local) = ctx.model.local(tested.unparen()) else { return };
     let Some(previous) = node.prev_named().filter(|p| p.is_any(&[Kind::LocalDeclarationStatement, Kind::ExpressionStatement])) else { return };
     let filled = if previous.is(Kind::LocalDeclarationStatement) {

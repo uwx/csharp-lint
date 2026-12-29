@@ -751,6 +751,9 @@ impl Binder {
             if t.has_error() {
                 return true;
             }
+            if t.is_any_pointer() {
+                return false;
+            }
             let c = p.constraints();
             if c.class && !t.is_reference_type() || c.value && (!t.is_value_type() || t.nullable_underlying().is_some()) {
                 return false;

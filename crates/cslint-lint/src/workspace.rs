@@ -160,6 +160,16 @@ impl Workspace {
             let files = parse(&info);
             projects.push(declare::declare(info, files, Vec::new(), world));
         }
+        let mut counts: FxHashMap<PathBuf, usize> = FxHashMap::default();
+        for p in &projects {
+            for f in &p.files {
+                *counts.entry(f.path.clone()).or_default() += 1;
+            }
+        }
+        let shared: FxHashSet<PathBuf> = counts.into_iter().filter(|(_, n)| *n > 1).map(|(p, _)| p).collect();
+        for p in &projects {
+            let _ = p.shared.set(shared.clone());
+        }
         Ok(Workspace { projects, roots: root_set, dependents, filter, problems })
     }
 

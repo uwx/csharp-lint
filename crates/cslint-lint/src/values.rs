@@ -1225,8 +1225,7 @@ impl Walk<'_> {
         let mut reaches = node.expr().is_none_or(|e| self.eval(e, state).1);
         let method = self.model.call(node);
         let library = method.filter(|m| !m.container.is_source() && self.unannotated);
-        let receiver = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr);
-        let skipped = usize::from(method.is_some_and(|m| m.is_extension()) && receiver.is_some_and(|r| !self.model.is_type_name(r)));
+        let skipped = method.map_or(0, |m| self.model.receiver_parameters(node, m));
         let mut lone = Vec::new();
         for (index, a) in node.args().enumerate() {
             let param = library.and_then(|m| match a.name() {

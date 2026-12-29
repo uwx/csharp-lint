@@ -388,7 +388,7 @@ fn interface_modifier(ctx: &mut Ctx, node: Node) {
     let _ = m;
     for modifier in node.modifiers() {
         match modifier.text() {
-            "virtual" => {
+            "virtual" if !node.has_modifier("static") => {
                 ctx.report_fix("RedundantVirtualModifier", modifier, "Interface members are virtual already", Safety::Safe, vec![without_word(modifier)])
             }
             "abstract" if !node.has_modifier("static") => {
@@ -693,10 +693,16 @@ fn argument_null_name(ctx: &mut Ctx, node: Node) {
         .flat_map(|c| c.walk())
         .filter_map(|n| ctx.model.local(n).filter(|l| l.kind == LocalKind::Parameter).map(|l| l.name))
         .collect();
-    if checked.is_empty() || checked.contains(&name) {
+    let bare_eq = |a: &str, b: &str| a.strip_prefix('@').unwrap_or(a) == b.strip_prefix('@').unwrap_or(b);
+    if checked.is_empty() || checked.iter().any(|c| bare_eq(c, name)) {
         return;
     }
-    let edits = if checked.len() == 1 { vec![Edit { range: at.clone(), text: checked[0].to_string() }] } else { vec![] };
+    let edits = if checked.len() == 1 {
+        let replacement = if Kind::keyword(checked[0]).is_some() { format!("@{}", checked[0]) } else { checked[0].to_string() };
+        vec![Edit { range: at.clone(), text: replacement }]
+    } else {
+        vec![]
+    };
     let message = format!("`{name}` is not the parameter checked here");
     ctx.report_fix("SuspiciousParameterNameInArgumentNullException", at, message, Safety::Suggestion, edits);
 }
@@ -5334,6 +5340,9 @@ fn immediate_delegate_invocation(ctx: &mut Ctx, node: Node) {
             edits,
         );
     } else if callee.is(Kind::CastExpression) && ctx.model.ty(callee).is_delegate() {
+        // Only a value that is already that delegate can be invoked without the cast.
+        let Some(t) = target.map(Node::unparen).filter(|t| ctx.model.ty(*t).is_delegate() && ctx.model.ty(*t).same(ctx.model.ty(callee))) else { return };
+        let _ = t;
         let Some(ty_node) = callee.ty() else { return };
         let text = ctx.file.text.as_bytes();
         let mut end = ty_node.end();
@@ -5950,7 +5959,7 @@ fn join_null_check(ctx: &mut Ctx, node: Node) {
     }
     let Some(assign) = next.expr().filter(|e| e.is(Kind::AssignmentExpression) && e.op() == "=") else { return };
     let Some(rhs) = assign.right() else { return };
-    if rhs.unparen().text() != checked.text() {
+    if rhs.unparen().text() != checked.text() || ctx.model.ty(checked).is_any_pointer() {
         return;
     }
     let end = right.end().max(op.end());
@@ -6739,11 +6748,10 @@ fn return_task_of_using(ctx: &mut Ctx, node: Node) {
 
 fn redundant_caller_expression_arg(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.call(node) else { return };
-    let offset = usize::from(m.is_extension() && node.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression)));
+    let offset = ctx.model.receiver_parameters(node, m);
     let args: Vec<Node> = node.args().collect();
     for (index, arg) in args.iter().enumerate() {
-        let Some(param_index) = index.checked_sub(offset) else { continue };
-        let Some(param) = m.params.get(param_index) else { continue };
+        let Some(param) = m.params.get(index + offset) else { continue };
         let Some(attr) = param.attributes.iter().find(|a| a.ty.def().is_some_and(|d| d.name.ends_with("CallerArgumentExpressionAttribute"))) else { continue };
         let Some(cslint_lint::semantic::symbol::Const::Str(target_name)) = attr.const_arg(0) else { continue };
         let Some(target_index) = m.params.iter().position(|p| p.name == target_name.as_str()) else { continue };
@@ -7484,7 +7492,7 @@ fn cast_style_hint(ctx: &mut Ctx, node: Node) {
     }
     let args: Vec<Node> = call.args().collect();
     let Some(index) = args.iter().position(|a| *a == arg) else { return };
-    let offset = usize::from(m.is_extension() && call.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression)));
+    let offset = ctx.model.receiver_parameters(call, m);
     let Some(param) = m.params.get(index + offset) else { return };
     if let cslint_lint::semantic::ty::TyKind::Param(p) = param.ty.kind {
         if m.type_params.contains(&p) {

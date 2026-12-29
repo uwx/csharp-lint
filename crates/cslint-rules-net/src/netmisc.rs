@@ -194,7 +194,16 @@ fn overridable_internal(ctx: &mut Ctx, node: Node) {
     let open = m.is_overridable() && m.access.is_external() && m.container.is_externally_visible() && !m.container.is_sealed();
     if open && ctx.project.implemented(m).iter().any(|f| f.member.container.is_source() && !f.member.container.is_externally_visible()) {
         let message = format!("Other assemblies can override `{}` and so replace an internal contract", m.name);
-        let derived = ctx.usage.ty(m.container).derived > 0 || ctx.foreign.ty(m.container).derived > 0;
+        let derived = ctx.usage.ty(m.container).derived > 0
+            || ctx.foreign.ty(m.container).derived > 0
+            || ctx
+                .project
+                .types
+                .get()
+                .into_iter()
+                .flatten()
+                .flat_map(|t| t.members().named(m.name).iter().copied())
+                .any(|x| x.is_override() && ctx.project.overridden(x).is_some_and(|f| f.member == m));
         let edits = if !derived && !node.has_modifier("override") && !node.has_modifier("abstract") {
             node.modifiers().filter(|m| m.text() == "virtual").map(|m| vec![cslint_rules_base::edits::without_word(m)]).next().unwrap_or_default()
         } else {

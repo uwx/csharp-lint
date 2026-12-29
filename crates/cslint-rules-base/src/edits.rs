@@ -145,6 +145,15 @@ pub fn only_statement(branch: Node) -> Option<Node> {
 pub fn using_declaration(ctx: &Ctx, node: Node) -> Vec<Edit> {
     let Some(word) = node.children().find(|c| c.is(Kind::KwUsing)) else { return vec![] };
     let (Some(declaration), Some(body)) = (node.find(Kind::VariableDeclaration), node.body().filter(|b| b.is(Kind::Block))) else { return vec![] };
+    // The names move into the enclosing block, where another local of the same name would clash.
+    let names: Vec<&str> = declaration.find_all(Kind::VariableDeclarator).filter_map(Node::name).map(Node::text).collect();
+    if names.is_empty() {
+        return vec![];
+    }
+    let Some(function) = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration()) else { return vec![] };
+    if ctx.model.locals().any(|l| names.contains(&l.name) && !node.contains(l.decl) && function.contains(l.decl)) {
+        return vec![];
+    }
     let (open, close) = (body.first_leaf(), body.last_leaf());
     // Lines inside of strings must not move.
     let spans = |n: Node| n.text().contains('\n');
@@ -252,13 +261,14 @@ pub fn without_operator(op: Node) -> Edit {
 
 /// Whether the code compiles for only one framework, and that one was analyzed. Others may lack what a fix wants to call.
 pub fn one_target(ctx: &Ctx) -> bool {
-    !ctx.project.has_older_framework()
+    !ctx.project.shared.get().is_some_and(|s| s.contains(&ctx.file.path))
+        && !ctx.project.has_older_framework()
         && !ctx.project.info.properties.get("targetframeworks").is_some_and(|t| t.split(';').filter(|t| !t.trim().is_empty()).count() > 1)
 }
 
 /// Whether imports and names mean the same in every build: other frameworks may use the other side of an `#if`.
 pub fn same_everywhere(ctx: &Ctx) -> bool {
-    one_target(ctx) || !ctx.file.text.contains("#if ")
+    !ctx.project.shared.get().is_some_and(|s| s.contains(&ctx.file.path)) && (one_target(ctx) || !ctx.file.text.contains("#if "))
 }
 
 /// Cases for the enum members a `switch` without `default` leaves out. They do what happened before: nothing.

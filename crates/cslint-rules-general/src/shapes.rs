@@ -597,9 +597,12 @@ fn virtual_call(ctx: &mut Ctx, node: Node) {
             let decl = m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file))?;
             let virt = decl.modifiers().find(|x| x.text() == "virtual")?;
             let derived = ctx
-                .model
-                .declared_types()
-                .any(|(_, other)| other.self_ty() != t.self_ty() && ctx.project.base_chain(other.self_ty()).any(|b| b.def() == Some(t)));
+                .project
+                .types
+                .get()
+                .into_iter()
+                .flatten()
+                .any(|other| other.self_ty() != t.self_ty() && ctx.project.base_chain(other.self_ty()).any(|b| b.def() == Some(t)));
             if derived {
                 return None;
             }

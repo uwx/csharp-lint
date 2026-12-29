@@ -46,6 +46,7 @@ pub fn declare(info: ProjectInfo, files: Vec<&'static SourceFile>, projects: Vec
         cls_compliant: OnceLock::new(),
         older_framework: OnceLock::new(),
         types: OnceLock::new(),
+        shared: OnceLock::new(),
     }));
     let scopes: FxHashMap<usize, _> = project.files.par_iter().map(|f| (file_key(f), Project::collect_scopes(f))).collect();
     let _ = project.scopes.set(scopes);

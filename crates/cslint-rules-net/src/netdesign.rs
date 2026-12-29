@@ -792,6 +792,24 @@ fn generic_result_fits(ctx: &Ctx, call: Node, plain: MemberRef, generic: MemberR
     if !met || !result.same(plain.ty) && ctx.project.implicit(result, None, plain.ty).is_none() {
         return false;
     }
+    // The remaining arguments must still convert to the substituted parameters.
+    let plain_args: Vec<Node> = call.args().collect();
+    if plain_args.iter().any(|a| a.name().is_some()) || plain.is_extension() {
+        return false;
+    }
+    for (i, p) in generic.params.iter().enumerate() {
+        let Some(arg) = plain_args.get(i + 1).copied().and_then(Node::expr) else {
+            if p.is_optional() || i + 1 == generic.params.len() && p.is_params() {
+                continue;
+            }
+            return false;
+        };
+        let expected = p.ty.substitute(&|q| (q == param).then_some(ty));
+        let given = ctx.model.ty(arg);
+        if given.is_known() && !given.has_error() && ctx.project.implicit(given, ctx.model.constant(arg), expected).is_none() {
+            return false;
+        }
+    }
     // Casts from `object` always compile, those from a type parameter do not.
     let whole = call.outer_paren();
     let cast = match whole.parent() {

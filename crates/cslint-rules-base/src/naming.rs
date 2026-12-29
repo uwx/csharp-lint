@@ -207,7 +207,7 @@ fn names(ctx: &mut Ctx, _: Node) {
         if !accepted && !e.fixed.1 {
             let expected = rule.map_or("the default naming style".to_string(), |r| format!("naming rule `{}`", r.name));
             let wanted = rule.map_or(if e.kind == "interface" { &interface } else { &capital }, |r| &r.style);
-            let better = wanted.suggest(name).filter(|b| wanted.accepts(b));
+            let better = wanted.suggest(name).filter(|b| wanted.accepts(b) && valid_identifier(b));
             let edits = better.map_or(vec![], |b| renames.get_or_insert_with(|| Renames::of(ctx)).edits(ctx, &e, &b));
             let safety = if matches!(e.target, Sym::Local(_)) { Safety::Safe } else { Safety::Suggestion };
             ctx.report_fix_at("IDE1006", e.at, format!("`{name}` does not follow {expected}"), rule.map(|r| r.severity), safety, edits);
@@ -227,7 +227,7 @@ fn names(ctx: &mut Ctx, _: Node) {
         if rule.is_some_and(|r| r.severity == Severity::Off) {
             continue;
         }
-        if let Some(better) = style.suggest(name).filter(|b| b != name && !b.starts_with(|c: char| c.is_ascii_digit())) {
+        if let Some(better) = style.suggest(name).filter(|b| b != name && valid_identifier(b)) {
             let edits = renames.get_or_insert_with(|| Renames::of(ctx)).edits(ctx, &e, &better);
             let safety = if matches!(e.target, Sym::Local(_)) { Safety::Safe } else { Safety::Suggestion };
             let message = format!("`{name}` does not follow `{group}`; expected `{better}`");

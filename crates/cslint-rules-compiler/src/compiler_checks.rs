@@ -960,8 +960,7 @@ fn reference_arguments(ctx: &mut Ctx, node: Node) {
     let Some(call) = node.parent().and_then(Node::parent) else { return };
     let (Some(m), Some(e)) = (ctx.model.call(call), node.expr()) else { return };
     let Some(index) = call.args().position(|a| a == node) else { return };
-    let receiver = call.expr().filter(|c| c.is(Kind::MemberAccessExpression)).and_then(Node::expr);
-    let skipped = usize::from(m.is_extension() && receiver.is_some_and(|r| !ctx.model.is_type_name(r)));
+    let skipped = ctx.model.receiver_parameters(call, m);
     let parameter = match node.name() {
         Some(name) => m.params.iter().find(|p| p.name == name.text()),
         None => m.param_for(index + skipped),

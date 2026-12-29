@@ -223,6 +223,8 @@ pub struct Project {
     /// `[assembly: CLSCompliant]` and `[module: CLSCompliant]`.
     pub cls_compliant: OnceLock<[Option<bool>; 2]>,
     pub older_framework: OnceLock<bool>,
+    /// Files also compiled by another project in the workspace.
+    pub shared: OnceLock<FxHashSet<PathBuf>>,
 }
 
 /// Identity of a leaked source file, usable as a map key.
@@ -526,16 +528,9 @@ impl Env<'_> {
             let Some(scope) = scopes.get(i) else { break };
             let outer = scope.parent.map_or("", |p| scopes[p].name);
             let mut ns = scope.name;
-            let mut first = true;
             loop {
                 if let Some(found) = self.in_namespace(ns, name, arity) {
                     return Some(found);
-                }
-                if first {
-                    if let Some(found) = self.in_usings(scope, i == 0, name, arity) {
-                        return Some(found);
-                    }
-                    first = false;
                 }
                 if ns == outer || ns.is_empty() {
                     break;
@@ -544,6 +539,10 @@ impl Env<'_> {
                 if ns.len() <= outer.len() {
                     break;
                 }
+            }
+            // Enclosing namespaces come before the imports of this scope.
+            if let Some(found) = self.in_usings(scope, i == 0, name, arity) {
+                return Some(found);
             }
             index = scope.parent;
         }

@@ -99,6 +99,8 @@ fn has_hidden_uses(ctx: &Ctx, m: MemberRef) -> bool {
         || m.attributes().iter().any(|a| !is_import(a) && !is_harmless(a) && !is_plain_marker(a))
         || m.is_static() && m.name == "Main" && ctx.project.info.is_executable
         || !ctx.project.implemented(m).is_empty()
+        // `[MemberData(nameof(Cases))]` and similar attributes reach the member by name.
+        || ctx.model.nodes().any(|(n, i)| i.sym.member() == Some(m) && n.ancestors().any(|a| a.is(Kind::Attribute)))
 }
 
 fn access_modifier(node: Node) -> Option<Node> {
@@ -210,7 +212,10 @@ fn member(ctx: &mut Ctx, node: Node) {
                 return;
             }
         }
-        let removable = m.access == Access::Private && !ctx.usage.may_mean(m.name) && !node.is_any(&[Kind::VariableDeclarator, Kind::EnumMemberDeclaration]);
+        let removable = m.access == Access::Private
+            && !ctx.usage.may_mean(m.name)
+            && !node.is_any(&[Kind::VariableDeclarator, Kind::EnumMemberDeclaration])
+            && !(node.is(Kind::MethodDeclaration) && node.has_modifier("partial"));
         let edits = if removable { vec![delete(whole_lines(node))] } else { vec![] };
         ctx.report_fix(&format!("UnusedMember.{local}"), name, format!("`{}` is never used", m.name.trim_start_matches('.')), Safety::Suggestion, edits);
         return;
@@ -259,7 +264,7 @@ fn member(ctx: &mut Ctx, node: Node) {
         // Virtual members cannot be private.
         // An overriding property that forwards to this one is no use of its own.
         let forwarded = m.is_property() && u.outside == u.base_reads + u.base_writes;
-        if u.outside == u.derived && !forwarded && m.access != Access::Protected && !m.container.is_sealed() {
+        if u.outside == u.derived && !forwarded && m.access != Access::Protected && !m.container.is_sealed() && signature_exposable(m) {
             ctx.report(&format!("MemberCanBeProtected.{local}"), modifier, format!("`{}` is only used by its own and derived types", m.name));
         }
         return;
@@ -296,7 +301,7 @@ fn member(ctx: &mut Ctx, node: Node) {
             }
         }
     }
-    if u.outside == u.derived && m.access != Access::Protected && !m.container.is_sealed() {
+    if u.outside == u.derived && m.access != Access::Protected && !m.container.is_sealed() && signature_exposable(m) {
         let edits = if used_elsewhere(ctx, m) { vec![] } else { narrow(node, modifier, "protected") };
         ctx.report_fix(
             &format!("MemberCanBeProtected.{local}"),
@@ -382,6 +387,20 @@ fn narrow(node: Node, modifier: Node, to: &str) -> Vec<Edit> {
         }
     }
     edits
+}
+
+/// A type that can appear in the signature of a `protected` member of a public type.
+fn exposable(ty: Ty) -> bool {
+    match ty.kind {
+        cslint_lint::semantic::ty::TyKind::Named(d, args) => d.is_externally_visible() && args.iter().all(|a| exposable(*a)),
+        cslint_lint::semantic::ty::TyKind::Array(e, _) | cslint_lint::semantic::ty::TyKind::Pointer(e) => exposable(e),
+        cslint_lint::semantic::ty::TyKind::Tuple(args, _) => args.iter().all(|a| exposable(*a)),
+        _ => true,
+    }
+}
+
+fn signature_exposable(m: MemberRef) -> bool {
+    exposable(m.ty) && m.params.iter().all(|p| exposable(p.ty))
 }
 
 fn is_awaitable(m: MemberRef) -> bool {

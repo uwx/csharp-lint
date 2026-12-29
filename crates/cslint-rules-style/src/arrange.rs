@@ -278,8 +278,7 @@ fn arguments(ctx: &mut Ctx, node: Node) {
     let Some(call) = node.parent() else { return };
     let Some(m) = called(ctx, call) else { return };
     let args: Vec<Node> = node.named().filter(|a| a.is_any(&[Kind::Argument, Kind::AttributeArgument])).collect();
-    let receiver = call.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr);
-    let skipped = usize::from(m.is_extension() && receiver.is_some_and(|r| !ctx.model.is_type_name(r)));
+    let skipped = ctx.model.receiver_parameters(call, m);
     let expanded = m.params.last().is_some_and(|p| p.is_params()) && {
         let last = args.get(m.params.len() - 1 - skipped).and_then(|a| a.expr());
         args.len() + skipped != m.params.len() || last.is_some_and(|e| ctx.model.ty(e).element().is_none())

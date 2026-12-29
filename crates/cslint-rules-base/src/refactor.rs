@@ -101,7 +101,7 @@ fn coalescing_assignment(ctx: &mut Ctx, node: Node) {
     };
     let Some(assignment) = only_assignment(body) else { return };
     let (Some(target), Some(value)) = (assignment.left(), assignment.right()) else { return };
-    if target.same_code(subject) && !value.is(Kind::InitializerExpression) && ctx.model.ty(subject).can_be_null() {
+    if target.same_code(subject) && !value.is(Kind::InitializerExpression) && ctx.model.ty(subject).can_be_null() && !ctx.model.ty(subject).is_any_pointer() {
         let keyword = node.find(Kind::KwIf).unwrap_or(node);
         let text = format!("{} ??= {};", subject.text(), value.text());
         ctx.report_fix("IDE0074", keyword, "Use `??=`", Safety::Safe, vec![replace(node, text.as_str())]);
@@ -362,9 +362,22 @@ fn redundant_cast(ctx: &mut Ctx, node: Node) {
         let returned = outer.parent().is_some_and(|p| p.is_any(&[Kind::ReturnStatement, Kind::ArrowExpressionClause]));
         returned && converts(ctx, from, ctx.model.converted(node))
     };
-    // A lambda has to be cast before it can be invoked.
-    if e.unparen().kind().is_lambda() && outer.parent().is_some_and(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(outer)) {
+    // A lambda has to be cast before it can be invoked, and the cast often supplies the delegate type.
+    if e.unparen().kind().is_lambda() || e.unparen().is(Kind::AnonymousMethodExpression) {
         return;
+    }
+    // These get their type from the cast unless the place they stand in asks for the same one.
+    let untyped = [Kind::CollectionExpression, Kind::ImplicitObjectCreationExpression, Kind::NullLiteral];
+    if e.unparen().is_any(&untyped) || e.unparen().is(Kind::DefaultExpression) && e.unparen().ty().is_none() {
+        let typed = outer.parent().is_some_and(|p| match p.kind() {
+            Kind::VariableDeclarator => p.parent().and_then(Node::ty).is_some_and(|t| !t.is(Kind::ImplicitType)),
+            Kind::AssignmentExpression => outer.field() == Field::Right,
+            Kind::ReturnStatement | Kind::ArrowExpressionClause | Kind::PropertyDeclaration => true,
+            _ => false,
+        });
+        if !typed || !ctx.model.converted(outer).same(to) {
+            return;
+        }
     }
     if !identity && !upcast && !implied_numeric(ctx, outer, e, from, to) {
         return;

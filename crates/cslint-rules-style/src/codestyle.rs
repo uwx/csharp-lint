@@ -737,7 +737,7 @@ fn null_ternary(ctx: &mut Ctx, node: Node) {
         }
         return;
     }
-    let Some((tested, is_null)) = null_test(ctx, c) else { return };
+    let Some((tested, is_null)) = null_test(ctx, c).filter(|(t, _)| !ctx.model.ty(*t).is_any_pointer()) else { return };
     let (value, other) = if is_null { (b, a) } else { (a, b) };
     let stable = tested.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]);
     let test = c.operator().map_or(c.range(), |o| o.start()..c.end());
@@ -2049,7 +2049,7 @@ fn shorter_cast_type_arg(ctx: &mut Ctx, node: Node) {
     }
     let args: Vec<Node> = call.args().collect();
     let Some(index) = args.iter().position(|a| *a == arg) else { return };
-    let offset = usize::from(m.is_extension() && call.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression)));
+    let offset = ctx.model.receiver_parameters(call, m);
     let Some(param) = m.params.get(index + offset) else { return };
     let Some(invoke) = param.ty.def().filter(|d| d.is_delegate()).and_then(|d| d.invoke()) else { return };
     let expected = cslint_lint::semantic::relations::Found { member: invoke, owner: param.ty }.ty();
