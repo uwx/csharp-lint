@@ -7,13 +7,16 @@ A **C# linter and autofixer** written in Rust that reports the rules of the
 
 It parses, binds and analyzes projects itself: no .NET runtime, build or
 ReSharper installation takes part in a run. Projects must be restored, because
-types come from the referenced assemblies. Optional Roslyn analyzer execution
+types come from the referenced assemblies. Existing ReSharper `.DotSettings` and
+`.editorconfig` settings (severities, style options and naming rules) are read
+and layered with `.csharplintrc.json`. Optional Roslyn analyzer execution
 (`--analyzers` or `"analyzers": {"enabled": true}`) hosts the installed CoreCLR
-through `hostfxr` and runs project and custom analyzers.
+through `hostfxr` and runs project and custom analyzers, including their code
+fixes under `--fix-suggestions`.
 
 ## Status
 
-**Early.** 1475 of 1708 known rules are implemented. `csharp-lint rules` lists
+**Early.** 1676 of 1708 known rules are implemented. `csharp-lint rules` lists
 all of them and marks the implemented ones; configuring a rule that is not
 implemented prints a warning.
 
@@ -53,6 +56,8 @@ csharp-lint                       # solution or projects in the current director
 csharp-lint src/App/App.csproj    # one project
 csharp-lint --diff                # show safe fixes
 csharp-lint --fix                 # apply them
+csharp-lint --fix-suggestions     # also apply behavior-changing fixes
+csharp-lint --analyzers           # also run Roslyn analyzers via CoreCLR
 csharp-lint init                  # write a starter .csharplintrc.json
 ```
 
