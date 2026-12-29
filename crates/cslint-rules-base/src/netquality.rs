@@ -1,10 +1,10 @@
 //! The SDK's `CA` rules about collections, naming and ignored results.
 use cslint_lint::semantic::bind::Sym;
-use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, Special};
-use cslint_lint::semantic::ty::Ty;
+use cslint_lint::semantic::symbol::{Access, Attr, AttrValue, Const, Flags, MemberKind, MemberRef, Special, TypeRef};
+use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::{Check, Ctx, Safety, delete, replace};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 const TYPES: &[Kind] = &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration, Kind::InterfaceDeclaration, Kind::EnumDeclaration];
 
@@ -18,6 +18,25 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA2250"], kinds: &[Kind::IfStatement], run: cancellation_guard },
     Check { ids: &["CA2244"], kinds: &[Kind::InitializerExpression], run: duplicate_initializer },
     Check { ids: &["SymbolFromNotCopiedLocallyReferenceUsedWarning"], kinds: &[Kind::CompilationUnit], run: not_copied_local },
+    Check { ids: &["CA1505"], kinds: METRIC_DECLS, run: maintainability },
+    Check { ids: &["CA1506"], kinds: METRIC_DECLS, run: coupling },
+];
+
+const METRIC_DECLS: &[Kind] = &[
+    Kind::ClassDeclaration,
+    Kind::StructDeclaration,
+    Kind::RecordDeclaration,
+    Kind::InterfaceDeclaration,
+    Kind::EnumDeclaration,
+    Kind::DelegateDeclaration,
+    Kind::MethodDeclaration,
+    Kind::ConstructorDeclaration,
+    Kind::OperatorDeclaration,
+    Kind::ConversionOperatorDeclaration,
+    Kind::PropertyDeclaration,
+    Kind::IndexerDeclaration,
+    Kind::EventDeclaration,
+    Kind::VariableDeclarator,
 ];
 
 /// Names that differ from an earlier one only by case, one per group.

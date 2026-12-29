@@ -56,6 +56,31 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression],
         run: context_value,
     },
+    Check {
+        ids: &["InheritdocConsiderUsage"],
+        kinds: &[Kind::MethodDeclaration, Kind::PropertyDeclaration, Kind::IndexerDeclaration, Kind::EventDeclaration],
+        run: inheritdoc_usage,
+    },
+    Check {
+        ids: &["InternalOrPrivateMemberNotDocumented"],
+        kinds: &[
+            Kind::ClassDeclaration,
+            Kind::StructDeclaration,
+            Kind::RecordDeclaration,
+            Kind::InterfaceDeclaration,
+            Kind::EnumDeclaration,
+            Kind::DelegateDeclaration,
+            Kind::MethodDeclaration,
+            Kind::ConstructorDeclaration,
+            Kind::PropertyDeclaration,
+            Kind::IndexerDeclaration,
+            Kind::EventDeclaration,
+            Kind::VariableDeclarator,
+            Kind::OperatorDeclaration,
+            Kind::ConversionOperatorDeclaration,
+        ],
+        run: private_member_doc,
+    },
 ];
 
 /// Uses of a local, without its declaration.
