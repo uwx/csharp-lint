@@ -96,7 +96,6 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0074"], kinds: &[Kind::AssignmentExpression], run: compound_coalesce },
     Check { ids: &["IDE0078", "IDE0083"], kinds: &[Kind::PrefixUnaryExpression, Kind::BinaryExpression], run: patterns },
     Check { ids: &["IDE0082"], kinds: &[Kind::MemberAccessExpression], run: type_name },
-    Check { ids: &["IDE0320"], kinds: &[Kind::LambdaExpression, Kind::AnonymousMethodExpression], run: static_anonymous_function },
     Check { ids: &["IDE0370"], kinds: &[Kind::PostfixUnaryExpression], run: unnecessary_forgiving },
     Check { ids: &["IDE0410"], kinds: &[Kind::GotoStatement], run: labeled_jump },
     Check { ids: &["IDE0160", "IDE0161"], kinds: &[Kind::NamespaceDeclaration, Kind::FileScopedNamespaceDeclaration], run: namespace_style },
@@ -1791,18 +1790,6 @@ fn conditional_invoke(ctx: &mut Ctx, node: Node) {
             vec![replace(node, format!("{}?.Invoke{arguments};", callee.text()))],
         );
     }
-}
-
-fn static_anonymous_function(ctx: &mut Ctx, node: Node) {
-    if node.has_modifier("static")
-        || !ctx.project.info.lang_version.at_least(9)
-        || ctx.in_expression_tree(node)
-        || node.has(Kind::AttributeList)
-        || captures(ctx, node)
-    {
-        return;
-    }
-    ctx.report_fix("IDE0320", node, "This anonymous function captures nothing and can be static", Safety::Safe, vec![insert(node.start(), "static ")]);
 }
 
 fn unnecessary_forgiving(ctx: &mut Ctx, node: Node) {
