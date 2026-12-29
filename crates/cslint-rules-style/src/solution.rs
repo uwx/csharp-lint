@@ -609,6 +609,10 @@ fn field_modifiers(ctx: &mut Ctx, node: Node) {
 fn primary_parameters(ctx: &mut Ctx, node: Node) {
     let Some(list) = node.child(Field::Parameters) else { return };
     let Some(t) = ctx.model.type_at(node) else { return };
+    // Another partial declaration may be the one that uses the parameter.
+    if t.decls.get().is_some_and(|d| d.len() > 1) {
+        return;
+    }
     let params: Vec<Node> = list.find_all(Kind::Parameter).collect();
     for (index, p) in params.iter().enumerate() {
         let (Some(name), Some(local)) = (p.name(), ctx.model.declared(*p)) else { continue };

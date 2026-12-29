@@ -5900,7 +5900,7 @@ fn convert_closure_method_group(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.call(expr) else { return };
     // A method group must match the delegate: no omitted arguments, no discarded result.
     let Some(invoke) = ctx.model.converted(node).def().and_then(|d| d.invoke()) else { return };
-    if invoke.ty.is_void() != m.ty.is_void() {
+    if invoke.ty.is_void() != m.ty.is_void() || !m.ty.same(invoke.ty) && !ctx.project.implicit_reference(m.ty, invoke.ty) {
         return;
     }
     let extension = m.is_extension() && expr.expr().and_then(Node::expr).is_some_and(|r| !matches!(ctx.model.sym(r), Sym::Type(_)));

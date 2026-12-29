@@ -1657,10 +1657,13 @@ fn method_group(ctx: &mut Ctx, node: Node) {
     // Evaluating the receiver once instead of on every call must not matter.
     let steady = callee.is(Kind::Identifier)
         || callee.is(Kind::MemberAccessExpression) && callee.expr().is_some_and(|r| r.is(Kind::This) || matches!(ctx.model.sym(r), Sym::Type(_)));
+    let arg_types: Vec<Ty> = call.args().filter_map(Node::expr).map(|e| ctx.model.ty(e)).collect();
     let exact = m.params.len() == arguments.len()
-        && call.args().count() == arguments.len()
+        && arg_types.len() == arguments.len()
         && m.type_params.is_empty()
-        && call.args().zip(m.params).all(|(a, p)| a.expr().is_some_and(|e| ctx.model.ty(e).same(p.ty)));
+        && ctx.project.lookup(m.container.self_ty(), m.name).iter().any(|f| {
+            f.member.type_params.is_empty() && f.member.params.len() == arg_types.len() && f.member.params.iter().zip(&arg_types).all(|(p, t)| p.ty.same(*t))
+        });
     let Some(invoke) = ctx.model.converted(node).def().and_then(|d| d.invoke()) else { return };
     let converts = m.ty.is_void() == invoke.ty.is_void();
     if steady
@@ -2044,7 +2047,7 @@ fn shorter_cast_type_arg(ctx: &mut Ctx, node: Node) {
     if !source.is_known() || !target.is_known() || source.has_error() || target.has_error() || source.same(target) {
         return;
     }
-    if ctx.project.implicit(source, None, target).is_none() {
+    if !source.same(target) && !ctx.project.implicit_reference(source, target) {
         return;
     }
     let Some(lambda) = node.ancestors().find(|a| a.kind().is_lambda()) else { return };
