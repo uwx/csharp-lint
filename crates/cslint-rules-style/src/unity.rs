@@ -1,10 +1,16 @@
 //! ReSharper's rules for Unity projects. The library is recognized by its type names.
+use cslint_lint::semantic::bind::{LocalKind, Sym};
+use cslint_lint::semantic::symbol::Access as SymAccess;
 use cslint_lint::semantic::symbol::{Const, Flags, MemberKind, MemberRef, Special, TypeKind, TypeRef};
 use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::unity::{self, Message, derives, function, is_managed, is_object, is_serialized};
 use cslint_lint::usage::{Access, access_expression, access_of};
 use cslint_lint::{Check, Ctx, Safety, delete, insert, replace};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 const NAMES: &[Kind] = &[Kind::Identifier, Kind::GenericName];
 const CREATIONS: &[Kind] = &[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression];
@@ -87,6 +93,26 @@ pub const CHECKS: &[Check] = &[
         ids: &["Unity.BurstLoadingManagedType", "Unity.BurstLoadingStaticNotReadonly", "Unity.BurstWriteStaticField"],
         kinds: &[Kind::Identifier],
         run: burst_load,
+    },
+    Check { ids: &["Unity.Entities.AspectWrongFieldsType"], kinds: &[Kind::FieldDeclaration], run: aspect_fields },
+    Check {
+        ids: &["Unity.Entities.InconsistentModifiersForDotsInheritor", "Unity.Entities.MustBeStructForDotsInheritor"],
+        kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration],
+        run: dots_inheritor,
+    },
+    Check { ids: &["Unity.InefficientMultidimensionalArrayUsage"], kinds: &[Kind::VariableDeclarator, Kind::ElementAccessExpression], run: multidimensional },
+    Check { ids: &["Unity.PreferAddressByIdToGraphicsParams"], kinds: &[Kind::InvocationExpression], run: graphics_params },
+    Check {
+        ids: &[
+            "Unity.LoadSceneUnknownSceneName",
+            "Unity.LoadSceneUnexistingScene",
+            "Unity.LoadSceneWrongIndex",
+            "Unity.LoadSceneAmbiguousSceneName",
+            "Unity.LoadSceneDisabledSceneName",
+            "Unity.UnknownAnimatorStateName",
+        ],
+        kinds: &[Kind::InvocationExpression],
+        run: scene_and_animator,
     },
 ];
 
@@ -1081,6 +1107,493 @@ pub fn is_descriptive(namespace: &str, name: &str) -> bool {
         "UnityEngine" => !matches!(name, "ContextMenu" | "AddComponentMenu" | "RuntimeInitializeOnLoadMethodAttribute" | "CreateAssetMenuAttribute"),
         "UnityEngine.Serialization" | "Sirenix.OdinInspector" | "Unity.Burst" | "Unity.Collections" => true,
         _ => false,
+    }
+}
+
+fn dots_inheritor(ctx: &mut Ctx, node: Node) {
+    if !unity::is_unity(ctx.project) || !node.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration]) {
+        return;
+    }
+    let Some(t) = ctx.model.type_at(node) else { return };
+    if t.is_named("Unity.Entities", "IAspect") || t.is_named("Unity.Entities", "IJobEntity") || t.is_named("Unity.Entities", "ISystem") {
+        return;
+    }
+    let interfaces = ctx.project.all_interfaces(t.self_ty());
+    let has = |name: &str| interfaces.iter().any(|i| i.is_named("Unity.Entities", name, 0));
+    let aspect = has("IAspect");
+    let job = !aspect && has("IJobEntity");
+    let system = !aspect && !job && has("ISystem");
+    if !(aspect || job || system) {
+        return;
+    }
+    let Some(name) = node.name() else { return };
+    let must_readonly = aspect;
+    let must_partial = aspect || job || system;
+    let must_struct = !node.has(Kind::KwStruct);
+    let parent = if aspect {
+        "IAspect"
+    } else if job {
+        "IJobEntity"
+    } else {
+        "ISystem"
+    };
+    let missing_partial = must_partial && !node.has_modifier("partial");
+    let missing_readonly = must_readonly && !node.has_modifier("readonly");
+    if missing_partial || missing_readonly {
+        let keyword = node.find(Kind::KwClass).or_else(|| node.find(Kind::KwStruct)).or_else(|| node.find(Kind::KwRecord));
+        let mut add = String::new();
+        if missing_readonly && !must_struct {
+            add.push_str("readonly ");
+        }
+        if missing_partial {
+            add.push_str("partial ");
+        }
+        let at = if missing_readonly && !missing_partial {
+            node.modifiers().find(|m| m.text() == "partial").map_or_else(|| keyword.map(Node::start), |m| Some(m.start()))
+        } else {
+            keyword.map(Node::start)
+        };
+        let edits = if add.is_empty() { vec![] } else { at.map(|at| vec![insert(at, add)]).unwrap_or_default() };
+        let mut missing = Vec::new();
+        if missing_partial {
+            missing.push("partial");
+        }
+        if missing_readonly {
+            missing.push("readonly");
+        }
+        ctx.report_fix(
+            "Unity.Entities.InconsistentModifiersForDotsInheritor",
+            name,
+            format!("`{}` implements `{parent}` and must be `{}`", name.text(), missing.join("` and `")),
+            Safety::Suggestion,
+            edits,
+        );
+    }
+    if must_struct {
+        let edits = node.find(Kind::KwClass).map(|k| vec![replace(k, "struct")]).unwrap_or_default();
+        ctx.report_fix(
+            "Unity.Entities.MustBeStructForDotsInheritor",
+            name,
+            format!("`{}` implements `{parent}` and must be a struct", name.text()),
+            Safety::Suggestion,
+            edits,
+        );
+    }
+}
+
+fn aspect_fields(ctx: &mut Ctx, node: Node) {
+    if !unity::is_unity(ctx.project) {
+        return;
+    }
+    let Some(owner) = node.ancestors().find(|a| a.kind().is_type_declaration()) else { return };
+    let Some(t) = ctx.model.type_at(owner) else { return };
+    if t.is_named("Unity.Entities", "IAspect") {
+        return;
+    }
+    if !ctx.project.all_interfaces(t.self_ty()).iter().any(|i| i.is_named("Unity.Entities", "IAspect", 0)) {
+        return;
+    }
+    let Some(type_node) = node.find(Kind::VariableDeclaration).and_then(Node::ty) else { return };
+    let ty = ctx.model.ty(type_node);
+    let Some(d) = ty.def() else { return };
+    if d.kind != TypeKind::Struct || !ctx.project.all_interfaces(ty).iter().any(|i| i.is_named("Unity.Entities", "IComponentData", 0)) {
+        return;
+    }
+    let names: Vec<&str> = node.walk().filter(|n| n.is(Kind::VariableDeclarator)).filter_map(|d| d.name().map(Node::text)).collect();
+    for name in names {
+        ctx.report(
+            "Unity.Entities.AspectWrongFieldsType",
+            type_node,
+            format!("`{}`'s field `{name}` must be of type RefRW, RefRO, EnabledRefRW, EnabledRefRO, DynamicBuffer, or Entity", t.name),
+        );
+    }
+}
+
+fn is_multidimensional(ty: Ty) -> bool {
+    matches!(ty.kind, TyKind::Array(_, rank) if rank > 1)
+}
+
+fn multidimensional(ctx: &mut Ctx, node: Node) {
+    if !unity::is_unity(ctx.project) {
+        return;
+    }
+    if node.is(Kind::VariableDeclarator) {
+        multidimensional_declaration(ctx, node);
+    } else if node.is(Kind::ElementAccessExpression) {
+        multidimensional_access(ctx, node);
+    }
+}
+
+fn multidimensional_declaration(ctx: &mut Ctx, node: Node) {
+    let Some(decl) = node.parent().filter(|p| p.is(Kind::VariableDeclaration)) else { return };
+    let Some(owner) = decl.parent() else { return };
+    let is_field = owner.is(Kind::FieldDeclaration);
+    if !is_field && !owner.is(Kind::LocalDeclarationStatement) {
+        return;
+    }
+    let Some(ty_node) = decl.ty() else { return };
+    if !is_multidimensional(ctx.model.ty(ty_node)) {
+        return;
+    }
+    let value = node.child(Field::Value);
+    if value.is_some_and(|v| !v.is(Kind::ArrayCreationExpression)) {
+        return;
+    }
+    let target = if is_field {
+        let Some(m) = ctx.model.member_at(node) else { return };
+        if m.access != SymAccess::Private {
+            return;
+        }
+        Sym::Member(m)
+    } else {
+        let Some(l) = ctx.model.declared(node) else { return };
+        Sym::Local(l)
+    };
+    let Some(name) = node.name() else { return };
+    for (n, info) in ctx.model.nodes() {
+        if !n.is(Kind::Identifier) || n == name || info.sym != target {
+            continue;
+        }
+        let usage = access_expression(n);
+        if !usage.parent().is_some_and(|p| p.is(Kind::ElementAccessExpression) && p.expr() == Some(usage)) {
+            return;
+        }
+    }
+    ctx.report(
+        "Unity.InefficientMultidimensionalArrayUsage",
+        name,
+        "Accessing multidimensional arrays is inefficient. Use a jagged or one-dimensional array instead",
+    );
+}
+
+fn multidimensional_access(ctx: &mut Ctx, node: Node) {
+    let Some(qualifier) = node.expr().filter(|q| q.is_any(&[Kind::Identifier, Kind::MemberAccessExpression])) else { return };
+    let (ty, decl) = if let Some(l) = ctx.model.local(qualifier) {
+        if l.kind != LocalKind::Local {
+            return;
+        }
+        (l.ty, l.decl)
+    } else if let Some(m) = ctx.model.member(qualifier) {
+        if !m.is_field() || m.access != SymAccess::Private {
+            return;
+        }
+        let Some(decl) = m.decl else { return };
+        (m.ty, decl)
+    } else {
+        return;
+    };
+    if !is_multidimensional(ty) || !std::ptr::eq(decl.file(), ctx.file) || !decl.is(Kind::VariableDeclarator) {
+        return;
+    }
+    ctx.report(
+        "Unity.InefficientMultidimensionalArrayUsage",
+        node,
+        "Accessing multidimensional arrays is inefficient. Use a jagged or one-dimensional array instead",
+    );
+}
+
+fn graphics_params(ctx: &mut Ctx, node: Node) {
+    if !unity::is_unity(ctx.project) {
+        return;
+    }
+    let Some(m) = ctx.model.call(node) else { return };
+    let container = m.container;
+    if container.namespace != "UnityEngine"
+        || !matches!(container.name, "Animator" | "Shader" | "ComputeShader" | "Material" | "MaterialPropertyBlock" | "CommandBuffer")
+        || !m.is_method()
+        || !m.type_params.is_empty()
+        || !(m.name.starts_with("Get") || m.name.starts_with("Set") || m.name.starts_with("Has"))
+    {
+        return;
+    }
+    let mut found: Option<usize> = None;
+    for cand in container.members().named(m.name).iter().copied() {
+        if cand == m || !cand.is_method() || cand.type_params.len() != m.type_params.len() || !cand.ty.same(m.ty) || cand.params.len() != m.params.len() {
+            continue;
+        }
+        let mut pair = None;
+        let mut matches = true;
+        for (i, (sp, ip)) in m.params.iter().zip(cand.params).enumerate() {
+            if sp.ty.is_string() && ip.ty.special() == Special::Int32 {
+                if pair.is_some() {
+                    matches = false;
+                    break;
+                }
+                pair = Some(i);
+            } else if !sp.ty.same(ip.ty) || sp.by_ref() != ip.by_ref() {
+                matches = false;
+                break;
+            }
+        }
+        if !matches {
+            continue;
+        }
+        if let Some(i) = pair {
+            if found.is_some() {
+                return;
+            }
+            found = Some(i);
+        }
+    }
+    let Some(index) = found else { return };
+    let args: Vec<Node> = node.args().collect();
+    let arg = if args.iter().any(|a| a.name().is_some()) {
+        let Some(param) = m.params.get(index) else { return };
+        args.iter().find(|a| a.name().is_some_and(|n| n.text() == param.name)).copied()
+    } else {
+        args.get(index).copied()
+    };
+    let Some(expr) = arg.and_then(Node::expr) else { return };
+    let expr = expr.unparen();
+    if expr.is(Kind::InvocationExpression) && expr.expr().is_some_and(|e| e.text() == "nameof") {
+        return;
+    }
+    if expr.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) {
+        if ctx.model.local(expr).is_some() {
+            return;
+        }
+        if ctx.model.member(expr).is_some_and(|m| m.is_property() || m.is_event()) {
+            return;
+        }
+    }
+    let Some(name) = ctx.model.constant(expr).and_then(Const::as_str) else { return };
+    ctx.report("Unity.PreferAddressByIdToGraphicsParams", expr, format!("String based lookup of `{name}` is inefficient; cache the property ID"));
+}
+
+#[derive(Default)]
+struct UnityAssets {
+    scenes: Vec<String>,
+    scene_shorts: Vec<String>,
+    states: Vec<String>,
+    build_paths: Vec<String>,
+    build_disabled: Vec<String>,
+}
+
+thread_local! {
+    static ASSET_CACHE: RefCell<HashMap<PathBuf, Rc<UnityAssets>>> = RefCell::new(HashMap::new());
+}
+
+fn unity_assets(ctx: &Ctx) -> Rc<UnityAssets> {
+    let dir = &ctx.project.info.dir;
+    if let Some(found) = ASSET_CACHE.with(|cache| cache.borrow().get(dir).cloned()) {
+        return found;
+    }
+    let mut assets = UnityAssets::default();
+    let settings = dir.join("ProjectSettings").join("EditorBuildSettings.asset");
+    if let Ok(text) = std::fs::read_to_string(settings) {
+        parse_build_settings(&text, &mut assets);
+    }
+    let root = dir.join("Assets");
+    if root.is_dir() {
+        collect_assets(&root, &root, &mut assets, 0);
+    }
+    let assets = Rc::new(assets);
+    ASSET_CACHE.with(|cache| cache.borrow_mut().insert(dir.clone(), assets.clone()));
+    assets
+}
+
+fn parse_build_settings(text: &str, assets: &mut UnityAssets) {
+    let mut inside = false;
+    let mut enabled: Option<bool> = None;
+    let mut path: Option<String> = None;
+    let flush = |enabled: &mut Option<bool>, path: &mut Option<String>, assets: &mut UnityAssets| {
+        if let (Some(en), Some(p)) = (enabled.take(), path.take()) {
+            let p = asset_scene_path(p.trim().trim_matches('"'));
+            assets.build_paths.push(p.clone());
+            if !en {
+                assets.build_disabled.push(p);
+            }
+        } else {
+            *enabled = None;
+            *path = None;
+        }
+    };
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "m_Scenes:" {
+            inside = true;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if let Some(rest) = trimmed.strip_prefix("- ") {
+            flush(&mut enabled, &mut path, assets);
+            if let Some((key, value)) = rest.split_once(':') {
+                match key.trim() {
+                    "enabled" => enabled = Some(value.trim() == "1"),
+                    "path" => path = Some(value.trim().to_string()),
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        if indent <= 2 {
+            flush(&mut enabled, &mut path, assets);
+            break;
+        }
+        if let Some((key, value)) = trimmed.split_once(':') {
+            match key.trim() {
+                "enabled" => enabled = Some(value.trim() == "1"),
+                "path" => path = Some(value.trim().to_string()),
+                _ => {}
+            }
+        }
+    }
+    flush(&mut enabled, &mut path, assets);
+}
+
+fn asset_scene_path(path: &str) -> String {
+    let mut path = path.strip_prefix("Assets/").unwrap_or(path);
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".unity") || lower.ends_with(".scene") {
+        path = &path[..path.len() - 6];
+    }
+    path.to_string()
+}
+
+fn normalize_scene_path(path: &str) -> String {
+    if path.starts_with("Assets/") { asset_scene_path(path) } else { path.to_string() }
+}
+
+fn scene_short_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn collect_assets(dir: &Path, root: &Path, assets: &mut UnityAssets, depth: usize) {
+    if depth > 64 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        if name.starts_with('.') || name.ends_with('~') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_assets(&path, root, assets, depth + 1);
+            continue;
+        }
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else { continue };
+        if ext.eq_ignore_ascii_case("unity") || ext.eq_ignore_ascii_case("scene") {
+            let relative = path.strip_prefix(root).unwrap_or(&path);
+            let without = relative.with_extension("");
+            let parts: Vec<String> = without.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            let unity_path = parts.join("/");
+            if let Some(short) = without.file_name().and_then(|n| n.to_str()) {
+                assets.scene_shorts.push(short.to_string());
+            }
+            assets.scenes.push(unity_path);
+        } else if ext.eq_ignore_ascii_case("controller") {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                extract_animator_states(&text, &mut assets.states);
+            }
+        }
+    }
+}
+
+fn extract_animator_states(text: &str, states: &mut Vec<String>) {
+    let mut animator_doc = false;
+    for line in text.lines() {
+        if line.starts_with("--- !u!") {
+            animator_doc = line.contains("!u!1102") || line.contains("!u!1107");
+            continue;
+        }
+        if !animator_doc {
+            continue;
+        }
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("m_Name:") {
+            let name = rest.trim().trim_matches(|c| c == '"' || c == '\'');
+            if !name.is_empty() {
+                states.push(name.to_string());
+            }
+            animator_doc = false;
+        }
+    }
+}
+
+fn scene_presented(assets: &UnityAssets, name: &str) -> (bool, bool) {
+    let short_count = assets.build_paths.iter().filter(|p| scene_short_name(p) == name).count();
+    if short_count > 1 {
+        (true, true)
+    } else if short_count == 1 {
+        (true, false)
+    } else {
+        (assets.build_paths.iter().any(|p| p == name), false)
+    }
+}
+
+fn scene_disabled(assets: &UnityAssets, name: &str) -> bool {
+    assets.build_disabled.iter().any(|p| p == name || scene_short_name(p) == name)
+}
+
+fn scene_exists(assets: &UnityAssets, name: &str) -> bool {
+    assets.scene_shorts.iter().any(|s| s == name) || assets.scenes.iter().any(|p| p == name)
+}
+
+fn named_or_first_arg(node: Node, name: &str) -> Option<Node> {
+    let args: Vec<Node> = node.args().collect();
+    let named = args.iter().find(|a| a.name().is_some_and(|n| n.text() == name));
+    named.or_else(|| args.iter().find(|a| a.name().is_none())).and_then(|a| a.expr())
+}
+
+fn scene_and_animator(ctx: &mut Ctx, node: Node) {
+    if !unity::is_unity(ctx.project) {
+        return;
+    }
+    let Some(m) = ctx.model.call(node) else { return };
+    let scene_manager = m.container.is_named("UnityEngine.SceneManagement", "SceneManager") && m.name.starts_with("LoadScene");
+    let editor_scene_manager = m.container.is_named("UnityEditor.SceneManagement", "EditorSceneManager") && m.name == "OpenScene";
+    let animator = m.container.is_named("UnityEngine", "Animator") && m.name.starts_with("Play");
+    if !scene_manager && !editor_scene_manager && !animator {
+        return;
+    }
+    if animator {
+        let Some(arg) = named_or_first_arg(node, "stateName") else { return };
+        let expr = arg.unparen();
+        if !expr.kind().is_string_literal() {
+            return;
+        }
+        let Some(name) = ctx.model.constant(expr).and_then(Const::as_str) else { return };
+        let assets = unity_assets(ctx);
+        if !assets.states.iter().any(|s| s == name) {
+            ctx.report("Unity.UnknownAnimatorStateName", expr, format!("There is no animator state called `{name}` in the project"));
+        }
+        return;
+    }
+    let Some(arg) = named_or_first_arg(node, "sceneName") else { return };
+    let expr = arg.unparen();
+    if expr.kind().is_string_literal() {
+        let Some(text) = ctx.model.constant(expr).and_then(Const::as_str) else { return };
+        let scene = normalize_scene_path(text);
+        let assets = unity_assets(ctx);
+        if editor_scene_manager {
+            if !scene_exists(&assets, &scene) {
+                ctx.report("Unity.LoadSceneUnexistingScene", expr, format!("There is no scene `{scene}` in the project"));
+            }
+            return;
+        }
+        let (presented, ambiguous) = scene_presented(&assets, &scene);
+        if presented {
+            if scene_disabled(&assets, &scene) {
+                ctx.report("Unity.LoadSceneDisabledSceneName", expr, format!("The scene `{scene}` is disabled in the build settings"));
+            } else if ambiguous {
+                ctx.report("Unity.LoadSceneAmbiguousSceneName", expr, format!("More than one scene in the build settings is called `{scene}`"));
+            }
+        } else if scene_exists(&assets, &scene) {
+            ctx.report("Unity.LoadSceneUnknownSceneName", expr, format!("The scene `{scene}` exists but is not in the build settings"));
+        } else {
+            ctx.report("Unity.LoadSceneUnexistingScene", expr, format!("There is no scene `{scene}` in the project"));
+        }
+    } else if scene_manager && expr.is(Kind::IntegerLiteral) {
+        let Some(value) = ctx.model.constant(expr).and_then(Const::as_int) else { return };
+        let assets = unity_assets(ctx);
+        if value >= assets.build_paths.len() as i128 {
+            ctx.report("Unity.LoadSceneWrongIndex", expr, format!("The build settings have no scene at index {value}"));
+        }
     }
 }
 
