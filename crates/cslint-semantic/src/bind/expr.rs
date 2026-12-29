@@ -404,6 +404,14 @@ impl Binder {
         if arity == 0 {
             match self.find_local(name) {
                 Some(Entry::Local(l)) => {
+                    // A primary constructor parameter is hidden by a member of the same name outside initializers.
+                    let primary = l.decl.parent().and_then(Node::parent).is_some_and(|p| p.kind().is_type_declaration());
+                    let initializer = node.ancestors().any(|a| a.is(Kind::FieldDeclaration));
+                    if primary && !initializer {
+                        if let Some(found) = self.find_member(name) {
+                            return self.found(node, &found, &type_args);
+                        }
+                    }
                     self.set(node, l.ty, Sym::Local(l));
                     self.set_constant(node, l.constant.clone());
                     return l.ty;
