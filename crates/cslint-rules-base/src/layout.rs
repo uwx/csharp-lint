@@ -35,6 +35,80 @@ pub const CHECKS: &[Check] = &[
     },
 ];
 
+fn tabs_outside_indent(ctx: &mut Ctx, _: Node) {
+    let text = ctx.file.text.as_str();
+    if text.lines().any(|line| line.starts_with('\t')) {
+        return;
+    }
+    let mut line_start = 0usize;
+    for line in text.split_inclusive('\n') {
+        let indent_end = line.find(|c: char| c != ' ' && c != '\t').unwrap_or(line.len());
+        for (i, c) in line[indent_end..].char_indices() {
+            if c == '\t' {
+                let at = (line_start + indent_end + i) as u32;
+                ctx.report("TabsOutsideIndent", at..at + 1, "A tab is not allowed outside indentation");
+            }
+        }
+        line_start += line.len();
+    }
+}
+
+fn bad_parens(ctx: &mut Ctx, node: Node) {
+    if node.is_single_line() || !node.parent().is_some_and(|p| p.is(Kind::RecordDeclaration)) {
+        return;
+    }
+    let Some(open) = node.find(Kind::LParen) else { return };
+    if let Some(first) = node.first_named().filter(|f| same_line(ctx, open, *f)) {
+        ctx.report("BadParensLineBreaks", first.range(), "A split list starts on the line after `(`");
+    }
+}
+
+fn bad_list(ctx: &mut Ctx, node: Node) {
+    let enum_list = node.is(Kind::EnumDeclaration);
+    if !enum_list && node.is_single_line() {
+        return;
+    }
+    let commas: Vec<Node> = if enum_list { node.walk().filter(|n| n.is(Kind::Comma)).collect() } else { node.find_all(Kind::Comma).collect() };
+    for comma in commas {
+        let Some(next) = comma.next_leaf() else { continue };
+        if same_line(ctx, comma, next) {
+            let at = comma.end()..next.start();
+            ctx.report("BadListLineBreaks", at, "A comma in a list starts a new line");
+        }
+    }
+}
+
+fn bad_linq(ctx: &mut Ctx, node: Node) {
+    let Some(into) = node.leaves().find(|l| l.text() == "into") else { return };
+    let Some(prev) = into.prev_leaf() else { return };
+    if same_line(ctx, prev, into) {
+        ctx.report("BadLinqLineBreaks", prev.end()..into.start(), "`into` starts a new query clause on its own line");
+    }
+}
+
+fn complexity_overflow(ctx: &mut Ctx, node: Node) {
+    let Some(body) = node.body() else { return };
+    let branches = body
+        .walk()
+        .filter(|n| {
+            n.is_any(&[
+                Kind::IfStatement,
+                Kind::ForStatement,
+                Kind::ForeachStatement,
+                Kind::WhileStatement,
+                Kind::DoStatement,
+                Kind::SwitchSection,
+                Kind::CatchClause,
+                Kind::ConditionalExpression,
+            ]) || n.is(Kind::BinaryExpression) && matches!(n.op(), "&&" | "||" | "??")
+        })
+        .count();
+    if branches > 20 {
+        let at = node.name().unwrap_or_else(|| node.first_leaf());
+        ctx.report("FunctionComplexityOverflow", at.range(), "The function body is too complex to analyze precisely");
+    }
+}
+
 fn covers(ctx: &Ctx, what: &str) -> bool {
     ctx.option("csharp_new_line_before_open_brace").is_none_or(|v| v.split(',').map(str::trim).any(|v| v == "all" || v == what))
 }

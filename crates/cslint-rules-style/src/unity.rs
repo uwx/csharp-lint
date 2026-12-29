@@ -55,6 +55,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.UnknownTag"], kinds: &[Kind::InvocationExpression, Kind::BinaryExpression, Kind::AssignmentExpression], run: unknown_tag },
     Check { ids: &["Unity.UnknownLayer"], kinds: &[Kind::InvocationExpression], run: unknown_layer },
     Check { ids: &["Unity.UnknownInputAxes"], kinds: &[Kind::InvocationExpression], run: unknown_input_axis },
+    Check { ids: &["MISMATCHED_ASMDEF_FILENAME"], kinds: &[Kind::CompilationUnit], run: mismatched_asmdef },
     Check { ids: &["Unity.DuplicateShortcut"], kinds: &[Kind::CompilationUnit], run: shortcuts },
     Check { ids: &["Unity.PerformanceCriticalCodeCameraMain", "Unity.PerformanceCriticalCodeInvocation"], kinds: NAMES, run: frequent_calls },
     Check {
@@ -687,6 +688,45 @@ fn attributes(ctx: &mut Ctx, node: Node) {
             }
         }
         _ => {}
+    }
+}
+
+fn mismatched_asmdef(ctx: &mut Ctx, _: Node) {
+    if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
+        return;
+    }
+    let root = &ctx.project.info.dir;
+    if !root.join("ProjectSettings").join("ProjectVersion.txt").is_file() {
+        return;
+    }
+    let mut pending = vec![root.clone()];
+    let mut mismatches = Vec::new();
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|n| n == "obj" || n == "Library" || n == "Temp") {
+                    continue;
+                }
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("asmdef")) {
+                let Some(name) = std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                    .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_string))
+                else {
+                    continue;
+                };
+                let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                if stem != name {
+                    mismatches.push(name);
+                }
+            }
+        }
+    }
+    for name in mismatches {
+        ctx.report("MISMATCHED_ASMDEF_FILENAME", ctx.file.root().first_leaf().range(), format!("The file name does not match the assembly name `{name}`"));
     }
 }
 
