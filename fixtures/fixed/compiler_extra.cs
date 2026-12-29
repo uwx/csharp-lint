@@ -1,4 +1,4 @@
-// rules: CS8644 CS9094 CS9097 CS9204 CS9268 CS9270
+// rules: CS8644 CS9094 CS9095 CS9097 CS9204 CS9268 CS9270
 #nullable enable
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -11,6 +11,7 @@ ref struct S2 { public S S; }
 public class RefArg
 {
     static unsafe void M(ref S p1, ref S2 p2) { p2 = Inner(ref p1); }
+    static unsafe void M2(ref S2 p2, ref S2 q) { q = Inner(ref p2.S); }
     static S2 Inner(ref S s) => default;
 }
 public class RefAssign

@@ -1,5 +1,6 @@
 //! Compiler warnings about single expressions and declarations.
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
+use cslint_lint::semantic::relations::Found;
 use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind};
 use cslint_lint::semantic::ty::{Ann, Ty, TyKind};
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
@@ -16,7 +17,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS1072", "CS1633", "CS1634", "CS1635", "CS1695", "CS1696", "CS1697", "CS1692"], kinds: &[Kind::CompilationUnit], run: pragmas },
     Check { ids: &["CS1592"], kinds: &[Kind::CompilationUnit], run: include_xml },
     Check { ids: &["CS8644"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: base_interface_nullability },
-    Check { ids: &["CS9094"], kinds: &[Kind::AssignmentExpression], run: ref_argument_return },
+    Check { ids: &["CS9094", "CS9095"], kinds: &[Kind::AssignmentExpression], run: ref_argument_return },
     Check { ids: &["CS9097"], kinds: &[Kind::AssignmentExpression], run: ref_assign_escape },
     Check { ids: &["CS9208"], kinds: &[Kind::CollectionExpression], run: collection_span },
     Check { ids: &["CS9269"], kinds: &[Kind::Attribute], run: unscoped_ref },
@@ -57,6 +58,8 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS0657", "CS0658", "CS1645", "CS8371"], kinds: &[Kind::AttributeList], run: attribute_target },
     Check { ids: &["CS0435", "CS0437"], kinds: &[Kind::CompilationUnit], run: conflicting_names },
     Check { ids: &["CS8020"], kinds: &[Kind::CompilationUnit], run: unused_extern_aliases },
+    Check { ids: &["CS8018"], kinds: &[Kind::CompilationUnit], run: doc_crefs },
+    Check { ids: &["CS8029"], kinds: &[Kind::CompilationUnit], run: long_local_names },
 ];
 
 /// The code of `#pragma` directives, with positions.
@@ -1289,10 +1292,9 @@ fn ref_argument_return(ctx: &mut Ctx, node: Node) {
             continue;
         }
         let Some(value) = arg.expr() else { continue };
-        if value.unparen().is(Kind::MemberAccessExpression) {
-            continue;
-        }
-        let Some(parameter) = root_parameter(ctx, value) else { continue };
+        let inner = value.unparen();
+        let member = inner.is(Kind::MemberAccessExpression);
+        let Some(parameter) = root_parameter(ctx, inner) else { continue };
         if !unscoped_parameter(parameter) {
             continue;
         }
@@ -1302,7 +1304,23 @@ fn ref_argument_return(ctx: &mut Ctx, node: Node) {
         };
         let scoped = callee.is_some_and(|p| p.decl.is_some_and(|d| d.has_modifier("scoped")) || p.flags.has(Flags::SCOPED));
         if !scoped {
-            ctx.report("CS9094", value, format!("`{}` can only be returned in a `return` statement, not through a `ref` parameter", parameter.name));
+            if member {
+                let mut receiver = inner;
+                while receiver.is(Kind::MemberAccessExpression) {
+                    let Some(next) = receiver.expr() else { break };
+                    receiver = next.unparen();
+                }
+                ctx.report(
+                    "CS9095",
+                    receiver,
+                    format!(
+                        "This returns by reference a member of `{}` through a ref parameter; it can only safely be returned in a return statement",
+                        parameter.name
+                    ),
+                );
+            } else {
+                ctx.report("CS9094", value, format!("`{}` can only be returned in a `return` statement, not through a `ref` parameter", parameter.name));
+            }
         }
     }
 }
@@ -1396,7 +1414,7 @@ fn collection_span(ctx: &mut Ctx, node: Node) {
     ctx.report("CS9208", node, "This collection expression may allocate an array on the heap");
 }
 
-fn supports_updated_escape_rules(ctx: &Ctx) -> bool {
+pub(crate) fn supports_updated_escape_rules(ctx: &Ctx) -> bool {
     if ctx.project.info.lang_version.at_least(11) {
         return true;
     }
@@ -1423,5 +1441,246 @@ fn intercepts_location(ctx: &mut Ctx, node: Node) {
         && args[1..].iter().all(|a| ctx.model.constant(*a).and_then(Const::as_int).is_some())
     {
         ctx.report("CS9270", node, "This old form of `[InterceptsLocation]` is not supported; use `InterceptableLocation`");
+    }
+}
+
+/// `cref` parameters that name a nested type of a generic type without qualifying it.
+fn doc_crefs(ctx: &mut Ctx, root: Node) {
+    if !ctx.project.info.documentation {
+        return;
+    }
+    let file = ctx.file;
+    let mut comments = file.comments.iter().filter(|c| c.doc).peekable();
+    let mut leaf = Some(root.first_leaf());
+    while let Some(first) = comments.next() {
+        let mut end = first.end;
+        while let Some(c) =
+            comments.next_if(|c| !first.block && !c.block && file.slice(end..c.start).trim().is_empty() && file.slice(end..c.start).matches('\n').count() <= 1)
+        {
+            end = c.end;
+        }
+        while let Some(l) = leaf.filter(|l| l.start() < end) {
+            leaf = l.next_leaf();
+        }
+        let owner = leaf.and_then(|l| {
+            l.ancestors()
+                .chain([l])
+                .filter(|a| a.start() == l.start())
+                .find(|a| (a.kind().is_member_declaration() || a.kind().is_type_declaration()) && a.start() >= end)
+        });
+        let Some(owner) = owner else { continue };
+        let text = file.slice(first.start..end);
+        let mut at = 0;
+        while let Some(rel) = text[at..].find("cref=") {
+            let key = at + rel;
+            let rest = &text[key + 5..];
+            let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+                at = key + 5;
+                continue;
+            };
+            let start = key + 6;
+            let Some(len) = rest[1..].find(quote) else { break };
+            cref_parameters(ctx, owner, first.start + start as u32, &text[start..start + len]);
+            at = start + len + 1;
+        }
+    }
+}
+
+fn cref_parameters(ctx: &mut Ctx, owner: Node, at: u32, text: &str) {
+    let Some(open) = text.find('(') else { return };
+    let Some(close) = text.rfind(')').filter(|c| *c > open) else { return };
+    let before = &text[..open];
+    let (path, member) = match before.rsplit_once('.') {
+        Some((path, member)) => (Some(path), member),
+        None => (None, before),
+    };
+    let scope = ctx.model.type_at(owner).or_else(|| ctx.model.enclosing_type(owner));
+    let env = ctx.project.env(owner, scope);
+    let owner_ty = match path {
+        Some(path) => resolve_cref_type(ctx, env, path).and_then(Ty::def),
+        None => scope,
+    };
+    let Some(owner_ty) = owner_ty else { return };
+    let member = member.split('{').next().unwrap_or(member);
+    let candidates: Vec<MemberRef> = owner_ty.members().named(member).iter().copied().filter(|m| m.is_method()).collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let inner = &text[open + 1..close];
+    let mut ranges = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (i, c) in inner.char_indices() {
+        match c {
+            '{' | '(' | '[' => depth += 1,
+            '}' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                ranges.push((start, i));
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if !inner.trim().is_empty() {
+        ranges.push((start, inner.len()));
+    }
+    let explicit_generic = path.is_some_and(|p| p.contains('{'));
+    let mut nested = None;
+    let mut types = Vec::new();
+    for (s, e) in &ranges {
+        let raw = inner[*s..*e].trim();
+        if raw.is_empty() {
+            return;
+        }
+        let offset = inner[*s..*e].find(raw).unwrap_or(0);
+        let base = open + 1 + s + offset;
+        types.push(resolve_cref_type(ctx, env, raw));
+        if nested.is_none() && contains_unqualified_nested(ctx, env, raw) {
+            nested = Some(base..base + raw.len());
+        }
+    }
+    let Some(range) = nested else { return };
+    let resolves = candidates.iter().any(|m| {
+        m.params.len() == types.len()
+            && m.params.iter().zip(&types).all(|(p, t)| {
+                let expected = Found { member: m, owner: owner_ty.self_ty() }.map(p.ty);
+                t.is_some_and(|t| t.bare().same(expected.bare()))
+            })
+    });
+    if !resolves || explicit_generic {
+        let start = at + range.start as u32;
+        ctx.report("CS8018", start..start + range.len() as u32, "Within `cref`, a nested type of a generic type needs its outer type");
+    }
+}
+
+fn resolve_cref_type(ctx: &Ctx, env: cslint_lint::semantic::world::Env<'_>, text: &str) -> Option<Ty> {
+    let mut text = text.trim();
+    loop {
+        if let Some(rest) = text.strip_suffix("[]") {
+            text = rest.trim();
+        } else if let Some(rest) = text.strip_suffix('?') {
+            text = rest.trim();
+        } else if let Some(rest) = text.strip_suffix('*') {
+            text = rest.trim();
+        } else {
+            break;
+        }
+    }
+    let text = text.strip_prefix("global::").unwrap_or(text);
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            '.' if depth == 0 => {
+                parts.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    fn parse(s: &str) -> (&str, usize) {
+        match s.split_once('{') {
+            Some((name, rest)) => {
+                let body = rest.trim_end_matches('}').trim();
+                (name.trim(), if body.is_empty() { 0 } else { body.split(',').count() })
+            }
+            None => (s.trim(), 0),
+        }
+    }
+    let (name, arity) = parse(parts[0]);
+    let mut ty = match env.simple(ctx.file, name, arity) {
+        Some(cslint_lint::semantic::world::Named::Type(t)) => t,
+        Some(cslint_lint::semantic::world::Named::Param(p)) => return Some(Ty::param(p)),
+        _ => return None,
+    };
+    for part in &parts[1..] {
+        let (name, arity) = parse(part);
+        ty = ty.nested().iter().copied().find(|t| t.name == name && t.arity == arity)?;
+    }
+    Some(ty.self_ty())
+}
+
+fn contains_unqualified_nested(ctx: &Ctx, env: cslint_lint::semantic::world::Env<'_>, text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut qualified = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b'.' {
+            qualified = true;
+            i += 1;
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' || b == b'@' {
+            let start = i;
+            if b == b'@' {
+                i += 1;
+            }
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let name = text[start..i].trim_start_matches('@');
+            if !qualified && !matches!(name, "ref" | "out" | "in" | "params" | "scoped") {
+                let rest = text[i..].trim_start();
+                let arity = rest.strip_prefix('{').map_or(0, |after| {
+                    let body = after.split('}').next().unwrap_or("").trim();
+                    if body.is_empty() { 0 } else { body.split(',').count() }
+                });
+                if let Some(cslint_lint::semantic::world::Named::Type(t)) = env.simple(ctx.file, name, arity) {
+                    if std::iter::successors(Some(t), |t| t.container).skip(1).any(|t| t.arity > 0) {
+                        return true;
+                    }
+                }
+            }
+            qualified = false;
+        } else {
+            qualified = false;
+            i += 1;
+        }
+    }
+    false
+}
+
+/// Local names that the Windows PDB cannot store.
+fn long_local_names(ctx: &mut Ctx, _: Node) {
+    let properties = &ctx.project.info.properties;
+    let debug_type = properties.get("debugtype").map_or("", String::as_str).to_ascii_lowercase();
+    if !matches!(debug_type.as_str(), "full" | "pdbonly") {
+        return;
+    }
+    if matches!(properties.get("debugsymbols").map(String::as_str).map(str::to_ascii_lowercase).as_deref(), Some("false" | "0" | "no" | "off")) {
+        return;
+    }
+    let locals: Vec<_> = ctx
+        .model
+        .locals()
+        .filter(|l| std::ptr::eq(l.decl.file(), ctx.file))
+        .filter(|l| {
+            matches!(
+                l.kind,
+                LocalKind::Local
+                    | LocalKind::Const
+                    | LocalKind::Foreach
+                    | LocalKind::Using
+                    | LocalKind::Catch
+                    | LocalKind::Pattern
+                    | LocalKind::Out
+                    | LocalKind::Range
+                    | LocalKind::Deconstruction
+                    | LocalKind::Fixed
+            )
+        })
+        .filter(|l| l.name.len() > 2046)
+        .collect();
+    for l in locals {
+        ctx.report("CS8029", l.decl, "This local name is too long for the debug information");
     }
 }

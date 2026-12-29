@@ -30,6 +30,8 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS8947", "CS8971", "CS9125"], kinds: &[Kind::Attribute], run: attributes },
     Check { ids: &["CS9042"], kinds: &[Kind::PropertyDeclaration, Kind::VariableDeclarator], run: obsolete_required },
     Check { ids: &["CS9209"], kinds: &[Kind::CollectionExpression], run: spread_to_span },
+    Check { ids: &["CS9073"], kinds: &[Kind::CompilationUnit], run: delegate_target_scoped },
+    Check { ids: &["CS9074"], kinds: &[Kind::MethodDeclaration], run: scoped_contracts },
 ];
 
 /// `foreach` looks for `GetEnumerator` first and falls back to `IEnumerable`.
@@ -473,5 +475,169 @@ fn spread_to_span(ctx: &mut Ctx, node: Node) {
     let span = target.is_named("System", "Span", 1) || target.is_named("System", "ReadOnlySpan", 1);
     if span && node.has(Kind::SpreadElement) {
         ctx.report("CS9209", node, "This may allocate an array on the heap");
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    None,
+    Value,
+    Ref,
+}
+
+fn ref_like(ty: Ty) -> bool {
+    ty.strip_nullable().def().is_some_and(|d| d.flags.has(Flags::REF_LIKE))
+}
+
+fn has_unscoped_param(p: &Param) -> bool {
+    p.attributes.iter().any(|a| a.is("UnscopedRefAttribute"))
+        || p.decl.is_some_and(|d| d.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute)).any(|a| attribute_is(a, "UnscopedRef")))
+}
+
+fn has_unscoped_node(node: Node) -> bool {
+    node.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute)).any(|a| attribute_is(a, "UnscopedRef"))
+}
+
+fn param_scope(p: &Param, updated: bool) -> Scope {
+    let scoped = p.flags.has(Flags::SCOPED) || p.decl.is_some_and(|d| d.has_modifier("scoped"));
+    let mut scope = if scoped {
+        if p.by_ref() { Scope::Ref } else { Scope::Value }
+    } else if p.flags.has(Flags::OUT) && updated {
+        Scope::Ref
+    } else if p.is_params() && ref_like(p.ty) {
+        Scope::Value
+    } else {
+        Scope::None
+    };
+    if has_unscoped_param(p) && updated && scope != Scope::None {
+        scope = Scope::None;
+    }
+    scope
+}
+
+fn node_scope(node: Node, updated: bool) -> Scope {
+    let by_ref = node.has_modifier("ref") || node.has_modifier("in") || node.has_modifier("out");
+    let scoped = node.has_modifier("scoped");
+    let mut scope = if scoped {
+        if by_ref { Scope::Ref } else { Scope::Value }
+    } else if node.has_modifier("out") && updated {
+        Scope::Ref
+    } else {
+        Scope::None
+    };
+    if has_unscoped_node(node) && updated && scope != Scope::None {
+        scope = Scope::None;
+    }
+    scope
+}
+
+fn scoped_mismatch(base: (Scope, bool), own: (Scope, bool)) -> bool {
+    if base.0 == own.0 { base.1 != own.1 && own.1 } else { base.0 != Scope::None }
+}
+
+fn requires_scoped_check(updated: bool, params: &[Param], types: &[Ty], result: Ty, ref_return: bool) -> bool {
+    if params.iter().zip(types).any(|(p, ty)| {
+        let scope = param_scope(p, updated);
+        ((scope == Scope::None && p.flags.has(Flags::REF)) || (scope == Scope::Ref && p.flags.has(Flags::OUT))) && ref_like(*ty)
+    }) {
+        return true;
+    }
+    let required = if ref_like(result) || ref_return {
+        1
+    } else if params.iter().zip(types).any(|(p, ty)| p.flags.any(Flags::REF | Flags::OUT) && ref_like(*ty)) {
+        2
+    } else {
+        return false;
+    };
+    let ref_params = params.iter().filter(|p| p.by_ref()).count();
+    ref_params >= required || params.iter().zip(types).any(|(p, ty)| !p.by_ref() && ref_like(*ty))
+}
+
+fn delegate_invoke(ctx: &Ctx, node: Node) -> Option<(MemberRef, Vec<Ty>)> {
+    let TyKind::Named(d, args) = ctx.model.converted(node).kind else { return None };
+    let invoke = d.invoke()?;
+    let types = invoke.params.iter().map(|p| cslint_lint::semantic::relations::substitute(p.ty, d, args)).collect();
+    Some((invoke, types))
+}
+
+/// A lambda or method group whose scoped parameters do not match the delegate.
+fn delegate_target_scoped(ctx: &mut Ctx, root: Node) {
+    if super::compiler_checks::supports_updated_escape_rules(ctx) {
+        return;
+    }
+    let updated = false;
+    let mut found = Vec::new();
+    for n in root.walk() {
+        if n.kind().is_lambda() {
+            let Some((invoke, types)) = delegate_invoke(ctx, n) else { continue };
+            let own: Vec<Node> = n.params().collect();
+            if own.len() != invoke.params.len() || !requires_scoped_check(updated, invoke.params, &types, invoke.ty, invoke.flags.has(Flags::REF_RETURN)) {
+                continue;
+            }
+            if own.iter().zip(invoke.params.iter()).any(|(param, base)| {
+                scoped_mismatch((param_scope(base, updated), has_unscoped_param(base)), (node_scope(*param, updated), has_unscoped_node(*param)))
+            }) {
+                found.push(n);
+            }
+            continue;
+        }
+        if !n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) {
+            continue;
+        }
+        if n.parent().is_some_and(|p| p.is(Kind::MemberAccessExpression) && p.name() == Some(n) || p.is(Kind::InvocationExpression) && p.expr() == Some(n)) {
+            continue;
+        }
+        let Some(m) = ctx.model.member(n).filter(|m| m.kind == MemberKind::Method && m.type_params.is_empty() && !m.is_extension()) else { continue };
+        let Some((invoke, types)) = delegate_invoke(ctx, n) else { continue };
+        if m.params.len() != invoke.params.len() || !requires_scoped_check(updated, invoke.params, &types, invoke.ty, invoke.flags.has(Flags::REF_RETURN)) {
+            continue;
+        }
+        if m.params
+            .iter()
+            .zip(invoke.params.iter())
+            .any(|(own, base)| scoped_mismatch((param_scope(base, updated), has_unscoped_param(base)), (param_scope(own, updated), has_unscoped_param(own))))
+        {
+            found.push(n);
+        }
+    }
+    found.sort_by_key(|n| n.id());
+    found.dedup_by_key(|n| n.id());
+    for n in found {
+        ctx.report("CS9073", n, "The `scoped` modifier of a parameter does not match the delegate target");
+    }
+}
+
+/// An override or implementation whose scoped parameters do not match its contract.
+fn scoped_contracts(ctx: &mut Ctx, node: Node) {
+    if super::compiler_checks::supports_updated_escape_rules(ctx) {
+        return;
+    }
+    let Some(m) = ctx.model.member_at(node).filter(|m| m.kind == MemberKind::Method) else { return };
+    let updated = false;
+    let overridden: Vec<_> = ctx.project.overridden(m).into_iter().collect();
+    let bases = if !overridden.is_empty() { overridden } else { ctx.project.implemented(m) };
+    for b in bases {
+        let base = b.member;
+        let types: Vec<Ty> = base.params.iter().map(|p| b.map(p.ty)).collect();
+        if base.params.len() != m.params.len() || !requires_scoped_check(updated, base.params, &types, b.map(base.ty), base.flags.has(Flags::REF_RETURN)) {
+            continue;
+        }
+        if m.params
+            .iter()
+            .zip(base.params.iter())
+            .any(|(own, base)| scoped_mismatch((param_scope(base, updated), has_unscoped_param(base)), (param_scope(own, updated), has_unscoped_param(own))))
+        {
+            let at = m.params.iter().zip(base.params.iter()).find_map(|(own, base)| {
+                scoped_mismatch((param_scope(base, updated), has_unscoped_param(base)), (param_scope(own, updated), has_unscoped_param(own)))
+                    .then(|| own.decl.and_then(Node::name))
+                    .flatten()
+            });
+            ctx.report(
+                "CS9074",
+                at.or_else(|| node.name()).unwrap_or(node),
+                "The `scoped` modifier of a parameter does not match the overridden or implemented member",
+            );
+            break;
+        }
     }
 }
