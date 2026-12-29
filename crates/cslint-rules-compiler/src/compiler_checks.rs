@@ -865,7 +865,25 @@ fn primary_parameters(ctx: &mut Ctx, node: Node) {
                     .take_while(|a| *a != node)
                     .any(|a| a.is_any(&[Kind::BaseList, Kind::FieldDeclaration]) || a.child(Field::Value).is_some_and(|v| v.contains(*u)))
             });
-            for u in inside {
+            // The binder may already have chosen the inherited member.
+            let bound_to_member: Vec<Node> = ctx
+                .model
+                .nodes()
+                .filter(|(n, _)| {
+                    n.is(Kind::Identifier)
+                        && n.text() == local.name
+                        && node.contains(*n)
+                        && ctx.model.local(*n).is_none()
+                        && ctx.model.member(*n).is_some()
+                        && !n.parent().is_some_and(|p| p.name() == Some(*n))
+                        && !n
+                            .ancestors()
+                            .take_while(|a| *a != node)
+                            .any(|a| a.is_any(&[Kind::BaseList, Kind::FieldDeclaration]) || a.child(Field::Value).is_some_and(|v| v.contains(*n)))
+                })
+                .map(|(n, _)| n)
+                .collect();
+            for u in inside.into_iter().chain(bound_to_member) {
                 ctx.report("CS9179", u, format!("This is the inherited `{}`, not the parameter", local.name));
             }
             uses = outside;
