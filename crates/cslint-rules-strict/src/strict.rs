@@ -3359,6 +3359,11 @@ fn return_type_not_nullable(ctx: &mut Ctx, node: Node) {
     if !all_nonnull {
         return;
     }
+    let inherited_nullable = ctx.project.overridden(m).is_some_and(|f| f.member.ty.ann == Ann::Nullable || member_jb_nullness(f.member) == Some(false))
+        || ctx.project.implemented(m).iter().any(|f| f.member.ty.ann == Ann::Nullable || member_jb_nullness(f.member) == Some(false));
+    if inherited_nullable {
+        return;
+    }
     let Some(ty_node) = node.ty() else { return };
     let text = ty_node.text();
     if let Some(idx) = text.rfind('?') {
