@@ -222,7 +222,7 @@ fn fits_lambda(ctx: &Ctx, e: Node) -> bool {
         // `is null` is the only pattern that an expression without patterns can say as well.
         Kind::IsPatternExpression => !n.right().is_some_and(|p| matches!(p.text(), "null" | "not null")),
         Kind::IsExpression | Kind::DeclarationPattern | Kind::VarPattern | Kind::TypePattern | Kind::RecursivePattern | Kind::ListPattern => true,
-        Kind::Argument => n.has_modifier("out") || n.has_modifier("ref"),
+        Kind::Argument => n.has_modifier("ref") || n.has_modifier("out") && !n.expr().is_some_and(|e| e.unparen().text() == "_"),
         Kind::Identifier => ctx.model.local(n).is_some_and(|l| l.decl.has_modifier("ref") || l.decl.has_modifier("out") || l.decl.has_modifier("in")),
         _ => false,
     })

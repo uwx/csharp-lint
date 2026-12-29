@@ -204,6 +204,7 @@ fn natural_type(ctx: &Ctx, value: Node) -> Option<Ty> {
 pub fn common_type(ctx: &Ctx, values: &[Node]) -> Option<Ty> {
     let flexible = |n: Node| {
         let n = n.unparen();
+        let n = if n.is(Kind::PostfixUnaryExpression) && n.op() == "!" { n.expr().map_or(n, Node::unparen) } else { n };
         n.is_any(&[Kind::NullLiteral, Kind::ThrowExpression]) || n.is(Kind::DefaultExpression) && n.ty().is_none()
     };
     let converts = |v: Node, from: Ty, to: Ty| from.same(to) || ctx.project.implicit(from, ctx.model.constant(v), to).is_some();

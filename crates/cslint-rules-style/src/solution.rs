@@ -271,7 +271,8 @@ fn member(ctx: &mut Ctx, node: Node) {
         }
         return;
     }
-    let narrowable = !matches!(m.kind, MemberKind::Constructor | MemberKind::Operator | MemberKind::Conversion);
+    let narrowable =
+        !matches!(m.kind, MemberKind::Operator | MemberKind::Conversion) && (m.kind != MemberKind::Constructor || ctx.usage.ty(m.container).mentions > 0);
     if u.outside == 0 && narrowable && !super::unity::is_filled_by_unity(ctx, m) {
         let edits = if used_elsewhere(ctx, m) { vec![] } else { narrow(node, modifier, "private") };
         ctx.report_fix(
