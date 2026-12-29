@@ -107,8 +107,11 @@ impl Pipeline {
                         return self.stop(ctx, &rest);
                     }
                     if !Self::mentions(ctx, after, &self.current) {
+                        let alias = value.is(Kind::Identifier) && ctx.model.local(value).is_some_and(|l| self.current.contains(&l));
                         self.current = vec![local];
-                        self.step(value);
+                        if !alias {
+                            self.step(value);
+                        }
                     } else if uses.len() == 1 {
                         // The value can be written where it is used.
                         self.current.push(local);
