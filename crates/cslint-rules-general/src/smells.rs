@@ -1457,7 +1457,7 @@ fn suppressed_by(entries: &[SuppressionEntry], targets: &[Option<Vec<&'static st
         return line == entry.from;
     }
     if let Some(list) = &targets[index] {
-        if !list.iter().any(|t| *t == rule) {
+        if !list.contains(&rule) {
             return false;
         }
     }
@@ -1468,7 +1468,7 @@ fn suppressed_by(entries: &[SuppressionEntry], targets: &[Option<Vec<&'static st
         }
         let restores = match &targets[j] {
             None => true,
-            Some(list) => list.iter().any(|t| *t == rule),
+            Some(list) => list.contains(&rule),
         };
         if restores {
             return false;
