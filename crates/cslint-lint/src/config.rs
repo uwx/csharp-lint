@@ -91,6 +91,8 @@ pub struct Config {
     pub project_analyzers: bool,
     /// Severities for rules that only exist in custom Roslyn analyzers.
     custom_rules: FxHashMap<String, Severity>,
+    /// Ask the Roslyn bridge for analyzer code fixes while fixing.
+    pub collect_analyzer_fixes: bool,
 }
 
 impl Default for Config {
@@ -110,6 +112,7 @@ impl Default for Config {
             analyzer_paths: Vec::new(),
             project_analyzers: true,
             custom_rules: FxHashMap::default(),
+            collect_analyzer_fixes: false,
         }
     }
 }

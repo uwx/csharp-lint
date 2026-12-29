@@ -179,6 +179,9 @@ fn lint(args: &LintArgs) -> Result<i32> {
     for w in &config.warnings {
         eprintln!("warning: {w}");
     }
+    if args.fix_suggestions {
+        config.collect_analyzer_fixes = true;
+    }
     let minimum = Severity::parse(&args.severity).with_context(|| format!("unknown severity `{}`", args.severity))?;
     let max = if args.fix_suggestions { Safety::Suggestion } else { Safety::Safe };
     let load = || -> Result<Vec<Diagnostic>> {

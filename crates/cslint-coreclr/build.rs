@@ -83,6 +83,7 @@ fn build(out: &Path, dll: &Path, runtimeconfig: &Path) -> Result<()> {
         highest(&root.join("sdk"), |name| root.join("sdk").join(name).join("Roslyn/bincore/csc.dll").is_file()).context("no .NET SDK with Roslyn found")?;
     let csc = sdk.join("Roslyn/bincore/csc.dll");
     let roslyn = sdk.join("Roslyn/bincore");
+    let format = sdk.join("DotnetTools/dotnet-format");
     let packs = root.join("packs/Microsoft.NETCore.App.Ref");
     let pack = highest(&packs, |name| name.starts_with("10.") || name.starts_with("11."))
         .or_else(|| highest(&packs, |_| true))
@@ -106,6 +107,13 @@ fn build(out: &Path, dll: &Path, runtimeconfig: &Path) -> Result<()> {
     }
     for name in ["Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll"] {
         let path = roslyn.join(name);
+        if !path.is_file() {
+            bail!("{} is missing", path.display());
+        }
+        rsp.push_str(&format!("-r:\"{}\"\n", path.display()));
+    }
+    for name in ["Microsoft.CodeAnalysis.Workspaces.dll", "Microsoft.CodeAnalysis.CSharp.Workspaces.dll", "System.Composition.AttributedModel.dll"] {
+        let path = format.join(name);
         if !path.is_file() {
             bail!("{} is missing", path.display());
         }

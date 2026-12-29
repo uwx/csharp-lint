@@ -10,9 +10,12 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
+using RoslynDiagnostic = Microsoft.CodeAnalysis.Diagnostic;
 
 namespace Cslint.RoslynBridge;
 
@@ -29,6 +32,7 @@ public sealed class ProjectRequest
     public string Nullable { get; set; } = "disable";
     public bool AllowUnsafe { get; set; }
     public bool Analyze { get; set; }
+    public bool Fix { get; set; }
     public List<string> Defines { get; set; } = new();
     public List<string> Sources { get; set; } = new();
     public List<string> References { get; set; } = new();
@@ -36,6 +40,18 @@ public sealed class ProjectRequest
     public List<string> GlobalUsings { get; set; } = new();
     public List<string> Analyzers { get; set; } = new();
     public Dictionary<string, Dictionary<string, string>> Severities { get; set; } = new();
+}
+
+public sealed class TextEdit
+{
+    public int Start { get; set; }
+    public int End { get; set; }
+    public string NewText { get; set; } = "";
+}
+
+public sealed class Fix
+{
+    public List<TextEdit> Edits { get; set; } = new();
 }
 
 public sealed class Diagnostic
@@ -49,6 +65,7 @@ public sealed class Diagnostic
     public int Column { get; set; }
     public int EndLine { get; set; }
     public int EndColumn { get; set; }
+    public Fix? Fix { get; set; }
 }
 
 public sealed class Response
@@ -215,6 +232,207 @@ public static class Program
         }
     }
 
+    private static List<CodeFixProvider> LoadFixers(List<string> analyzerPaths, AnalyzerLoader loader, string projectName, Response response)
+    {
+        var fixers = new List<CodeFixProvider>();
+        foreach (var path in analyzerPaths)
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+            try
+            {
+                var assembly = loader.LoadFromPath(path);
+                Type[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException ex)
+                {
+                    types = ex.Types.Where(t => t is not null).ToArray()!;
+                }
+                foreach (var type in types)
+                {
+                    if (type is null || type.IsAbstract || !typeof(CodeFixProvider).IsAssignableFrom(type))
+                    {
+                        continue;
+                    }
+                    var export = type.GetCustomAttribute<ExportCodeFixProviderAttribute>();
+                    if (export is not null && export.Languages is { Length: > 0 } && !export.Languages.Contains(LanguageNames.CSharp))
+                    {
+                        continue;
+                    }
+                    if (Activator.CreateInstance(type) is CodeFixProvider fixer)
+                    {
+                        fixers.Add(fixer);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                response.Warnings.Add($"{projectName}: fixers {path}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        return fixers;
+    }
+
+    private static Solution BuildFixSolution(ProjectRequest project, List<SyntaxTree> trees, List<MetadataReference> refs, CSharpParseOptions parseOptions, CSharpCompilationOptions options)
+    {
+        var workspace = new AdhocWorkspace();
+        var projectId = ProjectId.CreateNewId();
+        var name = string.IsNullOrEmpty(project.AssemblyName) ? project.Name : project.AssemblyName;
+        var solution = workspace.CurrentSolution.AddProject(ProjectInfo.Create(
+            projectId,
+            VersionStamp.Create(),
+            project.Name,
+            name,
+            LanguageNames.CSharp,
+            compilationOptions: options,
+            parseOptions: parseOptions,
+            metadataReferences: refs));
+        foreach (var tree in trees)
+        {
+            var path = tree.FilePath;
+            if (string.IsNullOrEmpty(path))
+            {
+                continue;
+            }
+            var id = DocumentId.CreateNewId(projectId);
+            solution = solution.AddDocument(id, Path.GetFileName(path), tree.GetRoot(), null, path, false, PreservationMode.PreserveIdentity);
+        }
+        return solution;
+    }
+
+    private static IEnumerable<CodeAction> ExpandActions(CodeAction action)
+    {
+        if (action.NestedActions.Length > 0)
+        {
+            foreach (var nested in action.NestedActions)
+            {
+                foreach (var expanded in ExpandActions(nested))
+                {
+                    yield return expanded;
+                }
+            }
+            yield break;
+        }
+        yield return action;
+    }
+
+    private static async Task<bool> OnlyDocumentChanged(Solution original, Solution changed, DocumentId target, CancellationToken cancellationToken)
+    {
+        if (!original.ProjectIds.ToHashSet().SetEquals(changed.ProjectIds))
+        {
+            return false;
+        }
+        if (changed.GetDocument(target) is null)
+        {
+            return false;
+        }
+        foreach (var projectId in original.ProjectIds)
+        {
+            var oldProject = original.GetProject(projectId)!;
+            var newProject = changed.GetProject(projectId);
+            if (newProject is null || !oldProject.DocumentIds.ToHashSet().SetEquals(newProject.DocumentIds))
+            {
+                return false;
+            }
+            foreach (var documentId in oldProject.DocumentIds)
+            {
+                if (documentId == target)
+                {
+                    continue;
+                }
+                var oldDoc = original.GetDocument(documentId);
+                var newDoc = changed.GetDocument(documentId);
+                if (oldDoc is null || newDoc is null)
+                {
+                    return false;
+                }
+                var oldText = await oldDoc.GetTextAsync(cancellationToken).ConfigureAwait(false);
+                var newText = await newDoc.GetTextAsync(cancellationToken).ConfigureAwait(false);
+                if (!oldText.ContentEquals(newText))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static async Task<Fix?> FindFix(
+        Document document,
+        RoslynDiagnostic diagnostic,
+        List<CodeFixProvider> providers,
+        CancellationToken cancellationToken)
+    {
+        var actions = new List<CodeAction>();
+        foreach (var fixer in providers)
+        {
+            if (!fixer.FixableDiagnosticIds.Contains(diagnostic.Id))
+            {
+                continue;
+            }
+            var context = new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action), cancellationToken);
+            try
+            {
+                await fixer.RegisterCodeFixesAsync(context).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A broken provider must not hide diagnostics from other providers.
+            }
+        }
+        var original = document.Project.Solution;
+        var oldText = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var action in actions.SelectMany(ExpandActions))
+        {
+            ImmutableArray<CodeActionOperation> operations;
+            try
+            {
+                operations = await action.GetOperationsAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                continue;
+            }
+            foreach (var operation in operations)
+            {
+                if (operation is not ApplyChangesOperation applied)
+                {
+                    continue;
+                }
+                if (!await OnlyDocumentChanged(original, applied.ChangedSolution, document.Id, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+                var newDocument = applied.ChangedSolution.GetDocument(document.Id);
+                if (newDocument is null)
+                {
+                    continue;
+                }
+                var newText = await newDocument.GetTextAsync(cancellationToken).ConfigureAwait(false);
+                var changes = newText.GetTextChanges(oldText);
+                if (changes.Count == 0)
+                {
+                    continue;
+                }
+                return new Fix
+                {
+                    Edits = changes.Select(change => new TextEdit
+                    {
+                        Start = change.Span.Start,
+                        End = change.Span.End,
+                        NewText = change.NewText ?? "",
+                    }).ToList(),
+                };
+            }
+        }
+        return null;
+    }
+
     private static async Task<MetadataReference?> AnalyzeProject(ProjectRequest project, List<MetadataReference?> previous, Response response)
     {
         var refs = new List<MetadataReference>();
@@ -297,6 +515,8 @@ public static class Program
             }
             if (analyzers.Count > 0)
             {
+                var fixers = project.Fix ? LoadFixers(project.Analyzers, loader, project.Name, response) : new List<CodeFixProvider>();
+                Solution? fixSolution = null;
                 var withAnalyzers = compilation.WithAnalyzers(
                     analyzers.ToImmutable(),
                     new CompilationWithAnalyzersOptions(
@@ -334,6 +554,16 @@ public static class Program
                         line = endLine = 1;
                         column = endColumn = 1;
                     }
+                    Fix? fix = null;
+                    if (fixers.Count > 0 && location.IsInSource)
+                    {
+                        fixSolution ??= BuildFixSolution(project, trees, refs, parseOptions, options);
+                        var document = fixSolution.GetDocumentIdsWithFilePath(file).Select(id => fixSolution.GetDocument(id)).FirstOrDefault(d => d is not null);
+                        if (document is not null)
+                        {
+                            fix = await FindFix(document, diagnostic, fixers, CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }
                     response.Diagnostics.Add(new Diagnostic
                     {
                         Project = project.Name,
@@ -345,6 +575,7 @@ public static class Program
                         Column = column,
                         EndLine = endLine,
                         EndColumn = endColumn,
+                        Fix = fix,
                     });
                 }
             }

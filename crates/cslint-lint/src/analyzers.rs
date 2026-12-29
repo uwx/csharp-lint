@@ -5,7 +5,7 @@ use crate::semantic::bind::Model;
 use crate::semantic::world::{Project, file_key};
 use crate::syntax::SourceFile;
 use crate::workspace::Workspace;
-use crate::{Diagnostic, REGISTRY, Rule, RuleRef, Severity};
+use crate::{Diagnostic, Edit, Fix, REGISTRY, Rule, RuleRef, Safety, Severity};
 use cslint_coreclr::{Project as AnalyzerProject, Request};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
@@ -63,6 +63,7 @@ pub fn run(workspace: &Workspace, config: &Config, native: &[Diagnostic], models
             },
             allow_unsafe: info.allow_unsafe,
             analyze: workspace.is_selected(project),
+            fix: config.collect_analyzer_fixes,
             defines: info.defines.iter().cloned().collect(),
             sources: project.files.iter().map(|f| f.path.clone()).collect(),
             references: info.references.clone(),
@@ -144,7 +145,19 @@ pub fn run(workspace: &Workspace, config: &Config, native: &[Diagnostic], models
                 (rule, severity)
             }
         };
-        let diagnostic = Diagnostic { rule, severity, file, range: start..end, message: d.message, fix: None };
+        let fix = d.fix.and_then(|fix| {
+            let edits = fix
+                .edits
+                .into_iter()
+                .map(|edit| {
+                    let edit_start = byte_offset(file, edit.start)?;
+                    let edit_end = byte_offset(file, edit.end)?;
+                    (edit_start <= edit_end).then_some(Edit { range: edit_start..edit_end, text: edit.new_text })
+                })
+                .collect::<Option<Vec<_>>>()?;
+            (!edits.is_empty()).then_some(Fix { safety: Safety::Suggestion, edits })
+        });
+        let diagnostic = Diagnostic { rule, severity, file, range: start..end, message: d.message, fix };
         let covered = suppressions
             .entry(file_key(file))
             .or_insert_with(|| {
@@ -160,6 +173,24 @@ pub fn run(workspace: &Workspace, config: &Config, native: &[Diagnostic], models
         }
     }
     out
+}
+
+/// Converts a UTF-16 offset to a byte offset, rejecting offsets inside a surrogate pair.
+fn byte_offset(file: &SourceFile, units: u32) -> Option<u32> {
+    if units == 0 {
+        return Some(0);
+    }
+    let mut seen = 0u32;
+    for (i, ch) in file.text.char_indices() {
+        if seen == units {
+            return Some(i as u32);
+        }
+        seen += ch.len_utf16() as u32;
+        if seen > units {
+            return None;
+        }
+    }
+    (seen == units).then_some(file.text.len() as u32)
 }
 
 fn language_version(version: u16) -> String {

@@ -59,8 +59,12 @@ installed .NET CoreCLR through `hostfxr` and runs Roslyn analyzers in a managed
 bridge: `<Analyzer>` items, NuGet analyzer assets and the SDK's .NET analyzers
 (when `project` is true), plus any `paths`. Analyzer diagnostics are merged with
 the native checks and deduplicated by file, rule and line. Custom analyzer ids
-are reported with source `analyzer`. This needs a .NET SDK with Roslyn at build
-time and runtime; without one the optional support is unavailable.
+are reported with source `analyzer`. With `--fix-suggestions` (and `--diff
+--fix-suggestions`) analyzer code fixes are applied too, but only when they edit
+the diagnosed document; fixes that add files or change other documents are
+skipped. Analyzer fixes are treated as suggestions because Roslyn does not mark
+their safety. This needs a .NET SDK with Roslyn at build time and runtime;
+without one the optional support is unavailable.
 
 Severities are `off`, `hint`, `suggestion`, `warn` and `error`; `0`, `1` and `2`
 mean `off`, `warn` and `error`. Rule options are the SDK's `.editorconfig` style

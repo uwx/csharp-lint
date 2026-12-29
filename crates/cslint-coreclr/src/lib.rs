@@ -24,6 +24,7 @@ pub struct Project {
     pub nullable: String,
     pub allow_unsafe: bool,
     pub analyze: bool,
+    pub fix: bool,
     pub defines: Vec<String>,
     pub sources: Vec<PathBuf>,
     pub references: Vec<PathBuf>,
@@ -37,6 +38,20 @@ pub struct Project {
 #[serde(rename_all = "camelCase")]
 pub struct Request {
     pub projects: Vec<Project>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextEdit {
+    pub start: u32,
+    pub end: u32,
+    pub new_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fix {
+    pub edits: Vec<TextEdit>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +72,8 @@ pub struct Diagnostic {
     pub end_line: u32,
     #[serde(default)]
     pub end_column: u32,
+    #[serde(default)]
+    pub fix: Option<Fix>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -132,8 +149,8 @@ pub fn run_direct(request: &Request) -> Result<Output> {
     }
     let root = dotnet_root().context("no .NET installation found")?;
     let hostfxr = hostfxr_path(&root).context("no hostfxr found in the .NET installation")?;
-    let roslyn = roslyn_dir(&root).context("no .NET SDK with Roslyn found")?;
-    let bridge = prepare_bridge(&roslyn)?;
+    let (roslyn, format) = roslyn_dirs(&root).context("no .NET SDK with Roslyn found")?;
+    let bridge = prepare_bridge(&roslyn, &format)?;
 
     let unique = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let work = std::env::temp_dir().join(format!("csharp-lint-coreclr-{unique}"));
@@ -211,12 +228,12 @@ fn hostfxr_path(root: &Path) -> Option<PathBuf> {
     highest(&root.join("host/fxr"), |_| true).map(|dir| dir.join(&name)).filter(|p| p.is_file())
 }
 
-fn roslyn_dir(root: &Path) -> Option<PathBuf> {
+fn roslyn_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
     let sdk = highest(&root.join("sdk"), |name| {
         let dir = root.join("sdk").join(name).join("Roslyn/bincore");
         dir.join("Microsoft.CodeAnalysis.dll").is_file() && dir.join("Microsoft.CodeAnalysis.CSharp.dll").is_file()
     })?;
-    Some(sdk.join("Roslyn/bincore"))
+    Some((sdk.join("Roslyn/bincore"), sdk.join("DotnetTools/dotnet-format")))
 }
 
 /// Roslyn analyzers that ship with the installed .NET SDK.
@@ -233,16 +250,51 @@ pub fn sdk_analyzers() -> Vec<PathBuf> {
         .collect()
 }
 
-fn prepare_bridge(roslyn: &Path) -> Result<PathBuf> {
+fn prepare_bridge(roslyn: &Path, format: &Path) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     roslyn.hash(&mut hasher);
+    format.hash(&mut hasher);
     let dir = std::env::temp_dir().join(format!("csharp-lint-coreclr-bridge-{:x}", hasher.finish()));
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     write_if_changed(&dir.join("Cslint.RoslynBridge.dll"), BRIDGE_DLL)?;
     write_if_changed(&dir.join("Cslint.RoslynBridge.runtimeconfig.json"), BRIDGE_CONFIG)?;
-    for name in ["Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll"] {
-        let src = roslyn.join(name);
+    let mut files = vec![
+        (roslyn.join("Microsoft.CodeAnalysis.dll"), "Microsoft.CodeAnalysis.dll"),
+        (roslyn.join("Microsoft.CodeAnalysis.CSharp.dll"), "Microsoft.CodeAnalysis.CSharp.dll"),
+    ];
+    for name in [
+        "Microsoft.CodeAnalysis.Workspaces.dll",
+        "Microsoft.CodeAnalysis.CSharp.Workspaces.dll",
+        "Microsoft.CodeAnalysis.Features.dll",
+        "Microsoft.CodeAnalysis.CSharp.Features.dll",
+        "Microsoft.CodeAnalysis.Elfie.dll",
+        "Microsoft.DiaSymReader.dll",
+        "System.Reflection.MetadataLoadContext.dll",
+        "Humanizer.dll",
+        "System.Composition.AttributedModel.dll",
+        "System.Composition.Convention.dll",
+        "System.Composition.Hosting.dll",
+        "System.Composition.Runtime.dll",
+        "System.Composition.TypedParts.dll",
+    ] {
+        files.push((format.join(name), name));
+    }
+    for (src, name) in files {
+        if !src.is_file() {
+            let required = matches!(
+                name,
+                "Microsoft.CodeAnalysis.dll"
+                    | "Microsoft.CodeAnalysis.CSharp.dll"
+                    | "Microsoft.CodeAnalysis.Workspaces.dll"
+                    | "Microsoft.CodeAnalysis.CSharp.Workspaces.dll"
+                    | "System.Composition.AttributedModel.dll"
+            );
+            if required {
+                bail!("{} is missing", src.display());
+            }
+            continue;
+        }
         let dst = dir.join(name);
         if std::fs::metadata(&dst).map(|m| m.len()).ok() != std::fs::metadata(&src).map(|m| m.len()).ok() {
             let tmp = dst.with_extension(format!("tmp-{}", std::process::id()));
