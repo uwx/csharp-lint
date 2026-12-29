@@ -626,7 +626,7 @@ fn ignored_value(ctx: &mut Ctx, node: Node) {
     let throws = body.walk().any(|n| n.is_any(&[Kind::ThrowStatement, Kind::ThrowExpression]));
     if !throws && !body.walk().any(|n| n.is(Kind::Identifier) && n.text() == "value") {
         let edits = (|| {
-            if !owner.is(Kind::EventDeclaration) {
+            if !owner.is(Kind::EventDeclaration) || ctx.model.enclosing_type(owner).is_some_and(|t| t.is_interface()) {
                 return None;
             }
             let list = owner.child(Field::Accessors)?;
