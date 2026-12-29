@@ -1847,6 +1847,9 @@
         "CS8882": {
           "$ref": "#/definitions/severity"
         },
+        "CS8883": {
+          "$ref": "#/definitions/severity"
+        },
         "CS8884": {
           "$ref": "#/definitions/severity"
         },

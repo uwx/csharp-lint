@@ -24,7 +24,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS9269"], kinds: &[Kind::Attribute], run: unscoped_ref },
     Check { ids: &["CS9270"], kinds: &[Kind::Attribute], run: intercepts_location },
     Check {
-        ids: &["CS8880", "CS8881", "CS8882", "CS8884", "CS8885", "CS8886", "CS8887", "CS9016", "CS9017"],
+        ids: &["CS8880", "CS8881", "CS8882", "CS8883", "CS8884", "CS8885", "CS8886", "CS8887", "CS9016", "CS9017"],
         kinds: &[
             Kind::MethodDeclaration,
             Kind::ConstructorDeclaration,
@@ -1814,7 +1814,7 @@ fn hidden_struct_assignment(ctx: &mut Ctx, node: Node) {
             "CS8880" => format!("Auto-implemented property `{name}` must be assigned before the constructor returns"),
             "CS8881" => format!("Field `{name}` must be assigned before the constructor returns"),
             "CS8882" => format!("The `out` parameter `{name}` must be assigned before leaving this method"),
-            "CS8884" => format!("`{name}` may be read before its containing struct is assigned"),
+            "CS8883" | "CS8884" => format!("`{name}` may be read before its containing struct is assigned"),
             "CS8885" => "The `this` object cannot be used before its fields are assigned".to_string(),
             "CS8886" => format!("Use of unassigned `out` parameter `{name}`"),
             "CS8887" => format!("Use of unassigned local variable `{name}`"),
@@ -2158,15 +2158,18 @@ impl HiddenWalk<'_> {
                 let Some(e) = node.expr() else { return set };
                 let receiver = self.slot(e.unparen());
                 let end = self.expression(e, set);
-                if let Some(m) = self.model.member(node).filter(|m| m.is_field() && hidden_struct(self.project, m.ty)) {
+                if let Some(m) =
+                    self.model.member(node).filter(|m| (m.is_field() || m.is_property() && m.flags.has(Flags::AUTO)) && hidden_struct(self.project, m.ty))
+                {
+                    let read_id = if m.is_property() { "CS8883" } else { "CS8884" };
                     if let Some(i) = receiver {
                         if set & Self::bit(i) == 0 {
                             match self.slots[i].kind {
                                 SlotKind::Local { out: false, decl_start } if node.start() >= decl_start => {
-                                    self.found.push(("CS8884", node, m.name.to_string()));
+                                    self.found.push((read_id, node, m.name.to_string()));
                                 }
                                 SlotKind::Local { out: true, .. } => {
-                                    self.found.push(("CS8884", node, m.name.to_string()));
+                                    self.found.push((read_id, node, m.name.to_string()));
                                 }
                                 SlotKind::Field if self.field_context => {
                                     self.found.push(("CS9017", node, m.name.to_string()));
