@@ -1808,6 +1808,27 @@
         "CS8860": {
           "$ref": "#/definitions/severity"
         },
+        "CS8880": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8881": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8882": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8884": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8885": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8886": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8887": {
+          "$ref": "#/definitions/severity"
+        },
         "CS8892": {
           "$ref": "#/definitions/severity"
         },
@@ -1857,6 +1878,12 @@
           "$ref": "#/definitions/severity"
         },
         "CS8981": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9016": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9017": {
           "$ref": "#/definitions/severity"
         },
         "CS9018": {
@@ -5539,9 +5566,6 @@
         "CoVariantArrayConversion": {
           "$ref": "#/definitions/severity"
         },
-        "CqrsDebug": {
-          "$ref": "#/definitions/severity"
-        },
         "CqrsNamingRecommendation": {
           "$ref": "#/definitions/severity"
         },
@@ -6218,9 +6242,6 @@
           "$ref": "#/definitions/severity"
         },
         "MoveLocalFunctionAfterJumpStatement": {
-          "$ref": "#/definitions/severity"
-        },
-        "MoveToExistingPositionalDeconstructionPattern": {
           "$ref": "#/definitions/severity"
         },
         "MoveToExtensionBlock": {
@@ -7404,16 +7425,10 @@
         "SwitchExpressionHandlesSomeKnownEnumValuesWithExceptionInDefault": {
           "$ref": "#/definitions/severity"
         },
-        "SwitchStatementForEnumMissesDefaultSection": {
-          "$ref": "#/definitions/severity"
-        },
         "SwitchStatementHandlesSomeKnownEnumValuesWithDefault": {
           "$ref": "#/definitions/severity"
         },
         "SwitchStatementMissingSomeEnumCasesNoDefault": {
-          "$ref": "#/definitions/severity"
-        },
-        "SymbolFromNotCopiedLocallyReferenceUsedWarning": {
           "$ref": "#/definitions/severity"
         },
         "TabsAndSpacesMismatch": {
@@ -7470,12 +7485,6 @@
           "$ref": "#/definitions/severity"
         },
         "TypeParameterCanBeVariant": {
-          "$ref": "#/definitions/severity"
-        },
-        "TypeWithSuspiciousEqualityIsUsedInRecord.Global": {
-          "$ref": "#/definitions/severity"
-        },
-        "TypeWithSuspiciousEqualityIsUsedInRecord.Local": {
           "$ref": "#/definitions/severity"
         },
         "UnassignedField.Compiler": {

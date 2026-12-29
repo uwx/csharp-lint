@@ -1,4 +1,4 @@
-// rules: SuggestVarOrType_DeconstructionDeclarations MoveToExistingPositionalDeconstructionPattern CanReplaceCastWithShorterTypeArgument SwitchStatementForEnumMissesDefaultSection ContextValueIsProvided InheritdocConsiderUsage InternalOrPrivateMemberNotDocumented Unity.InefficientPropertyAccess
+// rules: SuggestVarOrType_DeconstructionDeclarations CanReplaceCastWithShorterTypeArgument ContextValueIsProvided InheritdocConsiderUsage InternalOrPrivateMemberNotDocumented Unity.InefficientPropertyAccess
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -56,7 +56,7 @@ namespace StyleMore
         public static bool Pattern()
         {
             var t = (width: 0, height: 1, "aa");
-            return t is (0, 1, _);
+            return t is { width: 0, height: 1 };
         }
     }
 

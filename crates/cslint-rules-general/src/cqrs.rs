@@ -13,7 +13,7 @@ const CALLS: &[Kind] = &[Kind::InvocationExpression, Kind::ObjectCreationExpress
 
 pub const CHECKS: &[Check] = &[
     Check {
-        ids: &["ConflictCqrsAttribute", "CqrsDebug", "CqrsNamingRecommendation", "MultipleCqrsEntity", "RedundantCqrsAttribute"],
+        ids: &["ConflictCqrsAttribute", "CqrsNamingRecommendation", "MultipleCqrsEntity", "RedundantCqrsAttribute"],
         kinds: &[
             Kind::ClassDeclaration,
             Kind::StructDeclaration,
@@ -448,12 +448,6 @@ fn declarations(ctx: &mut Ctx, node: Node) {
 
     if !entity.attr_conflict && entity.mismatch {
         ctx.report("MultipleCqrsEntity", name_node, "Unable to identify CQRS entity: its name, interfaces and attributes disagree");
-    }
-
-    if let Some(k) = entity.kind {
-        if is_type || !entity.attrs.is_empty() || entity.name_kind.is_some() {
-            ctx.report("CqrsDebug", name_node, format!("CQRS entity: {}", k.label()));
-        }
     }
 }
 

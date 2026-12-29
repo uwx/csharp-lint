@@ -114,9 +114,7 @@ pub const CHECKS: &[Check] = &[
     },
     Check { ids: &["IDE0330"], kinds: &[Kind::VariableDeclarator], run: lock_object },
     Check { ids: &["SuggestVarOrType_DeconstructionDeclarations"], kinds: &[Kind::AssignmentExpression], run: deconstruction_style },
-    Check { ids: &["MoveToExistingPositionalDeconstructionPattern"], kinds: &[Kind::RecursivePattern], run: move_to_positional_pattern },
     Check { ids: &["CanReplaceCastWithShorterTypeArgument"], kinds: &[Kind::CastExpression], run: shorter_cast_type_arg },
-    Check { ids: &["SwitchStatementForEnumMissesDefaultSection"], kinds: &[Kind::SwitchStatement], run: enum_missing_default },
     Check { ids: &["IDE1005"], kinds: &[Kind::IfStatement], run: conditional_invoke },
 ];
 
@@ -1910,65 +1908,6 @@ fn deconstruction_style(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn positional_parts(ty: Ty) -> Vec<Option<&'static str>> {
-    if let TyKind::Tuple(elements, names) = ty.kind {
-        return (0..elements.len()).map(|i| names.get(i).copied().flatten()).collect();
-    }
-    let Some(d) = ty.def() else { return Vec::new() };
-    let mut found = d.members().named("Deconstruct").iter().filter(|m| !m.is_static() && m.params.iter().all(|p| p.flags.has(Flags::OUT)));
-    match (found.next(), found.next()) {
-        (Some(m), None) => m.params.iter().map(|p| Some(p.name)).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn move_to_positional_pattern(ctx: &mut Ctx, node: Node) {
-    let Some(clause) = node.find(Kind::PropertyPatternClause) else { return };
-    if node.has(Kind::PositionalPatternClause) {
-        return;
-    }
-    let matched = if let Some(ty) = node.ty() {
-        ctx.model.ty(ty)
-    } else {
-        let governing = node.ancestor_any(&[Kind::SwitchExpression, Kind::IsPatternExpression, Kind::SwitchStatement]).and_then(Node::expr);
-        let direct = node.parent().is_some_and(|p| p.is_any(&[Kind::IsPatternExpression, Kind::SwitchExpressionArm, Kind::CaseLabel]));
-        governing.filter(|_| direct).map_or(ctx.model.ty(node), |g| ctx.model.ty(g))
-    };
-    let parts = positional_parts(matched);
-    if parts.len() < 2 {
-        return;
-    }
-    let written: Vec<(Node, Node)> =
-        clause.named().filter(|s| s.is(Kind::Subpattern)).map(|s| Some((s.name()?, s.child(Field::Pattern)?))).collect::<Option<Vec<_>>>().unwrap_or_default();
-    if written.is_empty() {
-        return;
-    }
-    let mut placed: Vec<Option<Node>> = vec![None; parts.len()];
-    for (name, pattern) in &written {
-        if !name.is(Kind::Identifier) {
-            return;
-        }
-        let Some(index) = parts.iter().position(|p| p.is_some_and(|n| n == name.text())) else { return };
-        if placed[index].is_some() {
-            return;
-        }
-        placed[index] = Some(*pattern);
-    }
-    // The all-named case is handled by `UsePositionalDeconstructionPattern`.
-    if written.len() == parts.len() {
-        return;
-    }
-    let slots: Vec<&str> = placed.iter().map(|p| p.map_or("_", Node::text)).collect();
-    let edits = if clause.has_comments() { vec![] } else { vec![replace(clause, format!("({})", slots.join(", ")))] };
-    ctx.report_fix(
-        "MoveToExistingPositionalDeconstructionPattern",
-        written[0].0,
-        "Move these member checks into the positional pattern",
-        Safety::Suggestion,
-        edits,
-    );
-}
-
 fn unify_type_argument(expected: Ty, actual: Ty, params: &[TypeParamRef], out: &mut Vec<(TypeParamRef, Ty)>) -> bool {
     if let TyKind::Param(p) = expected.kind {
         if params.iter().any(|q| std::ptr::eq(*q, p)) {
@@ -2044,39 +1983,4 @@ fn shorter_cast_type_arg(ctx: &mut Ctx, node: Node) {
         Safety::Suggestion,
         edits,
     );
-}
-
-fn enum_missing_default(ctx: &mut Ctx, node: Node) {
-    let Some(governing) = node.condition().or_else(|| node.expr()) else { return };
-    let ty = ctx.model.ty(governing);
-    let ty = ty.nullable_underlying().unwrap_or(ty);
-    let Some(def) = ty.def().filter(|d| d.is_enum()) else { return };
-    let sections: Vec<Node> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
-    if sections.iter().any(|s| s.has(Kind::DefaultLabel)) {
-        return;
-    }
-    let mut handled: Vec<i128> = Vec::new();
-    for label in sections.iter().flat_map(|s| s.named()) {
-        if label.is(Kind::CaseLabel) {
-            if label.has(Kind::WhenClause) {
-                return;
-            }
-            let Some(v) = label.child(Field::Pattern).and_then(Node::expr).and_then(|c| ctx.model.constant(c)).and_then(Const::as_int) else {
-                return;
-            };
-            handled.push(v);
-        }
-    }
-    let mut members = 0;
-    for m in def.members().all.iter().copied().filter(|m| m.kind == MemberKind::EnumMember) {
-        members += 1;
-        if m.constant().and_then(Const::as_int).is_some_and(|v| !handled.contains(&v)) {
-            return;
-        }
-    }
-    if members == 0 {
-        return;
-    }
-    let keyword = node.find(Kind::KwSwitch).unwrap_or(node);
-    ctx.report("SwitchStatementForEnumMissesDefaultSection", keyword, "This switch covers every enum value but has no `default` section");
 }

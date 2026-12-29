@@ -1,4 +1,4 @@
-// rules: SuggestVarOrType_DeconstructionDeclarations MoveToExistingPositionalDeconstructionPattern CanReplaceCastWithShorterTypeArgument SwitchStatementForEnumMissesDefaultSection ContextValueIsProvided InheritdocConsiderUsage InternalOrPrivateMemberNotDocumented Unity.InefficientPropertyAccess
+// rules: SuggestVarOrType_DeconstructionDeclarations CanReplaceCastWithShorterTypeArgument ContextValueIsProvided InheritdocConsiderUsage InternalOrPrivateMemberNotDocumented Unity.InefficientPropertyAccess
 #nullable enable
 using System;
 using System.Collections.Generic;
@@ -18,7 +18,7 @@ namespace StyleMore
     {
         public static int All(Kind k)
         {
-            switch (k) { case Kind.A: return 1; case Kind.B: return 2; } //~ SwitchStatementForEnumMissesDefaultSection
+            switch (k) { case Kind.A: return 1; case Kind.B: return 2; } //~
         }
 
         public static int Missing(Kind k)
@@ -56,7 +56,7 @@ namespace StyleMore
         public static bool Pattern()
         {
             var t = (width: 0, height: 1, "aa");
-            return t is { width: 0, height: 1 }; //~ MoveToExistingPositionalDeconstructionPattern
+            return t is { width: 0, height: 1 }; //~
         }
     }
 
