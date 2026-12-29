@@ -31,6 +31,23 @@ struct Raw {
     overrides: Vec<RawOverride>,
     #[serde(default)]
     ignore_patterns: Vec<String>,
+    #[serde(default)]
+    analyzers: Option<RawAnalyzers>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawAnalyzers {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    paths: Vec<String>,
+    #[serde(default = "yes")]
+    project: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -44,16 +61,16 @@ struct RawOverride {
 }
 
 /// Rule severities and the options given next to them.
-type RuleSettings = (Vec<(usize, Severity)>, Vec<(String, String)>);
+type RuleSettings = (Vec<(usize, Severity)>, Vec<(String, String)>, Vec<(String, Severity)>);
 
 struct Override {
     files: GlobSet,
     exclude: GlobSet,
     rules: Vec<(usize, Severity)>,
     options: Vec<(String, String)>,
+    custom: Vec<(String, Severity)>,
 }
 
-#[derive(Default)]
 pub struct Config {
     pub path: Option<PathBuf>,
     root: PathBuf,
@@ -66,6 +83,35 @@ pub struct Config {
     /// Problems worth telling the user about.
     pub warnings: Vec<String>,
     editorconfig: Mutex<FxHashMap<PathBuf, Vec<Section>>>,
+    /// Run Roslyn analyzers through the installed CoreCLR.
+    pub analyzers_enabled: bool,
+    /// Extra analyzer assemblies from the configuration.
+    pub analyzer_paths: Vec<PathBuf>,
+    /// Include analyzers referenced by the project (`Analyzer` items and NuGet assets).
+    pub project_analyzers: bool,
+    /// Severities for rules that only exist in custom Roslyn analyzers.
+    custom_rules: FxHashMap<String, Severity>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            path: None,
+            root: PathBuf::new(),
+            plugins: None,
+            base: Vec::new(),
+            options: Vec::new(),
+            overrides: Vec::new(),
+            ignore: None,
+            command_line: Vec::new(),
+            warnings: Vec::new(),
+            editorconfig: Mutex::new(FxHashMap::default()),
+            analyzers_enabled: false,
+            analyzer_paths: Vec::new(),
+            project_analyzers: true,
+            custom_rules: FxHashMap::default(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -78,17 +124,26 @@ struct Section {
     options: Vec<(String, String)>,
     /// `dotnet_analyzer_diagnostic` severities: a lowercase category, or everything.
     bulk: Vec<(Option<String>, Severity)>,
+    /// `dotnet_diagnostic.ID.severity` for ids that are not in the catalog.
+    custom: Vec<(String, Severity)>,
 }
 
 /// Severities and style options for one file.
 pub struct Resolved {
     severities: Vec<Severity>,
     options: FxHashMap<String, String>,
+    custom: FxHashMap<String, Severity>,
 }
 
 impl Resolved {
     pub fn severity(&self, rule: usize) -> Severity {
         self.severities[rule]
+    }
+    pub fn custom_severity(&self, id: &str) -> Option<Severity> {
+        self.custom.get(&id.to_ascii_lowercase()).copied()
+    }
+    pub fn custom_severities(&self) -> impl Iterator<Item = (&str, Severity)> {
+        self.custom.iter().map(|(id, severity)| (id.as_str(), *severity))
     }
     pub fn option_names(&self) -> impl Iterator<Item = &str> {
         self.options.keys().map(String::as_str)
@@ -219,6 +274,19 @@ impl Config {
             }
             self.plugins = Some(plugins);
         }
+        if let Some(analyzers) = raw.analyzers {
+            self.analyzers_enabled = analyzers.enabled;
+            self.project_analyzers = analyzers.project;
+            let base = path.parent().unwrap_or(Path::new("."));
+            for p in analyzers.paths {
+                let resolved = base.join(&p);
+                if resolved.is_file() {
+                    self.analyzer_paths.push(resolved);
+                } else {
+                    self.warnings.push(format!("analyzer path `{p}` does not exist"));
+                }
+            }
+        }
         for (category, value) in &raw.categories {
             let severity = severity_of(category, value)?;
             let before = self.base.len();
@@ -228,12 +296,13 @@ impl Config {
                 self.warnings.push(format!("unknown category `{category}`"));
             }
         }
-        let (rules, options) = self.rules(&raw.rules)?;
+        let (rules, options, custom) = self.rules(&raw.rules)?;
         self.base.extend(rules);
         self.options.extend(options);
+        self.custom_rules.extend(custom);
         for o in &raw.overrides {
-            let (rules, options) = self.rules(&o.rules)?;
-            self.overrides.push(Override { files: globs(&o.files)?, exclude: globs(&o.exclude_files)?, rules, options });
+            let (rules, options, custom) = self.rules(&o.rules)?;
+            self.overrides.push(Override { files: globs(&o.files)?, exclude: globs(&o.exclude_files)?, rules, options, custom });
         }
         if !raw.ignore_patterns.is_empty() {
             self.ignore = Some(globs(&raw.ignore_patterns)?);
@@ -245,6 +314,7 @@ impl Config {
     fn rules(&mut self, map: &serde_json::Map<String, serde_json::Value>) -> Result<RuleSettings> {
         let mut out = Vec::new();
         let mut chosen = Vec::new();
+        let mut custom = Vec::new();
         for (name, value) in map {
             let (level, options) = match value {
                 serde_json::Value::Array(items) => match items.as_slice() {
@@ -274,10 +344,11 @@ impl Config {
                         chosen.push((key.clone(), text));
                     }
                 }
+                None if self.analyzers_enabled => custom.push((name.to_ascii_lowercase(), severity)),
                 None => self.warnings.push(format!("unknown rule `{name}`")),
             }
         }
-        Ok((out, chosen))
+        Ok((out, chosen, custom))
     }
 
     pub fn ignores(&self, path: &Path) -> bool {
@@ -305,6 +376,7 @@ impl Config {
         }
         let mut apply = |rules: &[(usize, Severity)]| rules.iter().for_each(|(i, s)| out[*i] = *s);
         let mut options = FxHashMap::default();
+        let mut custom = FxHashMap::default();
         let sections = self.editorconfig(path);
         // A rule's own severity wins over bulk settings wherever either is written.
         for (category, severity) in sections.iter().flat_map(|s| &s.bulk) {
@@ -321,16 +393,19 @@ impl Config {
         for section in sections {
             apply(&section.rules);
             options.extend(section.options);
+            custom.extend(section.custom);
         }
         options.extend(self.options.iter().cloned());
         apply(&self.base);
+        custom.extend(self.custom_rules.iter().map(|(id, s)| (id.clone(), *s)));
         let relative = self.relative(path);
         for o in self.overrides.iter().filter(|o| o.files.is_match(relative) && !o.exclude.is_match(relative)) {
             apply(&o.rules);
             options.extend(o.options.iter().cloned());
+            custom.extend(o.custom.iter().cloned());
         }
         apply(&self.command_line);
-        Resolved { severities: out, options }
+        Resolved { severities: out, options, custom }
     }
 
     /// Matching `.editorconfig` sections, outermost file first.
@@ -384,6 +459,7 @@ fn parse_editorconfig(text: &str) -> Vec<Section> {
                 style_rules: Vec::new(),
                 options: Vec::new(),
                 bulk: Vec::new(),
+                custom: Vec::new(),
             });
             continue;
         }
@@ -395,7 +471,8 @@ fn parse_editorconfig(text: &str) -> Vec<Section> {
             }
             continue;
         }
-        let rule = match key.strip_prefix("dotnet_diagnostic.").and_then(|k| k.strip_suffix(".severity")) {
+        let diagnostic = key.strip_prefix("dotnet_diagnostic.").and_then(|k| k.strip_suffix(".severity"));
+        let rule = match diagnostic {
             Some(id) => REGISTRY.index(id),
             None => resharper_rule(&key),
         };
@@ -407,6 +484,8 @@ fn parse_editorconfig(text: &str) -> Vec<Section> {
             }
         } else if let (Some(rule), Some(severity)) = (rule, Severity::parse(value)) {
             section.rules.push((rule, severity));
+        } else if let (Some(id), Some(severity)) = (diagnostic.filter(|_| rule.is_none()), Severity::parse(value)) {
+            section.custom.push((id.to_ascii_lowercase(), severity));
         } else if let Some(name) = resharper_option(&key) {
             section.options.push((name.to_string(), value.split(':').next().unwrap_or(value).trim().to_ascii_lowercase()));
         } else if key == "file_header_template" {
@@ -519,7 +598,7 @@ mod tests {
     #[test]
     fn rule_options_are_checked() {
         let parse = |text: &str| Config::default().rules(serde_json::from_str::<serde_json::Value>(text).unwrap().as_object().unwrap());
-        let (rules, options) = parse(r#"{ "IDE0011": ["warn", { "csharp_prefer_braces": "when_multiline" }] }"#).unwrap();
+        let (rules, options, _) = parse(r#"{ "IDE0011": ["warn", { "csharp_prefer_braces": "when_multiline" }] }"#).unwrap();
         assert_eq!(rules, [(REGISTRY.index("IDE0011").unwrap(), Severity::Warning)]);
         assert_eq!(options, [("csharp_prefer_braces".to_string(), "when_multiline".to_string())]);
         assert!(parse(r#"{ "IDE0011": ["warn", { "csharp_prefer_braces": "sometimes" }] }"#).is_err());
@@ -543,6 +622,49 @@ mod tests {
     fn bulk_severities_are_read_per_category() {
         let sections = parse_editorconfig("[*.cs]\ndotnet_analyzer_diagnostic.category-Style.severity = warning\ndotnet_analyzer_diagnostic.severity = none\n");
         assert_eq!(sections[0].bulk, [(Some("style".to_string()), Severity::Warning), (None, Severity::Off)]);
+    }
+
+    #[test]
+    fn analyzers_configuration_is_optional_and_checked() {
+        let dir = std::env::temp_dir().join(format!(
+            "cslint-analyzers-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let analyzer = dir.join("a.dll");
+        std::fs::write(&analyzer, b"x").unwrap();
+        let path = dir.join("c.json");
+        std::fs::write(&path, r#"{"analyzers":{"enabled":true,"paths":["a.dll","missing.dll"]}}"#).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert!(config.analyzers_enabled);
+        assert!(config.project_analyzers);
+        assert_eq!(config.analyzer_paths, vec![analyzer]);
+        assert_eq!(config.warnings.len(), 1);
+        let off = dir.join("off.json");
+        std::fs::write(&off, r#"{"analyzers":{"enabled":false,"project":false}}"#).unwrap();
+        let config = Config::load(&off).unwrap();
+        assert!(!config.analyzers_enabled);
+        assert!(!config.project_analyzers);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn custom_analyzer_rules_accept_severities() {
+        let dir = std::env::temp_dir().join(format!(
+            "cslint-custom-rules-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("c.json");
+        std::fs::write(&path, r#"{"analyzers":{"enabled":true},"rules":{"CUSTOM001":"error"}}"#).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert!(config.warnings.is_empty());
+        assert_eq!(config.custom_rules.get("custom001"), Some(&Severity::Error));
+        let sections = parse_editorconfig("[*.cs]\ndotnet_diagnostic.CUSTOM001.severity = warning\n");
+        assert_eq!(sections[0].custom, [("custom001".to_string(), Severity::Warning)]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

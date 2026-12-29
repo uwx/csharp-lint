@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/cslint-syntax",
     "crates/cslint-project",
+    "crates/cslint-coreclr",
     "crates/cslint-semantic",
     "crates/cslint-lint",
     "crates/cslint-rules-base",

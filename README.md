@@ -7,7 +7,9 @@ A **C# linter and autofixer** written in Rust that reports the rules of the
 
 It parses, binds and analyzes projects itself: no .NET runtime, build or
 ReSharper installation takes part in a run. Projects must be restored, because
-types come from the referenced assemblies.
+types come from the referenced assemblies. Optional Roslyn analyzer execution
+(`--analyzers` or `"analyzers": {"enabled": true}`) hosts the installed CoreCLR
+through `hostfxr` and runs project and custom analyzers.
 
 ## Status
 

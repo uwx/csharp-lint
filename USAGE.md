@@ -19,6 +19,8 @@ current directory. A `.cs` file is analyzed as part of its project.
 | `-f, --format FORMAT` | `default`, `unix`, `github`, `json`, `sarif`, `xml` (ReSharper's format) |
 | `-o, --output FILE` | Write the report to a file |
 | `--target-framework TFM` | Framework to analyze in multi-targeted projects |
+| `--analyzers` | Run Roslyn analyzers through the installed CoreCLR |
+| `--analyzer PATH` | Extra Roslyn analyzer assembly to run (implies `--analyzers`) |
 
 Exit codes: `0` clean, `1` errors, too many warnings, or fixes shown by
 `--diff`, `2` the run failed.
@@ -43,9 +45,22 @@ Other commands: `rules [--implemented] [--json]`, `schema`, `init`.
   "overrides": [
     { "files": ["**/*.Tests/**"], "excludeFiles": ["**/Shared/**"], "rules": { "CS4014": "off" } }
   ],
-  "ignorePatterns": ["**/Generated/**"]
+  "ignorePatterns": ["**/Generated/**"],
+  "analyzers": {
+    "enabled": false,
+    "paths": ["path/to/CustomAnalyzer.dll"],
+    "project": true
+  }
 }
 ```
+
+`analyzers` is optional and off by default. When enabled, `csharp-lint` loads the
+installed .NET CoreCLR through `hostfxr` and runs Roslyn analyzers in a managed
+bridge: `<Analyzer>` items, NuGet analyzer assets and the SDK's .NET analyzers
+(when `project` is true), plus any `paths`. Analyzer diagnostics are merged with
+the native checks and deduplicated by file, rule and line. Custom analyzer ids
+are reported with source `analyzer`. This needs a .NET SDK with Roslyn at build
+time and runtime; without one the optional support is unavailable.
 
 Severities are `off`, `hint`, `suggestion`, `warn` and `error`; `0`, `1` and `2`
 mean `off`, `warn` and `error`. Rule options are the SDK's `.editorconfig` style

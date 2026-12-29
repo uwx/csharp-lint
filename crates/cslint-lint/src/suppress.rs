@@ -33,11 +33,11 @@ pub struct Suppressions {
 impl Suppressions {
     pub fn covers(&self, d: &Diagnostic) -> bool {
         let line = d.file.line_col(d.range.start).0;
-        let index = |r: usize| std::ptr::eq(&REGISTRY.rules[r], d.rule);
+        let index = |r: usize| d.rule.id == REGISTRY.rules[r].id;
         if self.spans.iter().any(|(r, s)| index(*r) && d.range.start >= s.start && d.range.start < s.end) {
             return true;
         }
-        self.lines.iter().any(|e| line >= e.from && line <= e.to && e.rule.is_none_or(|r| std::ptr::eq(&REGISTRY.rules[r], d.rule)))
+        self.lines.iter().any(|e| line >= e.from && line <= e.to && e.rule.is_none_or(|r| d.rule.id == REGISTRY.rules[r].id))
     }
 
     /// `[SuppressMessage("Category", "Id:Title")]` covers the declaration it is applied to. Applied to the

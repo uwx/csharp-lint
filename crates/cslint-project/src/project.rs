@@ -58,6 +58,8 @@ pub struct ProjectInfo {
     pub aliased_references: FxHashSet<PathBuf>,
     /// Added net modules (`AddModules`).
     pub add_modules: Vec<PathBuf>,
+    /// Roslyn analyzers: explicit `Analyzer` items and NuGet analyzer assets.
+    pub analyzers: Vec<PathBuf>,
     pub project_references: Vec<PathBuf>,
     pub friends: Vec<String>,
     pub properties: FxHashMap<String, String>,
@@ -879,6 +881,7 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
         embed_interop_references,
         aliased_references,
         add_modules,
+        analyzers,
         project_references: evaluation
             .items("ProjectReference")
             .filter(|i| !i.remove)
@@ -953,6 +956,54 @@ fn walk_sources(dir: &Path) -> Vec<PathBuf> {
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cs")))
         .collect();
     out.sort();
+    out
+}
+
+fn analyzer_asset(path: &str) -> bool {
+    let path = path.replace('\\', "/");
+    if !path.ends_with(".dll") || path.ends_with(".resources.dll") {
+        return false;
+    }
+    let Some(rest) = path.strip_prefix("analyzers/dotnet/") else { return false };
+    !rest.contains('/') || rest.starts_with("cs/")
+}
+
+fn package_analyzers(evaluation: &Evaluation, assets: Option<&serde_json::Value>, tfm: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(assets) = assets {
+        let folders: Vec<PathBuf> = assets["packageFolders"].as_object().into_iter().flat_map(|o| o.keys()).map(PathBuf::from).collect();
+        for (id, library) in assets["libraries"].as_object().into_iter().flatten() {
+            let _ = id;
+            let path = library["path"].as_str().unwrap_or("");
+            if path.is_empty() {
+                continue;
+            }
+            for file in library["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).filter(|f| analyzer_asset(f)) {
+                out.extend(folders.iter().map(|f| f.join(path).join(file)).find(|p| p.is_file()));
+            }
+        }
+        return out;
+    }
+    let Some(root) = nuget_root() else { return out };
+    for item in evaluation.items("PackageReference").filter(|i| !i.remove) {
+        let id = item.spec.to_ascii_lowercase();
+        let version = item
+            .metadata
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("Version") || k.eq_ignore_ascii_case("VersionOverride"))
+            .map(|(_, v)| v.clone())
+            .or_else(|| evaluation.package_versions.get(&id).cloned())
+            .unwrap_or_default();
+        let dir = root.join(&id).join(version.trim_matches(['[', ']', '(', ')'])).join("analyzers/dotnet");
+        for sub in [dir.join("cs"), dir.clone()] {
+            for file in dlls(&sub) {
+                if !file.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".resources.dll")) {
+                    out.push(file);
+                }
+            }
+        }
+    }
+    let _ = tfm;
     out
 }
 
@@ -1044,6 +1095,7 @@ pub fn ad_hoc(dir: &Path, sources: Vec<PathBuf>) -> ProjectInfo {
         embed_interop_references: FxHashSet::default(),
         aliased_references: FxHashSet::default(),
         add_modules: Vec::new(),
+        analyzers: Vec::new(),
         project_references: Vec::new(),
         friends: Vec::new(),
         properties: FxHashMap::default(),

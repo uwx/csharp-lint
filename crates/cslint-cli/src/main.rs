@@ -75,6 +75,12 @@ struct LintArgs {
     /// Target framework for multi-targeted projects.
     #[arg(long)]
     target_framework: Option<String>,
+    /// Run Roslyn analyzers through the installed CoreCLR.
+    #[arg(long)]
+    analyzers: bool,
+    /// Extra Roslyn analyzer assembly to run (implies --analyzers).
+    #[arg(long = "analyzer", value_name = "PATH")]
+    analyzer: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq)]
@@ -88,6 +94,14 @@ pub enum Format {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--coreclr-host") {
+        let code = match (args.get(2), args.get(3)) {
+            (Some(request), Some(response)) => cslint_core::lint::coreclr::host_files(Path::new(request), Path::new(response)),
+            _ => 2,
+        };
+        std::process::exit(code);
+    }
     cslint_core::init();
     let cli = Cli::parse();
     let result = match cli.command {
@@ -154,6 +168,13 @@ fn lint(args: &LintArgs) -> Result<i32> {
             let index = REGISTRY.index(name).with_context(|| format!("unknown rule `{name}`"))?;
             config.command_line.push((index, severity));
         }
+    }
+    if args.analyzers || !args.analyzer.is_empty() {
+        config.analyzers_enabled = true;
+    }
+    for path in &args.analyzer {
+        let resolved = path.canonicalize().with_context(|| format!("analyzer `{}`", path.display()))?;
+        config.analyzer_paths.push(resolved);
     }
     for w in &config.warnings {
         eprintln!("warning: {w}");

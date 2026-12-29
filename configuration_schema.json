@@ -161,6 +161,25 @@
       "items": {
         "type": "string"
       }
+    },
+    "analyzers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Run Roslyn analyzers through the installed CoreCLR via hostfxr.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "project": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "definitions": {

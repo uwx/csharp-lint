@@ -1,10 +1,12 @@
 //! Rule registry, diagnostics, suppression and fixes: the public lint API.
+pub use cslint_coreclr as coreclr;
 pub use cslint_project as project;
 pub use cslint_project::dotsettings;
 pub use cslint_semantic as semantic;
 pub use cslint_syntax as syntax;
 pub mod workspace;
 
+pub mod analyzers;
 pub mod config;
 pub mod fix;
 pub mod flow;
@@ -165,9 +167,26 @@ pub struct Fix {
     pub edits: Vec<Edit>,
 }
 
+/// A known catalog rule or one reported by a Roslyn analyzer at run time.
+#[derive(Clone)]
+pub enum RuleRef {
+    Known(&'static Rule),
+    Analyzer(std::sync::Arc<Rule>),
+}
+
+impl std::ops::Deref for RuleRef {
+    type Target = Rule;
+    fn deref(&self) -> &Rule {
+        match self {
+            RuleRef::Known(rule) => rule,
+            RuleRef::Analyzer(rule) => rule,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Diagnostic {
-    pub rule: &'static Rule,
+    pub rule: RuleRef,
     pub severity: Severity,
     pub file: &'static SourceFile,
     pub range: Range<u32>,
@@ -313,7 +332,7 @@ impl Ctx<'_> {
             while range.end < len && !self.file.text.is_char_boundary(range.end as usize) {
                 range.end += 1;
             }
-            self.out.push(Diagnostic { rule: &REGISTRY.rules[index], severity, file: self.file, range, message, fix });
+            self.out.push(Diagnostic { rule: RuleRef::Known(&REGISTRY.rules[index]), severity, file: self.file, range, message, fix });
         }
     }
 }
@@ -376,6 +395,11 @@ pub fn run_with(workspace: &Workspace, config: &Config, checks: &[&'static Check
         .collect();
     out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
     out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
+    if config.analyzers_enabled {
+        out.extend(analyzers::run(workspace, config, &out, &models));
+        out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
+        out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
+    }
     out
 }
 

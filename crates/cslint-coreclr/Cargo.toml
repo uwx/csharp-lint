@@ -1,0 +1,21 @@
+[package]
+name = "cslint-coreclr"
+description = "Optional in-process CoreCLR hosting for Roslyn analyzer execution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+netcorehost = { version = "0.23", default-features = false, features = ["net10_0"] }
+rustc-hash = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[build-dependencies]
+anyhow = { workspace = true }
+
+[lints]
+workspace = true

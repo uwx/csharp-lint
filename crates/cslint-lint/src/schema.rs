@@ -41,7 +41,17 @@ pub fn schema() -> Value {
                 "type": "object", "additionalProperties": false, "required": ["files"],
                 "properties": { "files": strings, "excludeFiles": strings, "rules": { "$ref": "#/definitions/rules" } }
             } },
-            "ignorePatterns": strings
+            "ignorePatterns": strings,
+            "analyzers": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Run Roslyn analyzers through the installed CoreCLR via hostfxr.",
+                "properties": {
+                    "enabled": { "type": "boolean" },
+                    "paths": strings,
+                    "project": { "type": "boolean" }
+                }
+            }
         },
         "definitions": {
             "severity": { "enum": ["off", "allow", "hint", "suggestion", "warn", "warning", "error", "deny", 0, 1, 2] },

@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+cslint-coreclr = { path = "../cslint-coreclr" }
 cslint-project = { path = "../cslint-project" }
 cslint-semantic = { path = "../cslint-semantic" }
 cslint-syntax = { path = "../cslint-syntax" }
