@@ -1,12 +1,14 @@
 //! Things that are declared or imported but not used.
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
-use cslint_lint::semantic::symbol::{Access as SymAccess, Flags, MemberKind, MemberRef};
-use cslint_lint::semantic::world::UsingTarget;
+use cslint_lint::semantic::symbol::{Access as SymAccess, Attr, Const, Flags, MemberKind, MemberRef};
+use cslint_lint::semantic::world::{Project, UsingTarget};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access, access_of};
 use cslint_lint::{Check, Ctx, Safety, delete, insert, replace};
 use cslint_rules_base::statements::whole_lines;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 pub const CHECKS: &[Check] = &[
     Check {
@@ -18,6 +20,11 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS0164"], kinds: &[Kind::LabeledStatement], run: labels },
     Check { ids: &["RedundantUsingDirective", "RedundantUsingDirective.Global", "CS8019", "IDE0005", "CS8933"], kinds: &[Kind::CompilationUnit], run: usings },
     Check { ids: &["CS0105"], kinds: &[Kind::CompilationUnit], run: duplicate_usings },
+    Check {
+        ids: &["LocalizableElement"],
+        kinds: &[Kind::InvocationExpression, Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression, Kind::AssignmentExpression],
+        run: localizable_element,
+    },
     Check {
         ids: &["InheritdocConsiderUsage"],
         kinds: &[Kind::ConstructorDeclaration, Kind::MethodDeclaration, Kind::PropertyDeclaration, Kind::IndexerDeclaration, Kind::EventDeclaration],
@@ -313,6 +320,109 @@ fn duplicate_usings(ctx: &mut Ctx, node: Node) {
     }
     for (n, ns) in found {
         ctx.report_fix("CS0105", n, format!("`{ns}` is already imported"), Safety::Safe, vec![delete(whole_lines(n))]);
+    }
+}
+
+fn localizable_attr(attrs: &[Attr]) -> Option<bool> {
+    let attr = attrs.iter().find(|a| a.is("LocalizableAttribute"))?;
+    Some(attr.const_arg(0).and_then(Const::as_bool).unwrap_or(true))
+}
+
+fn localizable_member(m: MemberRef) -> Option<bool> {
+    localizable_attr(m.attributes()).or_else(|| localizable_attr(m.container.attributes()))
+}
+
+fn external_localizable(m: MemberRef, param: &cslint_lint::semantic::symbol::Param) -> bool {
+    if m.is_source() || !param.ty.is_string() {
+        return false;
+    }
+    if m.container.is_named("System", "Console") {
+        return true;
+    }
+    m.attribute("ConditionalAttribute").is_none() && matches!(param.name, "text" | "message" | "caption")
+}
+
+fn report_localizable_literal(ctx: &mut Ctx, expr: Node) {
+    let expr = expr.unparen();
+    if !expr.is(Kind::StringLiteral) || expr.text().starts_with('@') || expr.text().starts_with('$') {
+        return;
+    }
+    let Some(text) = ctx.model.constant(expr).and_then(Const::as_str) else { return };
+    if text.is_empty() || !text.chars().any(char::is_alphabetic) {
+        return;
+    }
+    ctx.report("LocalizableElement", expr, "Hard-coded text belongs in a resource");
+}
+
+fn has_resx(dir: &Path, depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name();
+            if matches!(name.to_str(), Some("bin" | "obj" | ".git" | "node_modules")) {
+                continue;
+            }
+            if has_resx(&path, depth + 1) {
+                return true;
+            }
+        } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("resx")) {
+            return true;
+        }
+    }
+    false
+}
+
+fn project_localizable(project: &'static Project) -> bool {
+    static CACHE: LazyLock<Mutex<FxHashMap<PathBuf, bool>>> = LazyLock::new(|| Mutex::new(FxHashMap::default()));
+    let key = project.info.path.clone().unwrap_or_else(|| project.info.dir.clone());
+    if let Some(value) = CACHE.lock().ok().and_then(|c| c.get(&key).copied()) {
+        return value;
+    }
+    let explicit = project.info.properties.get("localizable").map(|v| v.trim().to_ascii_lowercase());
+    let localizable = match explicit.as_deref() {
+        Some("yes" | "true") => true,
+        Some("no" | "false") => false,
+        _ => has_resx(&project.info.dir, 0) || project.projects.iter().any(|p| has_resx(&p.info.dir, 0)),
+    };
+    if let Ok(mut c) = CACHE.lock() {
+        c.insert(key, localizable);
+    }
+    localizable
+}
+
+fn localizable_element(ctx: &mut Ctx, node: Node) {
+    if node.is(Kind::AssignmentExpression) {
+        if node.op() != "=" {
+            return;
+        }
+        let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
+        let Some(m) = ctx.model.member(left).filter(|m| m.is_property() || m.is_field()) else { return };
+        if localizable_member(m) == Some(true) && project_localizable(ctx.project) {
+            report_localizable_literal(ctx, right);
+        }
+        return;
+    }
+    let Some(m) = ctx.model.call(node) else { return };
+    let exception = ctx.project.is_exception(m.container.self_ty());
+    for (i, arg) in node.args().enumerate() {
+        let Some(expr) = arg.expr() else { continue };
+        let param = arg.name().and_then(|n| m.params.iter().find(|p| p.name == n.text())).or_else(|| m.param_for(i));
+        let Some(param) = param else { continue };
+        let decided = match localizable_attr(param.attributes) {
+            Some(value) => Some(value),
+            None => localizable_member(m),
+        };
+        let localizable = match decided {
+            Some(value) => value,
+            None => !exception && external_localizable(m, param),
+        };
+        if localizable && project_localizable(ctx.project) {
+            report_localizable_literal(ctx, expr);
+        }
     }
 }
 

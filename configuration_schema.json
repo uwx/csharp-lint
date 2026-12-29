@@ -6062,6 +6062,9 @@
         "LocalFunctionHidesMethod": {
           "$ref": "#/definitions/severity"
         },
+        "LocalizableElement": {
+          "$ref": "#/definitions/severity"
+        },
         "LocalVariableHidesMember": {
           "$ref": "#/definitions/severity"
         },
