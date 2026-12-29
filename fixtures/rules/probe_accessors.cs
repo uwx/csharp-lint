@@ -46,7 +46,7 @@ public class K1 { public K1(int a) { } public K1(string s) { } } //~ MemberCanBe
 public class K2 : K1 { public K2(int a) : base(a) { } }
 public class K3 { public K3() { } public K3(int a) { } } //~ UnusedMember.Global
 public struct K4 { public int W; public int H; public K4(int w, int h) { W = w; H = h; } } //~ FieldCanBeMadeReadOnly.Global UnusedMember.Global
-public class K5 { public K5(int a) : this(a, 1) { } public K5(int a, int b) { } } //~ MemberCanBePrivate.Global
+public class K5 { public K5(int a) : this(a, 1) { } public K5(int a, int b) { } }
 public class K6 { public K6() { } }
 public class K7 { protected K7(int a) { } public K7(string b) { } } //~ UnusedMember.Global
 public abstract class K8 { public K8(int a) { } protected int Pf = 1; public int Pp { get; protected set; } public int Pq { get; protected set; } public void M() { Pp = 1; Console.WriteLine(Pp + Pf); } } //~ FieldCanBeMadeReadOnly.Global MemberCanBePrivate.Global UnusedAutoPropertyAccessor.Global

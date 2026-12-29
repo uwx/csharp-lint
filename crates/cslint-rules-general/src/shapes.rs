@@ -69,19 +69,25 @@ fn own_member(ctx: &Ctx, e: Node) -> Option<MemberRef> {
 
 fn primary_constructor(ctx: &mut Ctx, node: Node) {
     let Some(t) = ctx.model.type_at(node).filter(|_| ctx.project.info.lang_version.at_least(12)) else { return };
-    if node.child(Field::Parameters).is_some() || t.is_static() || t.decls.get().is_some_and(|d| d.len() > 1) {
+    if node.child(Field::Parameters).is_some()
+        || t.is_static()
+        || t.decls.get().is_some_and(|d| d.len() > 1)
+        || ctx.project.base_chain(t.self_ty()).any(|b| b.def().is_some_and(|d| d.is_named("System", "Exception")))
+    {
         return;
     }
     let constructors: Vec<Node> =
         node.body().into_iter().flat_map(|b| b.find_all(Kind::ConstructorDeclaration)).filter(|c| !c.has_modifier("static")).collect();
     let chained = |c: &Node| c.find(Kind::ConstructorInitializer).is_some_and(|i| i.has(Kind::This));
-    let mut main = constructors.iter().filter(|c| !chained(c));
-    let (Some(c), None) = (main.next().copied(), main.next()) else { return };
+    let mains: Vec<Node> = constructors.iter().copied().filter(|c| !chained(c)).collect();
+    let max = mains.iter().map(|c| c.params().count()).max().unwrap_or(0);
+    let mut widest = mains.iter().filter(|c| c.params().count() == max);
+    let (Some(c), None) = (widest.next().copied(), widest.next()) else { return };
     let (Some(name), Some(body)) = (c.name(), c.body().or_else(|| c.find(Kind::ArrowExpressionClause))) else { return };
     let base = c.find(Kind::ConstructorInitializer);
     // A primary constructor is as accessible as its type.
     let narrower = ctx.model.member_at(c).is_none_or(|m| m.access < t.access.min(Access::Public) || m.access == Access::Private);
-    if narrower || t.attributes().iter().any(|a| !a.is("ObsoleteAttribute")) {
+    if narrower {
         return;
     }
     let statements: Vec<Node> = if body.is(Kind::Block) { body.named().collect() } else { vec![body] };
@@ -112,7 +118,8 @@ fn primary_constructor(ctx: &mut Ctx, node: Node) {
     if simple {
         let found: Vec<(MemberRef, Node)> =
             statements.iter().filter_map(|s| s.expr()).filter_map(|e| Some((own_member(ctx, e.left()?)?, e.right()?))).collect();
-        let edits = cslint_rules_base::edits::primary_constructor(ctx, node, c, &found);
+        let only_unchained = constructors.iter().all(|o| *o == c || chained(o));
+        let edits = if only_unchained { cslint_rules_base::edits::primary_constructor(ctx, node, c, &found) } else { vec![] };
         ctx.report_fix("ConvertToPrimaryConstructor", name, "The constructor only passes its parameters on", Safety::Safe, edits);
     }
 }
@@ -760,7 +767,10 @@ fn collection_expression(ctx: &mut Ctx, node: Node) {
             if m.name == "Empty" && (of("System", "Array") || of("System.Linq", "Enumerable")) && accepts_array(ctx, ty, target) {
                 (range, None)
             } else if matches!(m.name, "ToList" | "ToArray")
-                && (of("System.Linq", "Enumerable") || of("System", "ReadOnlySpan") || of("System", "Span") || of("System.Collections.Generic", "List"))
+                && (of("System.Linq", "Enumerable")
+                    || of("System", "ReadOnlySpan")
+                    || of("System", "Span")
+                    || m.container.namespace.starts_with("System.Collections"))
                 && accepts_array(ctx, ty, target)
                 && node.args().next().is_none()
             {
@@ -997,7 +1007,7 @@ fn temporary(ctx: &mut Ctx, node: Node) {
                     a.field() == Field::Update && a.parent().is_some_and(|f| f.is(Kind::ForStatement) && f.body().is_some_and(|b| b.contains(local.decl)))
                 });
             // Passing by reference needs a variable of its own.
-            let by_reference = l == local && passed(n).parent().is_some_and(|p| p.is(Kind::Argument) && p.modifiers().next().is_some());
+            let by_reference = l == local && passed(n).parent().is_some_and(|p| p.is(Kind::Argument) && p.modifiers().any(|m| m.text() != "in"));
             if by_reference || access_of(n) != Use::Read && !steps || member_written || captured && l == local {
                 return;
             }
@@ -1158,7 +1168,15 @@ fn type_arguments(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.call(call).filter(|m| !m.type_params.is_empty()) else { return };
     let given: Vec<Ty> = list.named().map(|t| ctx.model.ty(t)).collect();
     let args: Vec<Node> = call.args().collect();
-    if given.len() != m.type_params.len() || args.iter().any(|a| a.name().is_some()) || m.is_extension() && whole.is(Kind::MemberAccessExpression) {
+    let inferred_out_var = args.iter().any(|a| {
+        a.modifiers().any(|m| m.text() == "out")
+            && a.expr().is_some_and(|e| e.is(Kind::DeclarationExpression) && e.ty().is_some_and(|t| t.is(Kind::ImplicitType)))
+    });
+    if given.len() != m.type_params.len()
+        || args.iter().any(|a| a.name().is_some())
+        || inferred_out_var
+        || m.is_extension() && whole.is(Kind::MemberAccessExpression)
+    {
         return;
     }
     let inferred = m.type_params.iter().zip(&given).all(|(p, g)| {
@@ -1167,7 +1185,8 @@ fn type_arguments(ctx: &mut Ctx, node: Node) {
             && bounds.all(|(x, a)| {
                 let ty = a.expr().map_or_else(Ty::error, |e| ctx.model.ty(e));
                 let each = x.is_params() && x.ty.element().is_some_and(Ty::is_type_param);
-                (x.ty.is_type_param() || each) && ty.is_known() && !ty.has_error() && ty.same(*g)
+                let expected = x.ty.substitute(&|q| std::ptr::eq(q, *p).then_some(*g));
+                ty.is_known() && !ty.has_error() && ((x.ty.is_type_param() || each) && ty.same(*g) || expected.same(ty))
             })
     });
     let overloaded = ctx.project.lookup(m.container.self_ty(), m.name).len() > 1;

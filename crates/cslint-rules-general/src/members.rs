@@ -121,9 +121,10 @@ fn auto_property(ctx: &mut Ctx, node: Node) {
         return;
     }
     let read_only = field.flags.has(Flags::READONLY);
-    let id = if setter.is_none() && !read_only && (u.writes == 0 || u.late_writes > 0) {
+    let external_write = u.late_writes > own_writes;
+    let id = if setter.is_none() && !read_only && external_write && !p.container.is_struct() {
         "ConvertToAutoPropertyWithPrivateSetter"
-    } else if u.reads > 1 || u.late_writes > own_writes {
+    } else if u.reads > 1 || external_write {
         "ConvertToAutoPropertyWhenPossible"
     } else {
         "ConvertToAutoProperty"

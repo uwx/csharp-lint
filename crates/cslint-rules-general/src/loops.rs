@@ -275,7 +275,9 @@ fn counting_loop(ctx: &mut Ctx, node: Node) {
     let Some(collection) = limit.expr().filter(|_| counted) else { return };
     let steps = node.named().filter(|n| n.field() == Field::Update).collect::<Vec<_>>();
     let one = |n: Node| n.is_any(&[Kind::PostfixUnaryExpression, Kind::PrefixUnaryExpression]) && n.op() == "++";
-    let sequence = ctx.project.implements(ctx.model.ty(collection), "System.Collections.Generic", "IEnumerable", 1).is_some();
+    let collection_ty = ctx.model.ty(collection);
+    let sequence = ctx.project.implements(collection_ty, "System.Collections.Generic", "IEnumerable", 1).is_some()
+        || collection_ty.def().is_some_and(|d| d.namespace == "System" && matches!(d.name, "Span" | "ReadOnlySpan"));
     // `rows[0].Length` may be about another object each time.
     let stable = !collection.walk().any(|n| n.is_any(&[Kind::ElementAccessExpression, Kind::InvocationExpression]));
     if !matches!(steps[..], [s] if one(s)) || !sequence || !stable {

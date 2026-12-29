@@ -884,14 +884,24 @@ fn nameof_type_args(ctx: &mut Ctx, node: Node) {
 
 fn name_of_type(ctx: &mut Ctx, node: Node) {
     let (Some(receiver), Some(name)) = (node.expr(), node.name()) else { return };
-    if receiver.is(Kind::TypeofExpression) && name.text() == "Name" {
-        let named = receiver
-            .ty()
-            .or_else(|| receiver.first_named())
-            .filter(|t| ctx.model.ty(*t).def().is_some_and(|d| d.arity == 0 && !t.is_any(&[Kind::PredefinedType, Kind::ArrayType, Kind::NullableType])));
-        let edits = named.map(|t| replace(node, format!("nameof({})", t.text()))).into_iter().collect();
-        ctx.report_fix("UseNameOfInsteadOfTypeOf", node, "`nameof` names the type without reflection", Safety::Safe, edits);
+    if !receiver.is(Kind::TypeofExpression) || name.text() != "Name" {
+        return;
     }
+    let Some(named) = receiver.ty().or_else(|| receiver.first_named()).filter(|t| {
+        !ctx.model.ty(*t).is_type_param()
+            && !matches!(ctx.model.sym(*t), Sym::Param(_))
+            && !t.walk().any(|n| matches!(ctx.model.sym(n), Sym::Param(_)))
+            && ctx.model.ty(*t).def().is_some_and(|d| d.arity == 0 && !t.is_any(&[Kind::PredefinedType, Kind::ArrayType, Kind::NullableType]))
+    }) else {
+        return;
+    };
+    ctx.report_fix(
+        "UseNameOfInsteadOfTypeOf",
+        node,
+        "`nameof` names the type without reflection",
+        Safety::Safe,
+        vec![replace(node, format!("nameof({})", named.text()))],
+    );
 }
 
 fn delegate_creation(ctx: &mut Ctx, node: Node) {
@@ -1518,7 +1528,12 @@ fn dict_calls(ctx: &mut Ctx, node: Node) {
     let Some(callee) = test.expr().filter(|c| c.is(Kind::MemberAccessExpression) && c.expr().is_some()) else { return };
     let (Some(target), Some(name), Some(m)) = (callee.expr(), callee.name(), ctx.model.call(test)) else { return };
     let dict = ctx.model.ty(target);
-    if !dict.def().is_some_and(|d| d.is_named("System.Collections.Generic", "Dictionary") || d.is_named("System.Collections.Generic", "IDictionary")) {
+    let dictionary = dict.def().is_some_and(|d| {
+        d.is_named("System.Collections.Generic", "Dictionary")
+            || d.is_named("System.Collections.Generic", "IReadOnlyDictionary")
+            || d.is_named("System.Collections.Concurrent", "ConcurrentDictionary")
+    });
+    if !dictionary {
         return;
     }
     if m.name == "ContainsKey" && node.child(Field::Alternative).is_none() {
@@ -1544,7 +1559,7 @@ fn dict_calls(ctx: &mut Ctx, node: Node) {
 fn value_or_default(ctx: &Ctx, node: Node, target: Node, name: Node, args: &[Node]) -> Vec<Edit> {
     let Some(other) = node.child(Field::Alternative).filter(|_| node.is(Kind::ConditionalExpression)) else { return vec![] };
     let ([key, value], dict) = (args, ctx.model.ty(target)) else { return vec![] };
-    let Some(result) = dict.args().get(1).copied().filter(|_| dict.is_named("System.Collections.Generic", "Dictionary", 2)) else { return vec![] };
+    let Some(result) = dict.args().get(1).copied() else { return vec![] };
     let declared = value.last_leaf();
     let local = ctx.model.declared(declared).or_else(|| declared.ancestors().take_while(|a| value.contains(*a)).find_map(|a| ctx.model.declared(a)));
     let once = local.is_some_and(|l| ctx.model.nodes().filter(|(n, i)| *n != declared && n.is(Kind::Identifier) && i.sym == Sym::Local(l)).count() == 1);
@@ -1566,7 +1581,12 @@ fn dict_try_get(ctx: &mut Ctx, node: Node) {
     let Some(name) = callee.name() else { return };
     let Some(target) = callee.expr() else { return };
     let dict = ctx.model.ty(target);
-    if !dict.def().is_some_and(|d| d.is_named("System.Collections.Generic", "Dictionary") || d.is_named("System.Collections.Generic", "IDictionary")) {
+    let dictionary = dict.def().is_some_and(|d| {
+        d.is_named("System.Collections.Generic", "Dictionary")
+            || d.is_named("System.Collections.Generic", "IReadOnlyDictionary")
+            || d.is_named("System.Collections.Concurrent", "ConcurrentDictionary")
+    });
+    if !dictionary {
         return;
     }
     let args: Vec<Node> = test.args().collect();

@@ -24,7 +24,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ExtractCommonBranchingCode"], kinds: &[Kind::IfStatement, Kind::SwitchStatement], run: common_code },
     Check { ids: &["HeuristicUnreachableCode"], kinds: &[Kind::IfStatement, Kind::WhileStatement], run: dead_branch },
     Check { ids: &["LoopVariableIsNeverChangedInsideLoop"], kinds: &[Kind::WhileStatement, Kind::DoStatement, Kind::ForStatement], run: frozen_condition },
-    Check { ids: &["UseDeconstruction"], kinds: &[Kind::VariableDeclarator], run: deconstruction },
+    Check { ids: &["UseDeconstruction"], kinds: &[Kind::VariableDeclarator, Kind::ForeachStatement], run: deconstruction },
     Check { ids: &["SeparateLocalFunctionsWithJumpStatement"], kinds: &[Kind::LocalFunctionStatement], run: separate_local_functions },
     Check { ids: &["VariableHidesOuterVariable"], kinds: &[Kind::CompilationUnit], run: hidden_variables },
     Check { ids: &["ConvertToUsingDeclaration"], kinds: &[Kind::UsingStatement], run: using_declaration },
@@ -482,8 +482,11 @@ fn frozen_condition(ctx: &mut Ctx, node: Node) {
 
 /// The parts of a value are copied into locals one by one.
 fn deconstruction(ctx: &mut Ctx, node: Node) {
-    let (Some(name), Some(value), Some(local)) = (node.name(), node.child(Field::Value), ctx.model.declared(node)) else { return };
-    let ty = ctx.model.ty(value);
+    let foreach = node.is(Kind::ForeachStatement);
+    let (Some(name), Some(value), Some(local)) = (node.name(), if foreach { node.expr() } else { node.child(Field::Value) }, ctx.model.declared(node)) else {
+        return;
+    };
+    let ty = if foreach { local.ty } else { ctx.model.ty(value) };
     let deconstructible = ty.tuple_elements().is_some() || ty.def().is_some_and(|d| !d.members().named("Deconstruct").is_empty());
     if value.is(Kind::TupleExpression) || !deconstructible {
         return;
@@ -511,12 +514,19 @@ fn deconstruction(ctx: &mut Ctx, node: Node) {
                 .named("Deconstruct")
                 .iter()
                 .copied()
-                .find(|m| m.kind == MemberKind::Method && parts.iter().all(|p| m.params.iter().any(|param| param.name == *p)))?;
-            let declaration = node.parent().filter(|p| p.is(Kind::VariableDeclaration))?;
-            let statement = declaration.parent().filter(|p| p.is(Kind::LocalDeclarationStatement) && std::ptr::eq(p.file(), ctx.file))?;
-            if declaration.find_all(Kind::VariableDeclarator).count() != 1 {
+                .find(|m| m.kind == MemberKind::Method && parts.iter().all(|p| m.params.iter().any(|param| param.name.eq_ignore_ascii_case(p))))?;
+            if foreach && !node.ty().is_some_and(|t| t.is(Kind::ImplicitType)) {
                 return None;
             }
+            let statement = if foreach {
+                node
+            } else {
+                let declaration = node.parent().filter(|p| p.is(Kind::VariableDeclaration))?;
+                if declaration.find_all(Kind::VariableDeclarator).count() != 1 {
+                    return None;
+                }
+                declaration.parent().filter(|p| p.is(Kind::LocalDeclarationStatement) && std::ptr::eq(p.file(), ctx.file))?
+            };
             let mut names: FxHashMap<&str, String> = FxHashMap::default();
             for part in &parts {
                 let list = &accesses[part];
@@ -533,7 +543,11 @@ fn deconstruction(ctx: &mut Ctx, node: Node) {
                 });
                 names.insert(part, var);
             }
-            let designations: Vec<String> = deconstruct.params.iter().map(|param| names.get(param.name).cloned().unwrap_or_else(|| "_".to_string())).collect();
+            let designations: Vec<String> = deconstruct
+                .params
+                .iter()
+                .map(|param| names.iter().find(|(part, _)| param.name.eq_ignore_ascii_case(part)).map_or_else(|| "_".to_string(), |(_, name)| name.clone()))
+                .collect();
             let mut edits = Vec::new();
             for part in &parts {
                 let var = &names[part];
@@ -551,7 +565,13 @@ fn deconstruction(ctx: &mut Ctx, node: Node) {
                     edits.push(replace(*acc, var.clone()));
                 }
             }
-            edits.push(replace(statement, format!("var ({}) = {};", designations.join(", "), value.text())));
+            let target = if foreach {
+                let ty_node = node.ty()?;
+                Edit { range: ty_node.start()..name.end(), text: format!("var ({})", designations.join(", ")) }
+            } else {
+                replace(statement, format!("var ({}) = {};", designations.join(", "), value.text()))
+            };
+            edits.push(target);
             Some(edits)
         })()
         .unwrap_or_default();

@@ -60,7 +60,7 @@ pub const CHECKS: &[Check] = &[
         ],
         run: unused_type_parameter,
     },
-    Check { ids: &["StaticMemberInGenericType"], kinds: &[Kind::VariableDeclarator], run: static_in_generic },
+    Check { ids: &["StaticMemberInGenericType"], kinds: &[Kind::VariableDeclarator, Kind::PropertyDeclaration], run: static_in_generic },
     Check { ids: &["RedundantSetsRequiredMembersAttribute"], kinds: &[Kind::ConstructorDeclaration], run: sets_required },
     Check { ids: &["RedundantSuppressNullableWarningExpression"], kinds: &[Kind::PostfixUnaryExpression], run: redundant_bang },
     Check { ids: &["ThreadStaticFieldHasInitializer", "ThreadStaticAtInstanceField"], kinds: &[Kind::VariableDeclarator], run: thread_static },
@@ -482,9 +482,24 @@ fn unused_type_parameter(ctx: &mut Ctx, node: Node) {
 
 fn static_in_generic(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.member_at(node) else { return };
-    if m.is_field() && m.is_static() && m.container.arity > 0 {
+    let params = m.container.all_type_params();
+    if params.is_empty() || !m.is_static() || m.is_const() {
+        return;
+    }
+    let uses_param = |p: cslint_lint::semantic::symbol::TypeParamRef| params.iter().any(|q| std::ptr::eq(*q, p));
+    let depends_on_type = m.ty.contains_param(&uses_param) || node.walk().any(|n| matches!(ctx.model.sym(n), Sym::Param(p) if uses_param(p)));
+    if depends_on_type {
+        return;
+    }
+    let auto_property = node.is(Kind::PropertyDeclaration)
+        && m.is_property()
+        && node
+            .child(Field::Accessors)
+            .is_some_and(|l| l.find_all(Kind::AccessorDeclaration).all(|a| a.body().is_none() && !a.has(Kind::ArrowExpressionClause)));
+    if m.is_field() || auto_property {
         if let Some(name) = node.name() {
-            ctx.report("StaticMemberInGenericType", name, "Each generic instantiation gets its own static field");
+            let what = if m.is_field() { "field" } else { "property" };
+            ctx.report("StaticMemberInGenericType", name, format!("Each generic instantiation gets its own static {what}"));
         }
     }
 }
@@ -517,7 +532,7 @@ fn redundant_bang(ctx: &mut Ctx, node: Node) {
     if node.op() != "!" {
         return;
     }
-    if !ctx.project.info.nullable.annotations && ctx.model.nullable_at(node).annotations {
+    if !ctx.model.nullable_at(node).annotations {
         return;
     }
     if node.parent().is_some_and(|p| p.is(Kind::Argument) && p.modifiers().any(|m| matches!(m.text(), "out" | "ref"))) {
@@ -540,7 +555,15 @@ fn redundant_bang(ctx: &mut Ctx, node: Node) {
 /// Whether an expression is known not to be null, following `var` initializers.
 fn is_non_null(ctx: &Ctx, expr: Node) -> bool {
     let ty = ctx.model.ty(expr);
-    if ty.is_known() && !ty.is_type_param() && !ty.has_error() && ty.nullable_underlying().is_none() && (ty.ann == Ann::NotNull || ty.is_value_type()) {
+    let constrained = matches!(ty.kind, TyKind::Param(p) if {
+        let c = p.constraints();
+        c.class && !c.class_nullable || c.value || c.not_null || c.unmanaged || c.ref_struct || c.types.iter().any(|t| t.ann != Ann::Nullable)
+    });
+    if ty.is_known()
+        && !ty.has_error()
+        && ty.nullable_underlying().is_none()
+        && (ty.is_value_type() || ty.ann == Ann::NotNull && (!ty.is_type_param() || constrained))
+    {
         return true;
     }
     if expr.is(Kind::Identifier) {
@@ -2172,7 +2195,8 @@ fn optional_constructor_parameters(ctx: &mut Ctx, node: Node) {
     }
     let own: Vec<Node> = node.params().collect();
     let args: Vec<Node> = initializer.args().collect();
-    let forwarded = args.len() > own.len()
+    let forwarded = !own.is_empty()
+        && args.len() > own.len()
         && args.len() == target.params.len()
         && own.iter().zip(&args).enumerate().all(|(i, (p, a))| {
             a.name().is_none()
@@ -3354,7 +3378,26 @@ fn non_null_expr(ctx: &Ctx, expr: Node) -> bool {
         }
     }
     let ty = ctx.model.ty(expr);
-    ty.is_known() && !ty.is_type_param() && ty.nullable_underlying().is_none() && (ty.ann == Ann::NotNull || ty.is_value_type())
+    if ty.is_type_param() {
+        let source = expr.unparen();
+        let ok = match source.kind() {
+            Kind::Identifier => ctx.model.local(source).is_some_and(|l| l.kind != LocalKind::Deconstruction),
+            Kind::ElementAccessExpression => source.expr().is_some_and(|receiver| {
+                let t = ctx.model.ty(receiver);
+                !t.def().is_some_and(|d| d.attribute("InlineArrayAttribute").is_some())
+                    && (t.element().is_some()
+                        || t.def().is_some_and(|d| {
+                            d.namespace == "System" && matches!(d.name, "Span" | "ReadOnlySpan" | "ArraySegment")
+                                || d.namespace == "System.Collections.Generic" && matches!(d.name, "List" | "IList" | "IReadOnlyList")
+                        }))
+            }),
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    ty.is_known() && !ty.has_error() && ty.nullable_underlying().is_none() && (ty.ann == Ann::NotNull || ty.is_value_type())
 }
 
 fn return_type_not_nullable(ctx: &mut Ctx, node: Node) {
@@ -3399,7 +3442,7 @@ fn variable_not_nullable(ctx: &mut Ctx, node: Node) {
         return;
     }
     let Some(local) = ctx.model.declared(node).filter(|l| l.kind == LocalKind::Local) else { return };
-    if !local.ty.is_reference_type() || local.ty.is_type_param() || local.ty.ann != Ann::Nullable || local.ty.nullable_underlying().is_some() {
+    if !(local.ty.is_reference_type() || local.ty.is_type_param()) || local.ty.ann != Ann::Nullable || local.ty.nullable_underlying().is_some() {
         return;
     }
     let Some(init) = node.child(Field::Value) else { return };
@@ -3515,14 +3558,23 @@ fn attribute_usage_property(ctx: &mut Ctx, node: Node) {
     if !node.name().is_some_and(|n| attribute_simple(n) == "AttributeUsage") {
         return;
     }
+    let targets = node
+        .args()
+        .find(|a| a.name().is_none())
+        .and_then(|a| a.expr())
+        .and_then(|e| ctx.model.constant(e))
+        .and_then(cslint_lint::semantic::symbol::Const::as_int);
     for arg in node.args() {
         let Some(arg_name) = arg.name() else { continue };
         let Some(expr) = arg.expr() else { continue };
         let value = ctx.model.constant(expr);
-        let redundant = matches!(
-            (arg_name.text(), value),
-            ("AllowMultiple", Some(cslint_lint::semantic::symbol::Const::Bool(false))) | ("Inherited", Some(cslint_lint::semantic::symbol::Const::Bool(true)))
-        );
+        let redundant = match (arg_name.text(), value) {
+            ("AllowMultiple", Some(cslint_lint::semantic::symbol::Const::Bool(false)))
+            | ("Inherited", Some(cslint_lint::semantic::symbol::Const::Bool(true))) => true,
+            // Inherited only matters for classes and methods.
+            ("Inherited", Some(cslint_lint::semantic::symbol::Const::Bool(false))) => targets.is_some_and(|t| t & (4 | 64) == 0),
+            _ => false,
+        };
         if redundant {
             ctx.report_fix(
                 "RedundantAttributeUsageProperty",

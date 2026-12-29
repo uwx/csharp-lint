@@ -409,11 +409,23 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
     if b.parent_kind() == Kind::ThrowStatement || throws && node.child(Field::Alternative).is_some() {
         return;
     }
-    let simple = |n: Node| !n.is_any(&[Kind::ConditionalExpression, Kind::ThrowExpression, Kind::RefExpression, Kind::LambdaExpression]) && n.is_single_line();
+    let simple = |n: Node| {
+        !n.is_any(&[Kind::ConditionalExpression, Kind::ThrowExpression, Kind::RefExpression, Kind::LambdaExpression, Kind::CollectionExpression])
+            && n.is_single_line()
+    };
+    let out_declaration = |n: Node| n.ancestors().take_while(|a| *a != condition).any(|a| a.is(Kind::Argument) && a.modifiers().any(|m| m.text() == "out"));
+    let declares = condition.walk().any(|n| ctx.model.declared(n).is_some() && !out_declaration(n));
+    let escapes = condition
+        .walk()
+        .filter(|n| out_declaration(*n))
+        .filter_map(|n| ctx.model.declared(n))
+        .any(|l| ctx.model.nodes().any(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Local(l) && !node.contains(n) && Some(n) != l.decl.name()));
     if !simple(a)
         || !simple(b)
-        || !condition.is_single_line() && !(throws && condition.is(Kind::InvocationExpression))
-        || !throws && !(a.is(Kind::BooleanLiteral) && b.is(Kind::BooleanLiteral)) && condition.walk().any(|n| ctx.model.declared(n).is_some())
+        || !condition.is_single_line() && !condition.is(Kind::InvocationExpression)
+        || !throws && declares
+        || escapes
+        || throws && b.descendants().any(|n| n.is(Kind::ThrowExpression))
     {
         return;
     }
@@ -421,16 +433,7 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
     if throws && matches!(condition.op(), "||" | "&&") {
         return;
     }
-    // Values that need operators, and a literal next to a computed value, read better as separate returns.
-    let literals = a.kind().is_literal() && b.kind().is_literal();
-    let plain = |n: Node| {
-        n.is_any(&[Kind::InvocationExpression, Kind::ElementAccessExpression, Kind::MemberAccessExpression, Kind::Identifier])
-            && !condition.is(Kind::AwaitExpression)
-            && !condition.walk().any(|c| c.is(Kind::AwaitExpression))
-    };
-    let alike = |k: Kind| a.is(k) && b.is(k);
-    let values = plain(a) && plain(b) && !alike(Kind::Identifier) && !alike(Kind::MemberAccessExpression);
-    if !throws && !literals && !values || throws && b.descendants().any(|n| n.is(Kind::ThrowExpression)) {
+    if node.child(Field::Alternative).is_none() && ctx.file.comments_in(node.end()..end).next().is_some() {
         return;
     }
     let keyword = node.find(Kind::KwIf).unwrap_or(node);

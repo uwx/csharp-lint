@@ -271,7 +271,8 @@ fn member(ctx: &mut Ctx, node: Node) {
         }
         return;
     }
-    if u.outside == 0 && !super::unity::is_filled_by_unity(ctx, m) {
+    let narrowable = !matches!(m.kind, MemberKind::Constructor | MemberKind::Operator | MemberKind::Conversion);
+    if u.outside == 0 && narrowable && !super::unity::is_filled_by_unity(ctx, m) {
         let edits = if used_elsewhere(ctx, m) { vec![] } else { narrow(node, modifier, "private") };
         ctx.report_fix(
             &format!("MemberCanBePrivate.{local}"),
@@ -303,7 +304,12 @@ fn member(ctx: &mut Ctx, node: Node) {
             }
         }
     }
-    if u.outside == u.derived && m.access != Access::Protected && !m.container.is_sealed() && signature_exposable(m) {
+    if u.outside == u.derived
+        && (m.kind != MemberKind::Constructor || u.derived > 0)
+        && m.access != Access::Protected
+        && !m.container.is_sealed()
+        && signature_exposable(m)
+    {
         let edits = if used_elsewhere(ctx, m) { vec![] } else { narrow(node, modifier, "protected") };
         ctx.report_fix(
             &format!("MemberCanBeProtected.{local}"),
