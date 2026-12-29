@@ -26,6 +26,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ASP0027"], kinds: &[Kind::ClassDeclaration], run: public_program },
     Check { ids: &["ASP0021"], kinds: &[Kind::MethodDeclaration], run: bind_async },
     Check { ids: &["ResourceItemNotResolved", "ResourceNotResolved"], kinds: &[Kind::InvocationExpression], run: resources },
+    Check { ids: &["FormatStringPlaceholdersMismatch"], kinds: &[Kind::CompilationUnit], run: resource_placeholders },
 ];
 
 fn bind_async(ctx: &mut Ctx, node: Node) {
@@ -597,5 +598,116 @@ fn resources(ctx: &mut Ctx, node: Node) {
     let quoted = [format!("name=\"{key}\""), format!("name='{key}'")];
     if !quoted.iter().any(|q| text.contains(q)) {
         ctx.report("ResourceItemNotResolved", e.range(), format!("The resource file has no item `{key}`"));
+    }
+}
+
+fn placeholders(text: &str) -> std::collections::BTreeSet<u32> {
+    let mut out = std::collections::BTreeSet::new();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            if bytes.get(i + 1) == Some(&b'{') {
+                i += 2;
+                continue;
+            }
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 && bytes.get(j).is_some_and(|b| matches!(b, b'}' | b',' | b':')) {
+                if let Ok(n) = text[i + 1..j].parse::<u32>() {
+                    out.insert(n);
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn resx_values(path: &std::path::Path) -> Option<std::collections::HashMap<String, String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut reader = quick_xml::Reader::from_str(text.trim_start_matches('\u{feff}'));
+    let mut values = std::collections::HashMap::new();
+    let mut key: Option<String> = None;
+    let mut in_value = false;
+    let mut value = String::new();
+    loop {
+        match reader.read_event().ok()? {
+            quick_xml::events::Event::Eof => break,
+            quick_xml::events::Event::Start(e) if e.local_name().as_ref() == b"data" => {
+                key = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == b"name").and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()));
+            }
+            quick_xml::events::Event::Start(e) if e.local_name().as_ref() == b"value" => {
+                in_value = true;
+                value.clear();
+            }
+            quick_xml::events::Event::Text(t) if in_value => {
+                value.push_str(&t.decode().unwrap_or_default());
+            }
+            quick_xml::events::Event::End(e) if e.local_name().as_ref() == b"value" => {
+                in_value = false;
+            }
+            quick_xml::events::Event::End(e) if e.local_name().as_ref() == b"data" => {
+                if let Some(k) = key.take() {
+                    values.insert(k, std::mem::take(&mut value));
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(values)
+}
+
+fn resx_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut pending = vec![root.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|n| n == "obj" || n == "bin" || n == "Library" || n == "Temp") {
+                    continue;
+                }
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("resx")) {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+fn resource_placeholders(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
+        return;
+    }
+    let files = resx_files(&ctx.project.info.dir);
+    let mut bases: std::collections::HashMap<String, Vec<std::path::PathBuf>> = std::collections::HashMap::new();
+    for path in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let base = name.split('.').next().map(|s| format!("{s}.resx")).unwrap_or_else(|| name.to_string());
+        bases.entry(base).or_default().push(path);
+    }
+    for (base_name, paths) in bases {
+        let Some(base) = paths.iter().find(|p| p.file_name().and_then(|n| n.to_str()) == Some(base_name.as_str())) else { continue };
+        let Some(base_values) = resx_values(base) else { continue };
+        for localized in paths.iter().filter(|p| *p != base) {
+            let Some(values) = resx_values(localized) else { continue };
+            for (key, value) in &values {
+                if let Some(original) = base_values.get(key) {
+                    if placeholders(original) != placeholders(value) {
+                        ctx.report(
+                            "FormatStringPlaceholdersMismatch",
+                            node.first_leaf().range(),
+                            format!("Format placeholders for `{key}` do not match the base culture"),
+                        );
+                        return;
+                    }
+                }
+            }
+        }
     }
 }

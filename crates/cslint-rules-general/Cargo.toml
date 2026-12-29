@@ -11,6 +11,7 @@ cslint-lint = { path = "../cslint-lint" }
 rustc-hash = { workspace = true }
 cslint-rules-base = { path = "../cslint-rules-base" }
 cslint-rules-style = { path = "../cslint-rules-style" }
+quick-xml = { workspace = true }
 
 [lints]
 workspace = true

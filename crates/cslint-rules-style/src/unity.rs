@@ -56,6 +56,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["Unity.UnknownLayer"], kinds: &[Kind::InvocationExpression], run: unknown_layer },
     Check { ids: &["Unity.UnknownInputAxes"], kinds: &[Kind::InvocationExpression], run: unknown_input_axis },
     Check { ids: &["MISMATCHED_ASMDEF_FILENAME"], kinds: &[Kind::CompilationUnit], run: mismatched_asmdef },
+    Check { ids: &["Unity.PreferGuidReference"], kinds: &[Kind::CompilationUnit], run: prefer_guid_reference },
     Check { ids: &["Unity.DuplicateShortcut"], kinds: &[Kind::CompilationUnit], run: shortcuts },
     Check { ids: &["Unity.PerformanceCriticalCodeCameraMain", "Unity.PerformanceCriticalCodeInvocation"], kinds: NAMES, run: frequent_calls },
     Check {
@@ -727,6 +728,68 @@ fn mismatched_asmdef(ctx: &mut Ctx, _: Node) {
     }
     for name in mismatches {
         ctx.report("MISMATCHED_ASMDEF_FILENAME", ctx.file.root().first_leaf().range(), format!("The file name does not match the assembly name `{name}`"));
+    }
+}
+
+fn asmdef_files(root: &Path) -> Vec<PathBuf> {
+    let mut pending = vec![root.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|n| n == "obj" || n == "Library" || n == "Temp") {
+                    continue;
+                }
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("asmdef")) {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+fn prefer_guid_reference(ctx: &mut Ctx, _: Node) {
+    if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
+        return;
+    }
+    let root = &ctx.project.info.dir;
+    if !root.join("ProjectSettings").join("ProjectVersion.txt").is_file() {
+        return;
+    }
+    let mut named: Vec<(String, Option<String>)> = Vec::new();
+    let mut sources: Vec<Vec<String>> = Vec::new();
+    for path in asmdef_files(root) {
+        let Some(value) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { continue };
+        let Some(name) = value.get("name").and_then(|n| n.as_str()) else { continue };
+        let meta = path.as_os_str().to_owned();
+        let mut meta_path = PathBuf::from(meta);
+        let mut name_os = meta_path.into_os_string();
+        name_os.push(".meta");
+        meta_path = PathBuf::from(name_os);
+        let guid = std::fs::read_to_string(&meta_path)
+            .ok()
+            .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("guid:").map(|g| g.trim().to_string())).filter(|g| !g.is_empty()));
+        let refs =
+            value.get("references").and_then(|r| r.as_array()).map(|a| a.iter().filter_map(|r| r.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        named.push((name.to_string(), guid));
+        sources.push(refs);
+    }
+    for refs in sources {
+        for r in refs {
+            if r.starts_with("GUID:") {
+                continue;
+            }
+            if named.iter().any(|(name, guid)| name == &r && guid.is_some()) {
+                ctx.report(
+                    "Unity.PreferGuidReference",
+                    ctx.file.root().first_leaf().range(),
+                    format!("Reference `{r}` can use the assembly GUID instead of its name"),
+                );
+            }
+        }
     }
 }
 

@@ -21,6 +21,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1506"], kinds: METRIC_DECLS, run: coupling },
     Check { ids: &["PropertyNotResolved"], kinds: &[Kind::Attribute], run: property_not_resolved },
     Check { ids: &["SymbolFromNotCopiedLocallyReferenceUsedWarning"], kinds: &[Kind::CompilationUnit], run: not_copied_local },
+    Check { ids: &["CA1509"], kinds: &[Kind::CompilationUnit], run: metrics_config },
 ];
 
 const METRIC_DECLS: &[Kind] = &[
@@ -1026,5 +1027,32 @@ fn maintainability(ctx: &mut Ctx, node: Node) {
     let mi = metrics.mi();
     if metrics.any && mi < 10 {
         ctx.report("CA1505", at, format!("`{}` has a maintainability index of {mi}; keep it at least 10", m.name));
+    }
+}
+
+fn metrics_config(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
+        return;
+    }
+    let path = ctx.project.info.dir.join("CodeMetricsConfig.txt");
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let valid_kind = |k: &str| matches!(k, "Assembly" | "Namespace" | "Type" | "Method" | "Field" | "Event" | "Property");
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let Some((left, right)) = line.split_once(':') else {
+            ctx.report("CA1509", node.first_leaf().range(), "Invalid entry in `CodeMetricsConfig.txt`");
+            return;
+        };
+        let threshold = right.trim();
+        let left = left.trim();
+        let valid = !threshold.is_empty()
+            && threshold.chars().all(|c| c.is_ascii_digit())
+            && match left.split_once('(') {
+                Some((rule, rest)) => rest.strip_suffix(')').is_some_and(valid_kind) && matches!(rule.trim(), "CA1501" | "CA1502" | "CA1505" | "CA1506"),
+                None => matches!(left, "CA1501" | "CA1502" | "CA1505" | "CA1506"),
+            };
+        if !valid {
+            ctx.report("CA1509", node.first_leaf().range(), "Invalid entry in `CodeMetricsConfig.txt`");
+            return;
+        }
     }
 }

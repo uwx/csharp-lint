@@ -1,0 +1,2 @@
+// rules: FormatStringPlaceholdersMismatch
+class C { }

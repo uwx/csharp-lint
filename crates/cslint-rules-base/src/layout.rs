@@ -9,6 +9,11 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["BadListLineBreaks"], kinds: &[Kind::EnumDeclaration, Kind::SwitchExpression], run: bad_list },
     Check { ids: &["BadLinqLineBreaks"], kinds: &[Kind::QueryContinuation], run: bad_linq },
     Check {
+        ids: &["MultipleTypeMembersOnOneLine"],
+        kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::InterfaceDeclaration, Kind::RecordDeclaration, Kind::EnumDeclaration],
+        run: multiple_members,
+    },
+    Check {
         ids: &["FunctionComplexityOverflow"],
         kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::LocalFunctionStatement],
         run: complexity_overflow,
@@ -92,6 +97,16 @@ fn bad_linq(ctx: &mut Ctx, node: Node) {
     let Some(prev) = into.prev_leaf() else { return };
     if same_line(ctx, prev, into) {
         ctx.report("BadLinqLineBreaks", prev.end()..into.start(), "`into` starts a new query clause on its own line");
+    }
+}
+
+fn multiple_members(ctx: &mut Ctx, node: Node) {
+    let body = node.body().unwrap_or(node);
+    let members: Vec<Node> = body.named().filter(|n| n.is_named() && !n.is_any(&[Kind::AttributeList, Kind::Modifier])).collect();
+    for pair in members.windows(2) {
+        if pair[0].line() == pair[1].line() {
+            ctx.report("MultipleTypeMembersOnOneLine", pair[1].first_leaf().range(), "Put each type member on its own line");
+        }
     }
 }
 
