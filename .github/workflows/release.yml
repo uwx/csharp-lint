@@ -28,6 +28,8 @@ jobs:
             rid: linux-x64
           - os: windows-latest
             rid: win-x64
+          - os: macos-latest
+            rid: osx-arm64
 
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +134,7 @@ jobs:
 
           # A partial build must not produce a pointer package that advertises
           # RID packages which do not exist.
-          for rid in linux-x64 win-x64; do
+          for rid in linux-x64 win-x64 osx-arm64; do
             if [ ! -d "bins/$rid" ]; then
               echo "::error::missing build artifact for $rid"
               exit 1
