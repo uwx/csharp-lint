@@ -27,6 +27,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS0693"], kinds: &[Kind::TypeParameter], run: hidden_type_parameter },
     Check { ids: &["CS0420"], kinds: &[Kind::Argument], run: volatile_ref },
     Check { ids: &["CS0612", "CS0618", "CS1030", "CS1591"], kinds: &[Kind::CompilationUnit], run: whole_file },
+    Check { ids: &["CS9204", "CS9268"], kinds: &[Kind::CompilationUnit], run: experimental_usage },
 ];
 
 fn members(ctx: &mut Ctx, node: Node) {
@@ -534,5 +535,50 @@ fn undocumented(ctx: &mut Ctx, root: Node) {
             };
             ctx.report_fix("CS1591", name, format!("Callers can see `{}` but nothing documents it", name.text()), Safety::Safe, edits);
         }
+    }
+}
+
+/// Use of an `[Experimental]` symbol without a usable diagnostic id.
+fn experimental_usage(ctx: &mut Ctx, _: Node) {
+    let marked = |a: &Attr| a.is("System.Diagnostics.CodeAnalysis.ExperimentalAttribute");
+    let mut found = Vec::new();
+    for (n, info) in ctx.model.nodes() {
+        let creation = n.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression, Kind::ConstructorInitializer]);
+        if !creation && !n.is_any(&[Kind::Identifier, Kind::GenericName]) {
+            continue;
+        }
+        let (attribute, name) = match info.sym {
+            Sym::Member(m) if creation == (m.kind == MemberKind::Constructor) => (m.attribute("ExperimentalAttribute"), m.name),
+            Sym::Type(t) if !creation => (t.attribute("ExperimentalAttribute"), t.name),
+            _ => continue,
+        };
+        let Some(a) = attribute.filter(|a| marked(a)) else { continue };
+        let id = a.args.first().and_then(|v| if let AttrValue::Const(Const::Str(s)) = v { Some(s.as_str()) } else { None });
+        if id.is_some_and(|s| !s.trim().is_empty()) {
+            continue;
+        }
+        let message =
+            a.named_arg("Message").and_then(|v| if let AttrValue::Const(Const::Str(s)) = v { Some(s.as_str()) } else { None }).filter(|s| !s.is_empty());
+        let excused = ctx.model.enclosing_type(n).is_some_and(|t| {
+            std::iter::successors(Some(t), |t| t.container)
+                .any(|t| t.attribute("ObsoleteAttribute").is_some() || t.attribute("ExperimentalAttribute").is_some())
+        }) || n
+            .ancestors()
+            .filter_map(|a| ctx.model.member_at(a))
+            .any(|m| m.attribute("ObsoleteAttribute").is_some() || m.attribute("ExperimentalAttribute").is_some());
+        if excused || n.ancestors().any(|a| a.is(Kind::UsingDirective) || a.is(Kind::InvocationExpression) && a.expr().is_some_and(|e| e.text() == "nameof")) {
+            continue;
+        }
+        let access = access_expression(n);
+        let whole = access.parent().filter(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(access)).unwrap_or(access);
+        found.push((if message.is_some() { "CS9268" } else { "CS9204" }, whole, name, message.map(str::to_string)));
+    }
+    found.sort_by_key(|(_, n, _, _)| n.id());
+    for (id, at, name, message) in found {
+        let text = match message {
+            Some(message) => format!("`{}` is experimental: {message}", name.trim_start_matches('.')),
+            None => format!("`{}` is experimental", name.trim_start_matches('.')),
+        };
+        ctx.report(id, at, text);
     }
 }

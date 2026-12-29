@@ -1,17 +1,26 @@
 //! Compiler warnings about single expressions and declarations.
-use cslint_lint::semantic::bind::{LocalKind, Sym};
-use cslint_lint::semantic::symbol::{Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind};
+use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
+use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind};
 use cslint_lint::semantic::ty::{Ann, Ty, TyKind};
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, replace};
+use cslint_rules_base::compiler_signatures::{attribute_is, in_unsafe};
+use cslint_rules_base::nullable_types::annotations_differ;
 use std::ops::Range;
 
 const TYPES: &[Kind] =
     &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration, Kind::InterfaceDeclaration, Kind::EnumDeclaration, Kind::DelegateDeclaration];
 
 pub const CHECKS: &[Check] = &[
-    Check { ids: &["CS1072", "CS1633", "CS1634", "CS1695", "CS1696", "CS1697", "CS1692"], kinds: &[Kind::CompilationUnit], run: pragmas },
+    Check { ids: &["CS1072", "CS1633", "CS1634", "CS1635", "CS1695", "CS1696", "CS1697", "CS1692"], kinds: &[Kind::CompilationUnit], run: pragmas },
+    Check { ids: &["CS1592"], kinds: &[Kind::CompilationUnit], run: include_xml },
+    Check { ids: &["CS8644"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: base_interface_nullability },
+    Check { ids: &["CS9094"], kinds: &[Kind::AssignmentExpression], run: ref_argument_return },
+    Check { ids: &["CS9097"], kinds: &[Kind::AssignmentExpression], run: ref_assign_escape },
+    Check { ids: &["CS9208"], kinds: &[Kind::CollectionExpression], run: collection_span },
+    Check { ids: &["CS9269"], kinds: &[Kind::Attribute], run: unscoped_ref },
+    Check { ids: &["CS9270"], kinds: &[Kind::Attribute], run: intercepts_location },
     Check { ids: &["CS8860", "CS8981"], kinds: &[Kind::CompilationUnit], run: type_names },
     Check { ids: &["CS0282"], kinds: &[Kind::StructDeclaration], run: split_struct },
     Check { ids: &["CS0251"], kinds: &[Kind::ElementAccessExpression], run: negative_index },
@@ -84,9 +93,14 @@ fn pragmas(ctx: &mut Ctx, _: Node) {
                 // Codes are separated by commas.
                 let mut position = *from;
                 let mut rest = &line[position..];
+                let mut codes: Vec<(String, Range<u32>)> = Vec::new();
                 loop {
                     let code = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
                     let gap = rest[code..].len() - rest[code..].trim_start().len();
+                    if code > 0 {
+                        let start = d.start + position as u32;
+                        codes.push((rest[..code].to_string(), start..start + code as u32));
+                    }
                     position += code + gap;
                     rest = &rest[code + gap..];
                     let Some(next) = rest.strip_prefix(',').filter(|_| code > 0) else { break };
@@ -103,6 +117,13 @@ fn pragmas(ctx: &mut Ctx, _: Node) {
                 } else if !rest.is_empty() {
                     let from = d.start + position as u32;
                     ctx.report("CS1696", from..from + rest.len() as u32, "Only a comment can follow the list; separate codes with commas");
+                } else if state == Some("restore") {
+                    for (code, at) in codes {
+                        let normalized = if code.bytes().all(|b| b.is_ascii_digit()) { format!("CS{:0>4}", code) } else { code.clone() };
+                        if ctx.project.info.no_warn.contains(&normalized) {
+                            ctx.report("CS1635", at, format!("`{normalized}` is disabled for the whole project, so this cannot restore it"));
+                        }
+                    }
                 }
             }
             Some("checksum") => {
@@ -934,4 +955,389 @@ fn attribute_target(ctx: &mut Ctx, node: Node) {
         Safety::Suggestion,
         vec![delete(node.start()..node.next_leaf().map_or(node.end(), Node::start))],
     );
+}
+
+/// `#include` of a documentation file that is not well-formed XML.
+fn include_xml(ctx: &mut Ctx, _: Node) {
+    if !ctx.project.info.documentation {
+        return;
+    }
+    let mut found = Vec::new();
+    for c in ctx.file.comments.iter().filter(|c| c.doc) {
+        let text = ctx.file.slice(c.start..c.end);
+        let mut at = 0;
+        while let Some(rel) = text[at..].find("<include") {
+            let start = at + rel;
+            let Some(end_rel) = text[start..].find('>') else { break };
+            let end = start + end_rel + 1;
+            let tag = &text[start..end];
+            let attr = |key: &str| {
+                tag.split_once(key)
+                    .and_then(|(_, v)| v.trim_start().strip_prefix('='))
+                    .and_then(|v| v.trim_start().get(1..)?.split(['"', '\'']).next())
+                    .map(str::to_string)
+            };
+            if let (Some(file), Some(_path)) = (attr("file"), attr("path")) {
+                let resolved = ctx.file.path.parent().map_or_else(|| std::path::PathBuf::from(&file), |d| d.join(&file));
+                if let Ok(content) = std::fs::read_to_string(&resolved) {
+                    if !xml_well_formed(&content) {
+                        found.push((c.start + start as u32, c.start + end as u32));
+                    }
+                }
+            }
+            at = end;
+        }
+    }
+    for (start, end) in found {
+        ctx.report("CS1592", start..end, "The included documentation file is not well-formed XML");
+    }
+}
+
+/// Whether `text` is a well-formed XML document with one root element.
+fn xml_well_formed(text: &str) -> bool {
+    let bytes = text.trim_start_matches('\u{feff}').as_bytes();
+    let mut i = 0;
+    let mut stack: Vec<&str> = Vec::new();
+    let mut root = false;
+    let skip_until = |i: &mut usize, marker: &str| -> bool {
+        if let Some(pos) = text[*i..].find(marker) {
+            *i += pos + marker.len();
+            true
+        } else {
+            false
+        }
+    };
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b != b'<' {
+            if stack.is_empty() {
+                return false;
+            }
+            i += 1;
+            continue;
+        }
+        if text[i..].starts_with("<!--") {
+            i += 4;
+            if !skip_until(&mut i, "-->") {
+                return false;
+            }
+        } else if text[i..].starts_with("<![CDATA[") {
+            i += 9;
+            if !skip_until(&mut i, "]]>") {
+                return false;
+            }
+        } else if text[i..].starts_with("<?") {
+            i += 2;
+            if !skip_until(&mut i, "?>") {
+                return false;
+            }
+        } else if text[i..].starts_with("</") {
+            i += 2;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let start = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                i += 1;
+            }
+            let name = &text[start..i];
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if name.is_empty() || i >= bytes.len() || bytes[i] != b'>' || stack.pop() != Some(name) {
+                return false;
+            }
+            i += 1;
+        } else {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'>' | b'/') {
+                i += 1;
+            }
+            let name = &text[start..i];
+            if name.is_empty() || name.starts_with('!') {
+                return false;
+            }
+            let mut closed = false;
+            loop {
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if i >= bytes.len() {
+                    return false;
+                }
+                if bytes[i] == b'>' {
+                    i += 1;
+                    break;
+                }
+                if bytes[i] == b'/' {
+                    i += 1;
+                    if i >= bytes.len() || bytes[i] != b'>' {
+                        return false;
+                    }
+                    i += 1;
+                    closed = true;
+                    break;
+                }
+                let attr_start = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && !matches!(bytes[i], b'=' | b'>' | b'/') {
+                    i += 1;
+                }
+                if i == attr_start {
+                    return false;
+                }
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if i >= bytes.len() || bytes[i] != b'=' {
+                    return false;
+                }
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if i >= bytes.len() || !matches!(bytes[i], b'"' | b'\'') {
+                    return false;
+                }
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() && bytes[i] != quote {
+                    i += 1;
+                }
+                if i >= bytes.len() {
+                    return false;
+                }
+                i += 1;
+            }
+            if stack.is_empty() {
+                if root {
+                    return false;
+                }
+                root = true;
+            }
+            if !closed {
+                stack.push(name);
+            }
+        }
+    }
+    root && stack.is_empty()
+}
+
+/// A base type implements an interface with different nullability.
+fn base_interface_nullability(ctx: &mut Ctx, node: Node) {
+    let Some(t) = ctx.model.type_at(node) else { return };
+    let Some(base) = ctx.project.base_of(t.self_ty()).filter(|b| !b.is_interface() && !b.is_object()) else { return };
+    let base_ifaces = ctx.project.all_interfaces(base);
+    if base_ifaces.is_empty() {
+        return;
+    }
+    let base_members: Vec<MemberRef> = ctx.project.base_chain(base).filter_map(Ty::def).flat_map(|d| d.members().all.iter().copied()).collect();
+    let Some(list) = node.find(Kind::BaseList) else { return };
+    for entry in list.named() {
+        let listed = ctx.model.ty(entry);
+        let Some(def) = listed.def().filter(|d| d.is_interface()) else { continue };
+        if !listed.is_known() || listed.has_error() {
+            continue;
+        }
+        if base_ifaces.iter().any(|i| i.def() == Some(def) && !annotations_differ(*i, listed)) {
+            continue;
+        }
+        let Some(base_iface) = base_ifaces.iter().find(|i| i.def() == Some(def) && annotations_differ(**i, listed)) else { continue };
+        let mismatched = def.members().all.iter().any(|m| {
+            let explicit =
+                base_members.iter().any(|x| x.name == m.name && x.explicit_interface.is_some_and(|i| i.def() == Some(def) && annotations_differ(i, listed)));
+            let public = base_members.iter().any(|x| {
+                x.name == m.name && x.explicit_interface.is_none() && x.access == Access::Public && x.kind == m.kind && x.params.len() == m.params.len()
+            });
+            explicit || !public
+        });
+        if mismatched {
+            let _ = base_iface;
+            ctx.report("CS8644", entry, format!("`{}` implements `{}` through its base with different nullability", t.name, listed.display()));
+        }
+    }
+}
+
+fn by_reference(l: LocalRef) -> bool {
+    l.flags.any(Flags::REF | Flags::OUT | Flags::IN)
+}
+
+fn unscoped_parameter(l: LocalRef) -> bool {
+    by_reference(l)
+        && !l.decl.has_modifier("scoped")
+        && !l.decl.find_all(Kind::AttributeList).flat_map(|a| a.find_all(Kind::Attribute)).any(|a| attribute_is(a, "UnscopedRef"))
+}
+
+/// The parameter at the root of an expression such as `p` or `p.field`.
+fn root_parameter(ctx: &Ctx, e: Node) -> Option<LocalRef> {
+    let mut e = e.unparen();
+    loop {
+        if let Some(l) = ctx.model.local(e) {
+            return l.is_parameter().then_some(l);
+        }
+        if e.is(Kind::MemberAccessExpression) {
+            e = e.expr()?.unparen();
+        } else {
+            return None;
+        }
+    }
+}
+
+/// Passing a return-only ref parameter through another ref parameter in a call.
+fn ref_argument_return(ctx: &mut Ctx, node: Node) {
+    if node.op() != "=" || !in_unsafe(node) {
+        return;
+    }
+    let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
+    let Some(target) = ctx.model.local(left.unparen()).filter(|l| l.is_parameter() && l.flags.has(Flags::REF) && !l.flags.has(Flags::OUT)) else { return };
+    let _ = target;
+    let call = right.unparen();
+    if !call.is(Kind::InvocationExpression) {
+        return;
+    }
+    let Some(m) = ctx.model.call(call) else { return };
+    for (i, arg) in call.args().enumerate() {
+        if !arg.has_modifier("ref") {
+            continue;
+        }
+        let Some(value) = arg.expr() else { continue };
+        if value.unparen().is(Kind::MemberAccessExpression) {
+            continue;
+        }
+        let Some(parameter) = root_parameter(ctx, value) else { continue };
+        if !unscoped_parameter(parameter) {
+            continue;
+        }
+        let callee = match arg.name() {
+            Some(name) => m.params.iter().find(|p| p.name == name.text()),
+            None => m.params.get(i),
+        };
+        let scoped = callee.is_some_and(|p| p.decl.is_some_and(|d| d.has_modifier("scoped")) || p.flags.has(Flags::SCOPED));
+        if !scoped {
+            ctx.report("CS9094", value, format!("`{}` can only be returned in a `return` statement, not through a `ref` parameter", parameter.name));
+        }
+    }
+}
+
+fn referenced(e: Node) -> Option<Node> {
+    let e = e.unparen();
+    if e.is(Kind::RefExpression) { e.expr().or_else(|| e.first_named()).map(Node::unparen) } else { None }
+}
+
+/// Whether the value of a ref-like expression cannot leave the current method.
+fn narrow_value(ctx: &Ctx, e: Node, depth: u8) -> Option<bool> {
+    if depth > 8 {
+        return None;
+    }
+    let e = e.unparen();
+    if e.is(Kind::StackallocExpression) || e.is(Kind::DefaultExpression) || e.text() == "default" {
+        return Some(true);
+    }
+    if let Some(inner) = referenced(e) {
+        return narrow_value(ctx, inner, depth + 1);
+    }
+    if e.is(Kind::ObjectCreationExpression) || e.is(Kind::ImplicitObjectCreationExpression) {
+        return Some(true);
+    }
+    if let Some(l) = ctx.model.local(e) {
+        if l.is_parameter() {
+            if by_reference(l) {
+                return Some(l.decl.has_modifier("scoped"));
+            }
+            return Some(l.decl.has_modifier("scoped"));
+        }
+        if l.kind == LocalKind::Local {
+            if l.flags.has(Flags::REF) {
+                return l.decl.child(Field::Value).and_then(referenced).and_then(|v| narrow_value(ctx, v, depth + 1));
+            }
+            return Some(l.decl.child(Field::Value).is_none_or(|v| narrow_value(ctx, v, depth + 1).unwrap_or(true)));
+        }
+    }
+    None
+}
+
+/// Ref-assigning a wider value escape scope to a narrower ref local.
+fn ref_assign_escape(ctx: &mut Ctx, node: Node) {
+    if node.op() != "=" || !in_unsafe(node) {
+        return;
+    }
+    let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
+    let Some(value) = referenced(right) else { return };
+    let left = left.unparen();
+    let Some(l) = ctx.model.local(left).filter(|l| l.kind == LocalKind::Local && l.flags.has(Flags::REF)) else { return };
+    if !ctx.model.ty(left).def().is_some_and(|d| d.flags.has(Flags::REF_LIKE)) {
+        return;
+    }
+    if narrow_value(ctx, left, 0) == Some(true) && narrow_value(ctx, value, 0) == Some(false) {
+        ctx.report("CS9097", node, format!("This ref-assigns `{}` to `{}` but the right side can escape farther", value.text(), l.name));
+    }
+}
+
+/// Collection expression of a span type that has to allocate an array.
+fn collection_span(ctx: &mut Ctx, node: Node) {
+    let target = ctx.model.converted(node);
+    let readonly = target.is_named("System", "ReadOnlySpan", 1);
+    if !readonly && !target.is_named("System", "Span", 1) {
+        return;
+    }
+    if node.has(Kind::SpreadElement) || node.named().next().is_none() {
+        return;
+    }
+    if ctx.project.find_type("System.Runtime.CompilerServices", "InlineArrayAttribute", 0).is_some() {
+        return;
+    }
+    let element = target.args().first().copied().unwrap_or_else(Ty::error);
+    let primitive = matches!(
+        element.strip_nullable().special(),
+        Special::Boolean
+            | Special::Char
+            | Special::SByte
+            | Special::Byte
+            | Special::Int16
+            | Special::UInt16
+            | Special::Int32
+            | Special::UInt32
+            | Special::Int64
+            | Special::UInt64
+            | Special::Single
+            | Special::Double
+    );
+    if readonly && primitive && node.named().all(|e| ctx.model.constant(e).is_some()) {
+        return;
+    }
+    ctx.report("CS9208", node, "This collection expression may allocate an array on the heap");
+}
+
+fn supports_updated_escape_rules(ctx: &Ctx) -> bool {
+    if ctx.project.info.lang_version.at_least(11) {
+        return true;
+    }
+    let tfm = &ctx.project.info.target_framework;
+    tfm.strip_prefix("net").filter(|v| v.contains('.')).and_then(|v| v.split(['.', '-']).next()).and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 7)
+}
+
+fn unscoped_ref(ctx: &mut Ctx, node: Node) {
+    if !attribute_is(node, "UnscopedRef") || supports_updated_escape_rules(ctx) {
+        return;
+    }
+    if let Some(name) = node.name() {
+        ctx.report("CS9269", name, "`[UnscopedRef]` only changes the rules in C# 11 and on .NET 7 or later");
+    }
+}
+
+fn intercepts_location(ctx: &mut Ctx, node: Node) {
+    if !attribute_is(node, "InterceptsLocation") {
+        return;
+    }
+    let args: Vec<Node> = node.args().filter(|a| a.name().is_none()).filter_map(Node::expr).collect();
+    if args.len() == 3
+        && ctx.model.constant(args[0]).and_then(Const::as_str).is_some()
+        && args[1..].iter().all(|a| ctx.model.constant(*a).and_then(Const::as_int).is_some())
+    {
+        ctx.report("CS9270", node, "This old form of `[InterceptsLocation]` is not supported; use `InterceptableLocation`");
+    }
 }
