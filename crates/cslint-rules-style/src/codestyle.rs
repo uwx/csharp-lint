@@ -69,6 +69,8 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0037", "RedundantAnonymousTypePropertyName"], kinds: &[Kind::AnonymousObjectMember, Kind::Argument], run: inferred_name },
     Check { ids: &["IDE0039", "ConvertToLocalFunction"], kinds: &[Kind::VariableDeclarator], run: local_function },
     Check { ids: &["IDE0041", "IDE0071", "IDE0120"], kinds: &[Kind::InvocationExpression], run: calls },
+    Check { ids: &["IDE0121"], kinds: &[Kind::InvocationExpression], run: linq_type_check },
+    Check { ids: &["IDE0320"], kinds: &[Kind::LambdaExpression, Kind::AnonymousMethodExpression], run: static_anonymous_function },
     Check { ids: &["IDE0041"], kinds: &[Kind::BinaryExpression], run: object_null_test },
     Check { ids: &["IDE0045", "IDE0046"], kinds: &[Kind::IfStatement], run: if_to_conditional },
     Check { ids: &["IDE0048"], kinds: &[Kind::BinaryExpression, Kind::IsExpression, Kind::IsPatternExpression], run: clarifying_parentheses },
@@ -965,6 +967,97 @@ fn calls(ctx: &mut Ctx, node: Node) {
             ctx.report_fix("IDE0120", node, format!("`{}` takes the condition directly", name.text()), Safety::Safe, edits);
         }
     }
+}
+
+/// A lambda with one parameter and an expression for a body.
+fn simple_lambda(node: Node) -> Option<(Node, Node)> {
+    let node = node.unparen();
+    let mut params = node.params();
+    let (param, None) = (params.next()?, params.next()) else { return None };
+    let body = node.body().filter(|b| node.is(Kind::LambdaExpression) && !b.is(Kind::Block))?;
+    Some((param, body))
+}
+
+fn is_lambda_param(ctx: &Ctx, node: Node, param: Node) -> bool {
+    ctx.model.local(node).is_some_and(|l| Some(l) == ctx.model.declared(param))
+}
+
+/// `source.Where(x => x is T).Cast<T>()` and its `Select(x => (T)x)` form.
+fn linq_type_check(ctx: &mut Ctx, node: Node) {
+    if ctx.in_expression_tree(node) {
+        return;
+    }
+    let linq =
+        |n: Node, name: &str| ctx.model.call(n).is_some_and(|m| m.name == name && m.container.namespace == "System.Linq" && m.container.name == "Enumerable");
+    let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
+    let Some(outer_name) = callee.name() else { return };
+    let Some(inner_call) = callee.expr().filter(|e| e.is(Kind::InvocationExpression)) else { return };
+    let target = match outer_name.name().unwrap_or(outer_name).text() {
+        "Cast" if linq(node, "Cast") && node.args().next().is_none() => outer_name.find(Kind::TypeArgumentList).and_then(Node::first_named).unwrap_or(node),
+        "Select" if linq(node, "Select") => {
+            let mut args = node.args().filter_map(Node::expr);
+            let (Some(arg), None) = (args.next(), args.next()) else { return };
+            let Some((param, body)) = simple_lambda(arg) else { return };
+            let body = body.unparen();
+            if !body.is(Kind::CastExpression) || !body.expr().is_some_and(|e| is_lambda_param(ctx, e.unparen(), param)) {
+                return;
+            }
+            let Some(ty) = body.ty() else { return };
+            ty
+        }
+        _ => return,
+    };
+    if target == node || !linq(inner_call, "Where") {
+        return;
+    }
+    let Some(where_callee) = inner_call.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
+    let Some(seq) = where_callee.expr() else { return };
+    let mut preds = inner_call.args().filter_map(Node::expr);
+    let (Some(predicate), None) = (preds.next(), preds.next()) else { return };
+    let Some((param, body)) = simple_lambda(predicate) else { return };
+    let body = body.unparen();
+    let pattern_type = if body.is(Kind::IsExpression) {
+        body.ty()
+    } else if body.is(Kind::IsPatternExpression) {
+        body.child(Field::Pattern).filter(|p| p.is(Kind::TypePattern)).and_then(|p| p.ty().or_else(|| p.first_named()))
+    } else {
+        None
+    };
+    let Some(pattern_type) = pattern_type else { return };
+    let Some(tested) = body.expr() else { return };
+    if !is_lambda_param(ctx, tested.unparen(), param) {
+        return;
+    }
+    let (from, to) = (ctx.model.ty(pattern_type), ctx.model.ty(target));
+    if !from.is_known() || from.has_error() || !to.is_known() || to.has_error() || from.is_type_param() || from != to {
+        return;
+    }
+    let edits = if to.is_reference_type() { vec![replace(node, format!("{}.OfType<{}>()", seq.text(), target.text()))] } else { vec![] };
+    let message = format!("`OfType<{}>` checks the type and keeps only matching elements", target.text());
+    ctx.report_fix("IDE0121", node, message, Safety::Safe, edits);
+}
+
+fn lambda_mark(node: Node) -> Option<Node> {
+    match node.kind() {
+        Kind::AnonymousMethodExpression => node.find(Kind::KwDelegate),
+        Kind::LambdaExpression => node.body().and_then(Node::prev_leaf),
+        _ => None,
+    }
+}
+
+fn static_anonymous_function(ctx: &mut Ctx, node: Node) {
+    if node.has_modifier("static") || !ctx.project.info.lang_version.at_least(9) || ctx.in_expression_tree(node) {
+        return;
+    }
+    // Only functions whose signature is already pinned by C# 10 syntax, so ordinary lambdas stay untouched.
+    let attributed = node.children().any(|c| c.is(Kind::AttributeList));
+    let typed = node.is(Kind::LambdaExpression) && node.ty().is_some();
+    if !(attributed || typed) || captures(ctx, node) {
+        return;
+    }
+    let Some(at) = lambda_mark(node) else { return };
+    let start = node.modifiers().next().or_else(|| node.children().find(|c| !c.is(Kind::AttributeList))).unwrap_or(node).start();
+    ctx.report_fix("IDE0320", at, "Nothing from outside is used in this anonymous function", Safety::Safe, vec![insert(start, "static ")]);
 }
 
 /// `(object)x == null` avoids overloaded operators, as `is null` does.

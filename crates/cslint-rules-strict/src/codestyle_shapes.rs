@@ -34,6 +34,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0360"], kinds: &[Kind::AccessorDeclaration], run: automatic_accessor },
     Check { ids: &["IDE0380"], kinds: &[Kind::Modifier], run: idle_unsafe },
     Check { ids: &["IDE0390", "IDE0391"], kinds: &[Kind::Modifier], run: idle_async },
+    Check { ids: &["IDE0410"], kinds: &[Kind::GotoStatement], run: labeled_jump },
 ];
 
 fn prefers(ctx: &Ctx, key: &str) -> bool {
@@ -809,6 +810,59 @@ fn unreachable_code(ctx: &mut Ctx, node: Node) {
         reachable = !always_exits(statement);
     }
     report(ctx, &mut dead);
+}
+
+fn labeled_jump(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.info.lang_version.at_least(15) {
+        return;
+    }
+    let Some(name) = node.name() else { return };
+    let label_name = name.text().to_string();
+    let Some(owner) = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::AccessorDeclaration)) else {
+        return;
+    };
+    let same_label = |n: &Node| n.is(Kind::LabeledStatement) && n.name().is_some_and(|x| x.text() == label_name);
+    let mut labels = owner.walk_same_function().filter(same_label);
+    let Some(label) = labels.next() else { return };
+    if labels.next().is_some() {
+        return;
+    }
+    let gotos = owner.walk_same_function().filter(|n| n.is(Kind::GotoStatement) && n.name().is_some_and(|x| x.text() == label_name)).count();
+    if gotos != 1 {
+        return;
+    }
+    let loops: Vec<Node> = node
+        .ancestors()
+        .take_while(|a| *a != owner && !a.kind().is_function_boundary() && !a.kind().is_member_declaration())
+        .filter(|a| a.kind().is_loop())
+        .collect();
+    let in_finally = |outer: Node| node.ancestors().take_while(|a| *a != outer).any(|a| a.is(Kind::FinallyClause));
+    let mut found = None;
+    for (i, &outer) in loops.iter().enumerate() {
+        // The jump has to leave a loop nested inside the loop the label names.
+        if i == 0 || in_finally(outer) {
+            continue;
+        }
+        if outer.next_named() == Some(label) {
+            found = Some((outer, "break"));
+            break;
+        }
+        let at_end = outer.body().filter(|b| b.is(Kind::Block)).is_some_and(|b| b.named().last() == Some(label));
+        if outer.contains(label) && at_end && label.body().is_some_and(|b| b.is(Kind::EmptyStatement)) {
+            found = Some((outer, "continue"));
+            break;
+        }
+    }
+    let Some((outer, keyword)) = found else { return };
+    let mut edits = vec![replace(node, format!("{keyword} {label_name};")), insert(outer.start(), format!("{label_name}: "))];
+    let body = label.body();
+    if body.is_some_and(|b| b.is(Kind::EmptyStatement)) || body.is_none_or(|b| b.line() != label.line()) {
+        edits.push(delete(whole_lines(label)));
+    } else if let Some(b) = body {
+        edits.push(delete(label.start()..b.start()));
+    }
+    let message = format!("Use a labeled `{keyword}` for this nested loop jump");
+    ctx.report_fix("IDE0410", node, message, Safety::Safe, edits);
 }
 
 fn hidden_cast(ctx: &mut Ctx, node: Node) {
