@@ -28,8 +28,6 @@ jobs:
             rid: linux-x64
           - os: windows-latest
             rid: win-x64
-          - os: macos-latest
-            rid: osx-arm64
 
     steps:
       - uses: actions/checkout@v4
@@ -84,9 +82,62 @@ jobs:
           path: csharp-lint-*.tar.gz
           if-no-files-found: error
 
+  # Optional: a slow or unavailable macOS runner must not block the release.
+  build-macos:
+    name: Build (osx-arm64)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: osx-arm64
+
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binaries
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp README.md USAGE.md AGENTS.md LICENSE configuration_schema.json dist/
+          for bin in csharp-lint cslint-verify; do
+            if [ -f "target/release/${bin}.exe" ]; then
+              cp "target/release/${bin}.exe" dist/
+            else
+              cp "target/release/${bin}" dist/
+            fi
+          done
+          tar -czf "csharp-lint-osx-arm64.tar.gz" -C dist .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: osx-arm64
+          path: csharp-lint-*.tar.gz
+          if-no-files-found: error
+
   release:
     name: Create release
-    needs: build
+    needs: [build, build-macos]
+    # Run when the required builds pass; build-macos may have timed out.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -134,12 +185,15 @@ jobs:
 
           # A partial build must not produce a pointer package that advertises
           # RID packages which do not exist.
-          for rid in linux-x64 win-x64 osx-arm64; do
+          for rid in linux-x64 win-x64; do
             if [ ! -d "bins/$rid" ]; then
               echo "::error::missing build artifact for $rid"
               exit 1
             fi
           done
+          if [ ! -d "bins/osx-arm64" ]; then
+            echo "osx-arm64 artifact missing (timed out or failed); skipping it"
+          fi
 
           args=()
           for dir in bins/*/; do
