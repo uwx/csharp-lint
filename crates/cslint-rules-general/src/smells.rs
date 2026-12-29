@@ -1,10 +1,11 @@
 //! ReSharper inspections of branches, loops, scopes and small rewrites.
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
-use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Special};
+use cslint_lint::semantic::relations::Found;
+use cslint_lint::semantic::symbol::{Access, Attr, Const, Flags, MemberKind, MemberRef, Special, TypeRef};
 use cslint_lint::semantic::ty::{Ann, Ty};
-use cslint_lint::syntax::{Field, Kind, Node};
+use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_expression, access_of, collection_update};
-use cslint_lint::{Check, Ctx, Edit, Safety, delete, insert, replace};
+use cslint_lint::{Check, Ctx, Edit, REGISTRY, Safety, delete, insert, replace};
 use cslint_rules_base::statements::whole_lines;
 use cslint_rules_style::structure::{never_completes, strength};
 use rustc_hash::FxHashMap;
@@ -80,6 +81,22 @@ pub const CHECKS: &[Check] = &[
             Kind::ConversionOperatorDeclaration,
         ],
         run: private_member_doc,
+    },
+    Check {
+        ids: &["NullnessAnnotationConflictWithJetBrainsAnnotations"],
+        kinds: &[Kind::MethodDeclaration, Kind::PropertyDeclaration, Kind::IndexerDeclaration, Kind::Parameter],
+        run: nullness_conflict,
+    },
+    Check {
+        ids: &["RedundantArrayCreationExpression"],
+        kinds: &[Kind::ArrayCreationExpression, Kind::ImplicitArrayCreationExpression],
+        run: redundant_array_creation,
+    },
+    Check { ids: &["RedundantDisableWarningComment"], kinds: &[], run: redundant_disable_comment },
+    Check {
+        ids: &["TypeWithSuspiciousEqualityIsUsedInRecord.Global", "TypeWithSuspiciousEqualityIsUsedInRecord.Local"],
+        kinds: &[Kind::RecordDeclaration],
+        run: suspicious_record_equality,
     },
 ];
 
@@ -1199,4 +1216,458 @@ fn private_member_doc(ctx: &mut Ctx, node: Node) {
         vec![]
     };
     ctx.report_fix("InternalOrPrivateMemberNotDocumented", at, format!("`{name}` is {} but nothing documents it", access.text()), Safety::Safe, edits);
+}
+
+fn jb_semantic(a: &Attr) -> Option<(&'static str, bool, bool)> {
+    let def = a.ty.def()?;
+    if def.namespace != "JetBrains.Annotations" {
+        return None;
+    }
+    match def.name {
+        "NotNullAttribute" => Some(("NotNull", false, false)),
+        "CanBeNullAttribute" => Some(("CanBeNull", true, false)),
+        "ItemNotNullAttribute" => Some(("ItemNotNull", false, true)),
+        "ItemCanBeNullAttribute" => Some(("ItemCanBeNull", true, true)),
+        _ => None,
+    }
+}
+
+/// The JetBrains annotation of one kind; `None` when there is none or both contradict each other.
+fn jb_annotation(attrs: &[&Attr], item: bool) -> Option<(&'static str, bool)> {
+    let mut found: Option<(&'static str, bool)> = None;
+    for a in attrs {
+        let Some((name, nullable, is_item)) = jb_semantic(a) else { continue };
+        if is_item != item {
+            continue;
+        }
+        if found.is_some_and(|(_, prev)| prev != nullable) {
+            return None;
+        }
+        found = Some((name, nullable));
+    }
+    found
+}
+
+fn base_members(ctx: &Ctx, m: MemberRef) -> Vec<Found> {
+    let mut bases = Vec::new();
+    if let Some(found) = ctx.project.overridden(m) {
+        bases.push(found);
+    }
+    for found in ctx.project.implemented(m) {
+        if !bases.iter().any(|b| b.member == found.member) {
+            bases.push(found);
+        }
+    }
+    bases
+}
+
+fn element_of(ctx: &Ctx, ty: Ty) -> Option<Ty> {
+    if let Some(element) = ty.element() {
+        return Some(element);
+    }
+    if ty.is_named("System.Threading.Tasks", "Task", 1) || ty.is_named("System.Threading.Tasks", "ValueTask", 1) {
+        return ty.args().first().copied();
+    }
+    ctx.project.implements(ty, "System.Collections.Generic", "IEnumerable", 1).and_then(|t| t.args().first().copied())
+}
+
+fn element_syntax(ty_node: Node) -> Option<Node> {
+    match ty_node.kind() {
+        Kind::NullableType => ty_node.ty().and_then(element_syntax),
+        Kind::ArrayType => ty_node.ty(),
+        _ => ty_node.walk().find(|n| n.is(Kind::TypeArgumentList)).and_then(|l| l.first_named()),
+    }
+}
+
+fn nullness_edits(target: Node, desired_nullable: bool) -> Vec<Edit> {
+    if desired_nullable {
+        vec![insert(target.end(), "?")]
+    } else if target.is(Kind::NullableType) {
+        target.ty().map(|inner| vec![replace(target, inner.text())]).unwrap_or_default()
+    } else {
+        vec![]
+    }
+}
+
+fn check_ty_attrs(ctx: &mut Ctx, at: Node, ty_node: Node, ty: Ty, attrs: &[&Attr], place: &str) {
+    for item in [false, true] {
+        let Some((attr, desired)) = jb_annotation(attrs, item) else { continue };
+        let (actual, target) = if item {
+            let (Some(element), Some(node)) = (element_of(ctx, ty), element_syntax(ty_node)) else { continue };
+            (element, node)
+        } else {
+            (ty, ty_node)
+        };
+        if !actual.is_known() || actual.has_error() || !actual.is_reference_type() || actual.ann == Ann::Oblivious {
+            continue;
+        }
+        if (actual.ann == Ann::Nullable) == desired {
+            continue;
+        }
+        let edits = nullness_edits(target, desired);
+        let message = format!("The nullable annotation conflicts with `[{attr}]` {place}");
+        ctx.report_fix("NullnessAnnotationConflictWithJetBrainsAnnotations", at, message, Safety::Safe, edits);
+    }
+}
+
+fn nullness_conflict(ctx: &mut Ctx, node: Node) {
+    if !ctx.model.nullable_at(node).annotations {
+        return;
+    }
+    if node.is(Kind::Parameter) {
+        let owner = node.ancestors().find(|a| {
+            a.is_any(&[
+                Kind::MethodDeclaration,
+                Kind::IndexerDeclaration,
+                Kind::DelegateDeclaration,
+                Kind::OperatorDeclaration,
+                Kind::ConversionOperatorDeclaration,
+            ])
+        });
+        let (Some(owner), Some(m)) = (owner, owner.and_then(|o| ctx.model.member_at(o))) else { return };
+        let Some(index) = owner.params().position(|p| p == node) else { return };
+        let Some(ty_node) = node.ty() else { return };
+        let ty = ctx.model.ty(ty_node);
+        if !ty.is_known() || ty.has_error() {
+            return;
+        }
+        for found in base_members(ctx, m) {
+            let Some(base) = found.member.params.get(index) else { continue };
+            let attrs: Vec<&Attr> = base.attributes.iter().collect();
+            check_ty_attrs(ctx, ty_node, ty_node, ty, &attrs, "on the inherited parameter");
+        }
+        return;
+    }
+    let Some(m) = ctx.model.member_at(node) else { return };
+    let Some(ty_node) = node.ty() else { return };
+    let ty = ctx.model.ty(ty_node);
+    if !ty.is_known() || ty.has_error() {
+        return;
+    }
+    for found in base_members(ctx, m) {
+        let attrs: Vec<&Attr> = found.member.attributes().iter().chain(found.member.return_attributes().iter()).collect();
+        check_ty_attrs(ctx, ty_node, ty_node, ty, &attrs, "in the hierarchy");
+    }
+}
+
+fn redundant_array_creation(ctx: &mut Ctx, node: Node) {
+    let Some(initializer) = node.find(Kind::InitializerExpression) else { return };
+    if node.is(Kind::ArrayCreationExpression) {
+        let Some(ty_node) = node.ty().filter(|t| t.is(Kind::ArrayType)) else { return };
+        // An explicit length can have side effects and need not match the elements.
+        if ty_node.find_all(Kind::ArrayRankSpecifier).any(|r| r.first_named().is_some()) {
+            return;
+        }
+    }
+    let (target_ty_node, at) = match node.parent() {
+        Some(p) if p.is(Kind::VariableDeclarator) && p.child(Field::Value) == Some(node) => {
+            let Some(decl) = p.parent().filter(|d| d.is(Kind::VariableDeclaration)) else { return };
+            let Some(ty) = decl.ty() else { return };
+            (ty, p.name().unwrap_or(p))
+        }
+        Some(p) if p.is(Kind::PropertyDeclaration) && p.child(Field::Value) == Some(node) => {
+            let Some(ty) = p.ty() else { return };
+            (ty, p.name().unwrap_or(p))
+        }
+        _ => return,
+    };
+    if target_ty_node.is(Kind::ImplicitType) {
+        return;
+    }
+    let target = ctx.model.ty(target_ty_node);
+    let created = ctx.model.ty(node);
+    if !target.is_known() || target.has_error() || target.element().is_none() || !created.is_known() || created.has_error() || !target.same(created) {
+        return;
+    }
+    let edits = vec![replace(node, initializer.text())];
+    ctx.report_fix("RedundantArrayCreationExpression", at, "The declaration already gives this array its type", Safety::Safe, edits);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SuppressSource {
+    Pragma,
+    ReSharper,
+}
+
+struct SuppressionEntry {
+    source: SuppressSource,
+    disable: bool,
+    once: bool,
+    line: u32,
+    from: u32,
+    at: std::ops::Range<u32>,
+    edit: std::ops::Range<u32>,
+    all: bool,
+    ids: Vec<String>,
+}
+
+fn suppression_ids(text: &str) -> Vec<String> {
+    text.split([',', ' ', '\t'])
+        .filter(|s| !s.is_empty())
+        .map(|s| if s.bytes().all(|b| b.is_ascii_digit()) { format!("CS{s:0>4}") } else { s.to_string() })
+        .filter(|s| !s.eq_ignore_ascii_case("all"))
+        .collect()
+}
+
+fn resharper_twin(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "CS0168" => "UnusedVariable.Compiler",
+        "CS0169" => "UnusedField.Compiler",
+        "CS0219" => "NotAccessedVariable.Compiler",
+        "CS0414" => "NotAccessedField.Compiler",
+        "CS0649" => "UnassignedField.Compiler",
+        _ => return None,
+    })
+}
+
+fn suppression_targets(entry: &SuppressionEntry) -> (Option<Vec<&'static str>>, bool) {
+    if entry.all {
+        return (None, true);
+    }
+    let mut out = Vec::new();
+    let mut valid = true;
+    for id in &entry.ids {
+        let Some(index) = REGISTRY.index(id) else {
+            if entry.disable {
+                valid = false;
+            }
+            continue;
+        };
+        let rule = &REGISTRY.rules[index];
+        if entry.disable && !rule.implemented() {
+            valid = false;
+            continue;
+        }
+        out.push(rule.id.as_str());
+        if entry.source == SuppressSource::Pragma {
+            if let Some(twin) = resharper_twin(&rule.id) {
+                out.push(twin);
+            }
+        }
+    }
+    (Some(out), valid)
+}
+
+fn suppressed_by(entries: &[SuppressionEntry], targets: &[Option<Vec<&'static str>>], index: usize, rule: &str, line: u32) -> bool {
+    let entry = &entries[index];
+    if line < entry.from {
+        return false;
+    }
+    if entry.once {
+        return line == entry.from;
+    }
+    if let Some(list) = &targets[index] {
+        if !list.iter().any(|t| *t == rule) {
+            return false;
+        }
+    }
+    for j in index + 1..entries.len() {
+        let restore = &entries[j];
+        if restore.disable || restore.source != entry.source || restore.line >= line {
+            continue;
+        }
+        let restores = match &targets[j] {
+            None => true,
+            Some(list) => list.iter().any(|t| *t == rule),
+        };
+        if restores {
+            return false;
+        }
+    }
+    true
+}
+
+fn redundant_disable_comment(ctx: &mut Ctx, _: Node) {
+    let file = ctx.file;
+    let mut entries = Vec::new();
+    for d in file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Pragma) {
+        let mut words = d.argument.splitn(3, char::is_whitespace);
+        if words.next() != Some("warning") {
+            continue;
+        }
+        let disable = match words.next() {
+            Some("disable") => true,
+            Some("restore") => false,
+            _ => continue,
+        };
+        let ids = suppression_ids(words.next().unwrap_or(""));
+        let line = file.line_col(d.start).0;
+        entries.push(SuppressionEntry {
+            source: SuppressSource::Pragma,
+            disable,
+            once: false,
+            line,
+            from: line,
+            at: d.start..d.end,
+            edit: file.line_range(line),
+            all: ids.is_empty(),
+            ids,
+        });
+    }
+    for c in &file.comments {
+        let text = file.slice(c.start..c.end).trim_start_matches(['/', '*']).trim_end_matches(['*', '/']).trim();
+        let Some(rest) = text.strip_prefix("ReSharper ") else { continue };
+        let line = file.line_col(c.start).0;
+        let (disable, once, ids) = if let Some(list) = rest.strip_prefix("disable once ") {
+            (true, true, suppression_ids(list))
+        } else if let Some(list) = rest.strip_prefix("disable ") {
+            (true, false, suppression_ids(list))
+        } else if let Some(list) = rest.strip_prefix("restore ") {
+            (false, false, suppression_ids(list))
+        } else {
+            continue;
+        };
+        let line_range = file.line_range(line);
+        let edit = if file.slice(line_range.start..c.start).trim().is_empty() {
+            line_range
+        } else {
+            let mut start = c.start;
+            while start > line_range.start && file.slice(start - 1..start).chars().all(|ch| ch == ' ' || ch == '\t') {
+                start -= 1;
+            }
+            start..c.end
+        };
+        entries.push(SuppressionEntry {
+            source: SuppressSource::ReSharper,
+            disable,
+            once,
+            line,
+            from: if once { line + 1 } else { line },
+            at: c.start..c.end,
+            edit,
+            all: ids.is_empty(),
+            ids,
+        });
+    }
+    entries.sort_by_key(|e| e.at.start);
+    let targets: Vec<Option<Vec<&'static str>>> = entries.iter().map(|e| suppression_targets(e).0).collect();
+    let valid: Vec<bool> = entries.iter().map(|e| suppression_targets(e).1).collect();
+    for (i, entry) in entries.iter().enumerate() {
+        if !entry.disable || !valid[i] {
+            continue;
+        }
+        let useful = ctx.raw_diagnostics().iter().any(|d| {
+            let line = file.line_col(d.range.start).0;
+            suppressed_by(&entries, &targets, i, &d.rule.id, line)
+        });
+        if !useful {
+            let message = "This suppression has nothing to suppress";
+            ctx.report_directive_fix("RedundantDisableWarningComment", entry.at.clone(), message, vec![delete(entry.edit.clone())]);
+        }
+    }
+}
+
+fn is_equality_collection(def: TypeRef) -> bool {
+    matches!(
+        (def.namespace, def.name),
+        (
+            "System.Collections.Generic",
+            "Dictionary"
+                | "IDictionary"
+                | "IReadOnlyDictionary"
+                | "HashSet"
+                | "ISet"
+                | "IReadOnlySet"
+                | "SortedSet"
+                | "SortedDictionary"
+                | "EqualityComparer"
+                | "IEqualityComparer"
+        ) | ("System.Collections.Concurrent", "ConcurrentDictionary")
+            | ("System.Collections.Immutable", "ImmutableDictionary" | "ImmutableHashSet" | "ImmutableSortedDictionary" | "ImmutableSortedSet")
+    )
+}
+
+fn record_used_in_equality(ctx: &Ctx, t: TypeRef) -> bool {
+    if ctx.usage.ty(t).by_value {
+        return true;
+    }
+    for (node, info) in ctx.model.nodes() {
+        if info.ty.def().is_some_and(is_equality_collection) {
+            if info.ty.args().first().copied().and_then(Ty::def) == Some(t) {
+                return true;
+            }
+        }
+        if !node.is(Kind::InvocationExpression) {
+            continue;
+        }
+        let Some(m) = ctx.model.call(node) else { continue };
+        let receiver = node.expr().and_then(Node::expr).map(|r| ctx.model.ty(r));
+        if matches!(m.name, "Equals" | "GetHashCode") && receiver.is_some_and(|r| r.def() == Some(t)) {
+            return true;
+        }
+        if matches!(
+            m.name,
+            "Distinct"
+                | "GroupBy"
+                | "ToDictionary"
+                | "ToHashSet"
+                | "Union"
+                | "Intersect"
+                | "Except"
+                | "Contains"
+                | "SequenceEqual"
+                | "Remove"
+                | "IndexOf"
+                | "LastIndexOf"
+        ) {
+            let recv_has = receiver.is_some_and(|r| {
+                r.element().and_then(Ty::def) == Some(t)
+                    || ctx.project.implements(r, "System.Collections.Generic", "IEnumerable", 1).and_then(|i| i.args().first().copied()).and_then(Ty::def)
+                        == Some(t)
+            });
+            let arg_has = node.args().filter_map(Node::expr).any(|a| {
+                let ty = ctx.model.ty(a);
+                ty.def() == Some(t) || ty.element().and_then(Ty::def) == Some(t)
+            });
+            if recv_has || arg_has {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn suspicious_record_equality(ctx: &mut Ctx, node: Node) {
+    let Some(t) = ctx.model.type_at(node).filter(|t| t.is_record()) else { return };
+    if t.decls.get().and_then(|d| d.first()) != Some(&node) {
+        return;
+    }
+    let custom = t.members().all.iter().any(|m| {
+        m.container == t
+            && m.decl.is_some_and(|d| node.contains(d))
+            && ((m.kind == MemberKind::Method && m.is_override() && matches!(m.name, "Equals" | "GetHashCode"))
+                || matches!(m.name, "op_Equality" | "op_Inequality"))
+    });
+    if custom {
+        return;
+    }
+    let mut found: Vec<(Node, String)> = Vec::new();
+    for p in node.params() {
+        let Some(ty_node) = p.ty() else { continue };
+        if ctx.model.ty(ty_node).element().is_some() {
+            let at = p.name().or_else(|| p.ty()).unwrap_or(p);
+            found.push((at, p.name().map_or("", Node::text).to_string()));
+        }
+    }
+    for m in t.members().all.iter().copied().filter(|m| m.container == t && !m.is_static() && !m.flags.has(Flags::SYNTHESIZED)) {
+        let Some(decl) = m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file) && node.contains(*d) && !d.is(Kind::Parameter)) else { continue };
+        let stored = m.kind == MemberKind::Field || m.kind == MemberKind::Property && m.flags.has(Flags::AUTO);
+        if !stored || m.ty.element().is_none() {
+            continue;
+        }
+        let at = decl.name().or_else(|| decl.parent().and_then(Node::name)).unwrap_or(decl);
+        found.push((at, m.name.to_string()));
+    }
+    if found.is_empty() || !record_used_in_equality(ctx, t) {
+        return;
+    }
+    let id = if t.effective_access() == Access::Private {
+        "TypeWithSuspiciousEqualityIsUsedInRecord.Local"
+    } else {
+        "TypeWithSuspiciousEqualityIsUsedInRecord.Global"
+    };
+    for (at, name) in found {
+        let message = format!("`{name}` is an array, so record equality compares its reference");
+        ctx.report(id, at, message);
+    }
 }

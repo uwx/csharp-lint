@@ -178,7 +178,7 @@ pub struct Diagnostic {
 pub struct Check {
     /// Rules this check can report.
     pub ids: &'static [&'static str],
-    /// Node kinds that trigger it.
+    /// Node kinds that trigger it. Empty runs the check once after the others, with [`Ctx::raw_diagnostics`].
     pub kinds: &'static [Kind],
     pub run: fn(&mut Ctx, Node),
 }
@@ -194,6 +194,7 @@ pub struct Ctx<'a> {
     /// Empty without Unity.
     pub unity: &'a unity::Index,
     config: &'a Resolved,
+    raw: &'a [Diagnostic],
     out: Vec<Diagnostic>,
 }
 
@@ -207,6 +208,11 @@ impl Ctx<'_> {
     /// Whether another rule is reported in this file.
     pub fn enabled(&self, id: &str) -> bool {
         REGISTRY.index(id).is_some_and(|i| self.config.severity(i) > Severity::Off)
+    }
+
+    /// Diagnostics of the ordinary checks in this file, before suppressions. Empty for an ordinary check.
+    pub fn raw_diagnostics(&self) -> &[Diagnostic] {
+        self.raw
     }
 
     /// `dotnet_naming_*` settings, which have user-defined names.
@@ -392,10 +398,15 @@ fn lint_file(
             check.kinds.iter().for_each(|k| dispatch.entry(*k).or_default().push(check));
         }
     }
-    if dispatch.is_empty() {
+    let post: Vec<&Check> = checks
+        .iter()
+        .copied()
+        .filter(|c| c.kinds.is_empty() && c.ids.iter().any(|id| REGISTRY.index(id).is_some_and(|i| resolved.severity(i) > Severity::Off)))
+        .collect();
+    if dispatch.is_empty() && post.is_empty() {
         return Vec::new();
     }
-    let mut ctx = Ctx { project, file, model, usage, foreign, unity, config: &resolved, out: Vec::new() };
+    let mut ctx = Ctx { project, file, model, usage, foreign, unity, config: &resolved, raw: &[], out: Vec::new() };
     for node in file.root().walk() {
         for check in dispatch.get(&node.kind()).into_iter().flatten() {
             // Broken syntax makes every conclusion about the node unreliable.
@@ -403,6 +414,12 @@ fn lint_file(
                 (check.run)(&mut ctx, node);
             }
         }
+    }
+    let raw = ctx.out.clone();
+    for check in post {
+        let mut post_ctx = Ctx { project, file, model, usage, foreign, unity, config: &resolved, raw: &raw, out: Vec::new() };
+        (check.run)(&mut post_ctx, file.root());
+        ctx.out.extend(post_ctx.out);
     }
     let mut suppressions = suppress::collect(file);
     suppressions.add_attributes(model);
