@@ -1177,9 +1177,21 @@ fn type_arguments(ctx: &mut Ctx, node: Node) {
                     || e.is(Kind::Identifier) && e.text() == "_"
             })
     });
+    let target_typed = args.iter().any(|a| {
+        a.expr().is_some_and(|e| {
+            e.is_any(&[
+                Kind::CollectionExpression,
+                Kind::LambdaExpression,
+                Kind::AnonymousMethodExpression,
+                Kind::ImplicitObjectCreationExpression,
+                Kind::NullLiteral,
+            ])
+        })
+    });
     if given.len() != m.type_params.len()
         || args.iter().any(|a| a.name().is_some())
         || inferred_out_var
+        || target_typed
         || m.is_extension() && whole.is(Kind::MemberAccessExpression)
     {
         return;
