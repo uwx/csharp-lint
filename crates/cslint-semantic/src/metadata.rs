@@ -1294,7 +1294,17 @@ impl Module {
     }
 
     pub(super) fn assembly_attributes(&'static self) -> Vec<Attr> {
-        self.attribute_rows(ASSEMBLY, 1).filter_map(|a| self.attribute(a)).collect()
+        if self.rows(ASSEMBLY) > 0 {
+            return self.attribute_rows(ASSEMBLY, 1).filter_map(|a| self.attribute(a)).collect();
+        }
+        // A netmodule stores assembly-level attributes on dummy TypeRefs named AssemblyAttributesGoHere*.
+        let mut out = Vec::new();
+        for row in 1..=self.rows(TYPE_REF) {
+            if self.str(TYPE_REF, row, 2) == "System.Runtime.CompilerServices" && self.str(TYPE_REF, row, 1).starts_with("AssemblyAttributesGoHere") {
+                out.extend(self.attribute_rows(TYPE_REF, row).filter_map(|a| self.attribute(a)));
+            }
+        }
+        out
     }
 
     /// Names of friend assemblies.

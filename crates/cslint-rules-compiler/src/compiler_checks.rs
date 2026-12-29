@@ -2454,3 +2454,344 @@ fn long_local_names(ctx: &mut Ctx, _: Node) {
         ctx.report("CS8029", l.decl, "This local name is too long for the debug information");
     }
 }
+
+// ---- assembly references and added modules ----
+
+const KNOWN_ASSEMBLY_ATTRIBUTES: &[&str] = &[
+    "AssemblyTitle",
+    "AssemblyDescription",
+    "AssemblyConfiguration",
+    "AssemblyCulture",
+    "AssemblyVersion",
+    "AssemblyCompany",
+    "AssemblyProduct",
+    "AssemblyInformationalVersion",
+    "AssemblyCopyright",
+    "AssemblyTrademark",
+    "AssemblyKeyFile",
+    "AssemblyKeyName",
+    "AssemblyAlgorithmId",
+    "AssemblyFlags",
+    "AssemblyDelaySign",
+    "AssemblyFileVersion",
+    "SatelliteContractVersion",
+    "AssemblySignatureKey",
+];
+
+fn simple_attribute_name(name: &str) -> &str {
+    let last = name.rsplit(['.', ':']).next().unwrap_or(name);
+    last.strip_suffix("Attribute").unwrap_or(last)
+}
+
+fn const_text(value: &Const) -> String {
+    match value {
+        Const::Null => "null".into(),
+        Const::Bool(b) => format!("bool:{b}"),
+        Const::Int(v) => format!("int:{v}"),
+        Const::Float(v) => format!("float:{v}"),
+        Const::Decimal(v) => format!("decimal:{v}"),
+        Const::Str(v) => format!("str:{v}"),
+    }
+}
+
+fn attr_value_text(value: &AttrValue) -> String {
+    match value {
+        AttrValue::Const(c) => const_text(c),
+        AttrValue::Array(items) => format!("[{}]", items.iter().map(attr_value_text).collect::<Vec<_>>().join(",")),
+        AttrValue::Type(t) => format!("type:{}", t.def().map_or("?", |d| d.name)),
+    }
+}
+
+/// Assembly attributes in source: simple name and normalized arguments.
+fn source_assembly_attributes(ctx: &Ctx) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for attr in ctx.project.files.iter().flat_map(|f| assembly_attributes(f)) {
+        let Some(name) = attr.name() else { continue };
+        let simple = simple_attribute_name(name.text()).to_string();
+        let args: Vec<String> = attr
+            .args()
+            .filter_map(|a| a.expr())
+            .map(|e| {
+                if std::ptr::eq(e.file(), ctx.file) {
+                    ctx.model.constant(e).map_or_else(|| e.text().trim().to_string(), |c| const_text(&c))
+                } else {
+                    e.text().trim().to_string()
+                }
+            })
+            .collect();
+        out.push((simple, args.join(",")));
+    }
+    out
+}
+
+fn module_attribute_name(attr: &cslint_lint::semantic::symbol::Attr) -> String {
+    attr.ty.def().map_or_else(String::new, |d| simple_attribute_name(d.name).to_string())
+}
+
+fn added_modules(ctx: &mut Ctx, node: Node) {
+    if !first_file(ctx) || ctx.project.info.add_modules.is_empty() {
+        return;
+    }
+    let at = node.first_leaf();
+    let source = source_assembly_attributes(ctx);
+    let assembly_compliant = source.iter().any(|(name, args)| name == "CLSCompliant" && args == "bool:true");
+    for path in &ctx.project.info.add_modules {
+        let Some(module) = cslint_lint::semantic::world::load_module(path, ctx.project.world) else { continue };
+        let module_name = module.module_name().or_else(|| path.file_name().and_then(|n| n.to_str())).unwrap_or("").to_string();
+        let attrs = module.attributes();
+        if assembly_compliant && !attrs.iter().any(|a| module_attribute_name(a) == "CLSCompliant") {
+            ctx.report("CS3013", at, format!("Added module `{module_name}` must be marked with `CLSCompliant` to match the assembly"));
+        }
+        for attr in attrs {
+            let name = module_attribute_name(attr);
+            if !KNOWN_ASSEMBLY_ATTRIBUTES.contains(&name.as_str()) {
+                continue;
+            }
+            let module_args = attr.args.iter().map(attr_value_text).collect::<Vec<_>>().join(",");
+            if let Some((_, source_args)) = source.iter().find(|(n, _)| *n == name) {
+                if *source_args != module_args {
+                    ctx.report("CS7090", at, format!("Attribute `{name}Attribute` from module `{module_name}` is ignored in favor of the source attribute"));
+                }
+            }
+        }
+    }
+}
+
+const PREDEFINED_TYPES: &[(&str, &str, usize)] = &[
+    ("System", "Object", 0),
+    ("System", "Void", 0),
+    ("System", "Boolean", 0),
+    ("System", "Char", 0),
+    ("System", "SByte", 0),
+    ("System", "Byte", 0),
+    ("System", "Int16", 0),
+    ("System", "UInt16", 0),
+    ("System", "Int32", 0),
+    ("System", "UInt32", 0),
+    ("System", "Int64", 0),
+    ("System", "UInt64", 0),
+    ("System", "Decimal", 0),
+    ("System", "Single", 0),
+    ("System", "Double", 0),
+    ("System", "String", 0),
+    ("System", "IntPtr", 0),
+    ("System", "UIntPtr", 0),
+    ("System", "ValueType", 0),
+    ("System", "Enum", 0),
+    ("System", "Delegate", 0),
+    ("System", "MulticastDelegate", 0),
+    ("System", "Array", 0),
+    ("System", "Nullable", 1),
+    ("System", "Exception", 0),
+    ("System", "Attribute", 0),
+    ("System", "Type", 0),
+    ("System", "Math", 0),
+    ("System", "Convert", 0),
+    ("System", "Guid", 0),
+    ("System", "AttributeUsageAttribute", 0),
+    ("System", "ParamArrayAttribute", 0),
+    ("System", "NonSerializedAttribute", 0),
+    ("System", "STAThreadAttribute", 0),
+    ("System", "CLSCompliantAttribute", 0),
+    ("System", "FlagsAttribute", 0),
+    ("System", "IEquatable", 1),
+    ("System", "Action", 0),
+    ("System", "Action", 1),
+    ("System", "Func", 1),
+    ("System", "Func", 2),
+    ("System.Collections", "IList", 0),
+    ("System.Collections", "ICollection", 0),
+    ("System.Collections.Generic", "List", 1),
+    ("System.Collections.Generic", "EqualityComparer", 1),
+    ("System.Collections.Generic", "IEnumerable", 1),
+    ("System.Linq", "Enumerable", 0),
+    ("System.Runtime.CompilerServices", "ExtensionAttribute", 0),
+    ("System.Runtime.CompilerServices", "CompilerGeneratedAttribute", 0),
+    ("System.Runtime.CompilerServices", "InternalsVisibleToAttribute", 0),
+    ("System.Runtime.CompilerServices", "DynamicAttribute", 0),
+    ("System.Runtime.InteropServices", "GuidAttribute", 0),
+    ("System.Runtime.InteropServices", "ComVisibleAttribute", 0),
+    ("System.Runtime.InteropServices", "StructLayoutAttribute", 0),
+];
+
+fn global_reference_assemblies(ctx: &Ctx) -> Vec<&'static Assembly> {
+    let info = &ctx.project.info;
+    let mut out: Vec<&'static Assembly> = Vec::new();
+    for path in &info.references {
+        if info.aliased_references.contains(path) {
+            continue;
+        }
+        let Some(a) = ctx.project.world.assembly_at(path) else { continue };
+        if !out.iter().any(|x| std::ptr::eq(*x, a)) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+fn assembly_defines(a: &Assembly, ns: &str, name: &str, arity: usize) -> bool {
+    a.types.get().is_some_and(|types| {
+        types.iter().any(|t| t.container.is_none() && t.access == Access::Public && t.namespace == ns && t.name == name && t.arity == arity)
+    })
+}
+
+fn duplicate_predefined(ctx: &mut Ctx, node: Node) {
+    if !first_file(ctx) {
+        return;
+    }
+    let assemblies = global_reference_assemblies(ctx);
+    for (ns, name, arity) in PREDEFINED_TYPES {
+        let found: Vec<&'static Assembly> = assemblies.iter().copied().filter(|a| assembly_defines(a, ns, name, *arity)).collect();
+        if found.len() > 1 {
+            ctx.report(
+                "CS1685",
+                node.first_leaf(),
+                format!("Predefined type `{ns}.{name}` is defined in multiple assemblies in the global alias; using the definition from `{}`", found[0].name),
+            );
+        }
+    }
+}
+
+fn assembly_used_in_source(ctx: &Ctx, a: &Assembly) -> bool {
+    let Some(types) = a.types.get() else { return false };
+    let names: Vec<&str> = types.iter().filter(|t| t.access == Access::Public && t.container.is_none()).map(|t| t.name).collect();
+    if names.is_empty() {
+        return false;
+    }
+    ctx.project.files.iter().any(|f| f.text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| names.contains(&w)))
+}
+
+fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    let bit_len = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | (!b & d), 0x5a827999),
+                20..=39 => (b ^ c ^ d, 0x6ed9eba1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1bbcdc),
+                _ => (b ^ c ^ d, 0xca62c1d6),
+            };
+            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+    let mut out = [0u8; 20];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+fn strong_keys_match(definition: &Assembly, reference: &AssemblyReference) -> bool {
+    let key = definition.public_key();
+    if key.is_empty() || reference.key.is_empty() {
+        return false;
+    }
+    if reference.key == key {
+        return true;
+    }
+    reference.key.len() == 8 && reference.key.iter().copied().eq(sha1(key)[12..20].iter().rev().copied())
+}
+
+fn unified_references(ctx: &mut Ctx, node: Node) {
+    if !first_file(ctx) {
+        return;
+    }
+    let info = &ctx.project.info;
+    let definitions: Vec<&'static Assembly> = info.references.iter().filter_map(|p| ctx.project.world.assembly_at(p)).collect();
+    let mut reported: Vec<(&'static str, String, String)> = Vec::new();
+    for path in &info.references {
+        let Some(dependent) = ctx.project.world.assembly_at(path) else { continue };
+        if !assembly_used_in_source(ctx, dependent) {
+            continue;
+        }
+        for reference in dependent.references() {
+            if reference.version == (0, 0, 0, 0) {
+                continue;
+            }
+            let candidate = definitions
+                .iter()
+                .copied()
+                .filter(|d| d.name.eq_ignore_ascii_case(&reference.name) && d.version > reference.version && strong_keys_match(d, &reference))
+                .min_by_key(|d| d.version);
+            let Some(definition) = candidate else { continue };
+            let id = if definition.version.0 == reference.version.0 && definition.version.1 == reference.version.1 { "CS1702" } else { "CS1701" };
+            let key = (id, dependent.name.clone(), reference.name.clone());
+            if reported.iter().any(|(i, d, r)| *i == key.0 && *d == key.1 && *r == key.2) {
+                continue;
+            }
+            reported.push(key);
+            ctx.report(
+                id,
+                node.first_leaf(),
+                format!(
+                    "Assembly reference `{}` used by `{}` is assumed to match `{}`; runtime policy may be needed",
+                    reference.name, dependent.name, definition.name
+                ),
+            );
+        }
+    }
+}
+
+fn indirect_embedded(ctx: &mut Ctx, node: Node) {
+    if !first_file(ctx) {
+        return;
+    }
+    let info = &ctx.project.info;
+    let linked: Vec<&'static Assembly> = info
+        .references
+        .iter()
+        .filter(|p| info.embed_interop_references.contains(*p))
+        .filter_map(|p| ctx.project.world.assembly_at(p))
+        .filter(|a| a.attributes().iter().any(|x| x.is("ImportedFromTypeLibAttribute") || x.is("PrimaryInteropAssemblyAttribute")))
+        .filter(|a| assembly_used_in_source(ctx, a))
+        .collect();
+    if linked.is_empty() {
+        return;
+    }
+    for path in &info.references {
+        if info.embed_interop_references.contains(path) {
+            continue;
+        }
+        let Some(other) = ctx.project.world.assembly_at(path) else { continue };
+        if !assembly_used_in_source(ctx, other) {
+            continue;
+        }
+        for interop in &linked {
+            if other.references().iter().any(|r| r.name.eq_ignore_ascii_case(&interop.name)) {
+                ctx.report(
+                    "CS1762",
+                    node.first_leaf(),
+                    format!(
+                        "A reference to embedded interop assembly `{}` was created indirectly through `{}`; consider changing `EmbedInteropTypes`",
+                        interop.name, other.name
+                    ),
+                );
+            }
+        }
+    }
+}
