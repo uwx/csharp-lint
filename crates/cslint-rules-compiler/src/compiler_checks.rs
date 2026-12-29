@@ -23,6 +23,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS9208"], kinds: &[Kind::CollectionExpression], run: collection_span },
     Check { ids: &["CS9269"], kinds: &[Kind::Attribute], run: unscoped_ref },
     Check { ids: &["CS9270"], kinds: &[Kind::Attribute], run: intercepts_location },
+    Check { ids: &["CS9154", "CS9158", "CS9159"], kinds: &[Kind::Attribute], run: interceptor_signature },
     Check {
         ids: &["CS8880", "CS8881", "CS8882", "CS8883", "CS8884", "CS8885", "CS8886", "CS8887", "CS9016", "CS9017"],
         kinds: &[
@@ -1563,6 +1564,252 @@ fn intercepts_location(ctx: &mut Ctx, node: Node) {
         && args[1..].iter().all(|a| ctx.model.constant(*a).and_then(Const::as_int).is_some())
     {
         ctx.report("CS9270", node, "This old form of `[InterceptsLocation]` is not supported; use `InterceptableLocation`");
+    }
+}
+
+fn interceptor_signature(ctx: &mut Ctx, node: Node) {
+    if !attribute_is(node, "InterceptsLocation") {
+        return;
+    }
+    let args: Vec<Node> = node.args().filter(|a| a.name().is_none()).filter_map(Node::expr).collect();
+    if args.len() != 2 || ctx.model.constant(args[0]).and_then(Const::as_int) != Some(1) {
+        return;
+    }
+    let Some(data) = ctx.model.constant(args[1]).and_then(Const::as_str) else { return };
+    let Some((position, file_name)) = decode_interceptable(data) else { return };
+    let Some(interceptor) = ctx.model.enclosing_member(node) else { return };
+    if interceptor.kind != MemberKind::Method {
+        return;
+    }
+    let Some((file, invocation)) = find_intercepted(ctx.project, ctx.file, &file_name, position) else { return };
+    let target = if std::ptr::eq(file, ctx.file) { ctx.model.call(invocation) } else { cslint_lint::semantic::bind::bind(ctx.project, file).call(invocation) };
+    let Some(target) = target else { return };
+    if target.kind != MemberKind::Method || std::ptr::eq(target, interceptor) {
+        return;
+    }
+    let Some((strict, params)) = compare_interceptor(target, interceptor) else { return };
+    let at = node.name().unwrap_or(node);
+    if !strict {
+        ctx.report("CS9154", at, format!("The interceptor `{}` does not exactly match `{}`", interceptor.display(), target.display()));
+        return;
+    }
+    if !ctx.model.nullable_at(node).warnings {
+        return;
+    }
+    if nullability_loses(ctx.project, interceptor.ty, target.ty) {
+        ctx.report("CS9158", at, "The interceptor's return type does not match the intercepted method's nullability");
+        return;
+    }
+    for (expected, actual, name) in params {
+        if nullability_loses(ctx.project, expected, actual) {
+            ctx.report("CS9159", at, format!("Parameter `{name}` of the interceptor does not match the intercepted method's nullability"));
+            return;
+        }
+    }
+}
+
+fn nullability_loses(project: &cslint_lint::semantic::world::Project, from: Ty, to: Ty) -> bool {
+    cslint_rules_base::nullable_types::loses(from, to) || cslint_rules_base::nullable_types::disagree(project, from, to)
+}
+
+/// Decodes an `InterceptableLocation` version 1 payload into a UTF-16 position and display file name.
+fn decode_interceptable(data: &str) -> Option<(usize, String)> {
+    let bytes = decode_base64(data)?;
+    if bytes.len() < 20 {
+        return None;
+    }
+    let position = i32::from_le_bytes(bytes[16..20].try_into().ok()?);
+    if position < 0 {
+        return None;
+    }
+    let file_name = std::str::from_utf8(&bytes[20..]).ok()?;
+    (!file_name.is_empty()).then(|| (position as usize, file_name.to_string()))
+}
+
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    let mut padding = 0usize;
+    for byte in text.bytes() {
+        if byte == b'=' {
+            padding += 1;
+            continue;
+        }
+        if padding > 0 {
+            return None;
+        }
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | value as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    (padding <= 2 && bits < 6).then_some(out)
+}
+
+/// Finds the intercepted invocation and the file that holds it.
+fn find_intercepted(
+    project: &'static cslint_lint::semantic::world::Project,
+    current: &'static cslint_lint::syntax::SourceFile,
+    file_name: &str,
+    position: usize,
+) -> Option<(&'static cslint_lint::syntax::SourceFile, Node)> {
+    let matches_name =
+        |file: &'static cslint_lint::syntax::SourceFile| file.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(file_name));
+    let file = if matches_name(current) {
+        current
+    } else {
+        let mut found = project.files.iter().copied().filter(|f| matches_name(f));
+        let file = found.next()?;
+        if found.next().is_some() {
+            return None;
+        }
+        file
+    };
+    let byte = utf16_to_byte(&file.text, position)?;
+    file.root().walk().filter(|n| n.is(Kind::InvocationExpression)).find(|inv| invocation_name_start(*inv) == Some(byte)).map(|inv| (file, inv))
+}
+
+fn utf16_to_byte(text: &str, position: usize) -> Option<u32> {
+    let mut units = 0usize;
+    for (byte, ch) in text.char_indices() {
+        if units == position {
+            return Some(byte as u32);
+        }
+        units += ch.len_utf16();
+        if units > position {
+            return None;
+        }
+    }
+    (units == position).then_some(text.len() as u32)
+}
+
+fn invocation_name_start(invocation: Node) -> Option<u32> {
+    let expr = invocation.expr()?;
+    let name = match expr.kind() {
+        Kind::Identifier | Kind::GenericName => expr,
+        Kind::MemberAccessExpression | Kind::MemberBindingExpression => expr.name()?,
+        _ => return None,
+    };
+    Some(name.range().start)
+}
+
+/// Return and parameter types of an interceptor compared with the intercepted method.
+type InterceptorParam = (Ty, Ty, &'static str);
+
+/// Compares an interceptor with the intercepted method.
+/// `Some((strict, params))` when the signatures are runtime-equivalent; `strict` is false when they
+/// differ only in ways the runtime cannot tell apart (the warning case).
+fn compare_interceptor(target: MemberRef, interceptor: MemberRef) -> Option<(bool, Vec<InterceptorParam>)> {
+    if !interceptor.is_static() || target.is_extension() {
+        return None;
+    }
+    let expected: Vec<(Ty, u8)> = if target.is_static() {
+        if interceptor.is_extension() {
+            return None;
+        }
+        target.params.iter().map(|p| (p.ty, ref_kind(p))).collect()
+    } else {
+        if !interceptor.is_extension() {
+            return None;
+        }
+        let mut params = Vec::with_capacity(target.params.len() + 1);
+        params.push((target.container.self_ty(), 0));
+        params.extend(target.params.iter().map(|p| (p.ty, ref_kind(p))));
+        params
+    };
+    let actual: Vec<(Ty, u8, &'static str)> = interceptor.params.iter().map(|p| (p.ty, ref_kind(p), p.name)).collect();
+    if expected.len() != actual.len()
+        || target.type_params.len() != interceptor.type_params.len()
+        || expected.iter().zip(&actual).any(|(e, a)| e.1 != a.1)
+        || target.flags.has(Flags::REF_RETURN) != interceptor.flags.has(Flags::REF_RETURN)
+    {
+        return None;
+    }
+    let same = |a: Ty, b: Ty, strict: bool| type_matches(a, b, target, interceptor, strict);
+    if !same(target.ty, interceptor.ty, false) || expected.iter().zip(&actual).any(|(e, a)| !same(e.0, a.0, false)) {
+        return None;
+    }
+    let strict = same(target.ty, interceptor.ty, true) && expected.iter().zip(&actual).all(|(e, a)| same(e.0, a.0, true));
+    let params: Vec<(Ty, Ty, &'static str)> = expected
+        .iter()
+        .zip(&actual)
+        .enumerate()
+        .map(|(i, (e, a))| {
+            let name = if !a.2.is_empty() {
+                a.2
+            } else if i > 0 && target.params.get(i - 1).is_some_and(|p| !p.name.is_empty()) {
+                target.params[i - 1].name
+            } else {
+                ""
+            };
+            (e.0, a.0, name)
+        })
+        .collect();
+    Some((strict, params))
+}
+
+fn ref_kind(param: &Param) -> u8 {
+    if param.flags.has(Flags::OUT) {
+        1
+    } else if param.flags.has(Flags::IN) {
+        2
+    } else if param.flags.has(Flags::REF_READONLY) {
+        3
+    } else if param.flags.has(Flags::REF) {
+        4
+    } else {
+        0
+    }
+}
+
+fn type_matches(a: Ty, b: Ty, target: MemberRef, interceptor: MemberRef, strict: bool) -> bool {
+    use TyKind as K;
+    if !strict && is_object_or_dynamic(a) && is_object_or_dynamic(b) {
+        return true;
+    }
+    match (a.kind, b.kind) {
+        (K::Named(da, aa), K::Named(db, ab)) => {
+            da == db && aa.len() == ab.len() && aa.iter().zip(ab).all(|(x, y)| type_matches(*x, *y, target, interceptor, strict))
+        }
+        (K::Array(ea, ra), K::Array(eb, rb)) => ra == rb && type_matches(ea, eb, target, interceptor, strict),
+        (K::Pointer(ea), K::Pointer(eb)) => type_matches(ea, eb, target, interceptor, strict),
+        (K::FnPointer(aa), K::FnPointer(ab)) => aa.len() == ab.len() && aa.iter().zip(ab).all(|(x, y)| type_matches(*x, *y, target, interceptor, strict)),
+        (K::Tuple(ea, na), K::Tuple(eb, nb)) => {
+            ea.len() == eb.len() && (!strict || na == nb) && ea.iter().zip(eb).all(|(x, y)| type_matches(*x, *y, target, interceptor, strict))
+        }
+        (K::Param(pa), K::Param(pb)) => param_matches(pa, pb, target, interceptor),
+        (K::Dynamic, K::Dynamic) | (K::Null, K::Null) | (K::Default, K::Default) | (K::Typeless, K::Typeless) | (K::Error, K::Error) => true,
+        _ => false,
+    }
+}
+
+fn is_object_or_dynamic(ty: Ty) -> bool {
+    ty.kind == TyKind::Dynamic || ty.is(Special::Object)
+}
+
+fn param_matches(
+    a: cslint_lint::semantic::symbol::TypeParamRef,
+    b: cslint_lint::semantic::symbol::TypeParamRef,
+    target: MemberRef,
+    interceptor: MemberRef,
+) -> bool {
+    match (a.of_method, b.of_method) {
+        (true, true) => a.ordinal == b.ordinal && target.type_params.len() == interceptor.type_params.len(),
+        (false, false) => a.ordinal == b.ordinal && target.container.arity == interceptor.container.arity,
+        (false, true) => a.ordinal == b.ordinal && target.container.arity <= interceptor.type_params.len(),
+        (true, false) => false,
     }
 }
 

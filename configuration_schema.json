@@ -1403,6 +1403,9 @@
         "CS1658": {
           "$ref": "#/definitions/severity"
         },
+        "CS1685": {
+          "$ref": "#/definitions/severity"
+        },
         "CS1687": {
           "$ref": "#/definitions/severity"
         },
@@ -1422,6 +1425,12 @@
           "$ref": "#/definitions/severity"
         },
         "CS1700": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS1701": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS1702": {
           "$ref": "#/definitions/severity"
         },
         "CS1710": {
@@ -1449,6 +1458,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS1735": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS1762": {
           "$ref": "#/definitions/severity"
         },
         "CS1927": {
@@ -1506,6 +1518,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS3012": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS3013": {
           "$ref": "#/definitions/severity"
         },
         "CS3014": {
@@ -1575,6 +1590,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS7082": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS7090": {
           "$ref": "#/definitions/severity"
         },
         "CS7095": {
@@ -2016,6 +2034,15 @@
           "$ref": "#/definitions/severity"
         },
         "CS9125": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9154": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9158": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS9159": {
           "$ref": "#/definitions/severity"
         },
         "CS9179": {
@@ -4903,6 +4930,9 @@
         "AccessToStaticMemberViaDerivedType": {
           "$ref": "#/definitions/severity"
         },
+        "AddressOfMarshalByRefObject": {
+          "$ref": "#/definitions/severity"
+        },
         "AllUnderscoreLocalParameterName": {
           "$ref": "#/definitions/severity"
         },
@@ -5574,6 +5604,9 @@
           "$ref": "#/definitions/severity"
         },
         "ConstantNullCoalescingCondition": {
+          "$ref": "#/definitions/severity"
+        },
+        "ConstructorInitializerLoop": {
           "$ref": "#/definitions/severity"
         },
         "ConstructorWithMustDisposeResourceAttributeBaseIsNotAnnotated": {
@@ -6368,6 +6401,9 @@
         "MoveLocalFunctionAfterJumpStatement": {
           "$ref": "#/definitions/severity"
         },
+        "MoveToExistingPositionalDeconstructionPattern": {
+          "$ref": "#/definitions/severity"
+        },
         "MoveToExtensionBlock": {
           "$ref": "#/definitions/severity"
         },
@@ -6449,6 +6485,9 @@
         "NonReadonlyMemberInGetHashCode": {
           "$ref": "#/definitions/severity"
         },
+        "NonVolatileFieldInDoubleCheckLocking": {
+          "$ref": "#/definitions/severity"
+        },
         "NotAccessedField.Compiler": {
           "$ref": "#/definitions/severity"
         },
@@ -6501,6 +6540,9 @@
           "$ref": "#/definitions/severity"
         },
         "NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract": {
+          "$ref": "#/definitions/severity"
+        },
+        "NullnessAnnotationConflictWithJetBrainsAnnotations": {
           "$ref": "#/definitions/severity"
         },
         "ObjectCreationAsStatement": {
@@ -6719,6 +6761,9 @@
         "RedundantArgumentDefaultValue": {
           "$ref": "#/definitions/severity"
         },
+        "RedundantArrayCreationExpression": {
+          "$ref": "#/definitions/severity"
+        },
         "RedundantAssignment": {
           "$ref": "#/definitions/severity"
         },
@@ -6810,6 +6855,9 @@
           "$ref": "#/definitions/severity"
         },
         "RedundantDictionaryContainsKeyBeforeAdding": {
+          "$ref": "#/definitions/severity"
+        },
+        "RedundantDisableWarningComment": {
           "$ref": "#/definitions/severity"
         },
         "RedundantDiscardDesignation": {
@@ -7558,6 +7606,9 @@
         "SwitchExpressionHandlesSomeKnownEnumValuesWithExceptionInDefault": {
           "$ref": "#/definitions/severity"
         },
+        "SwitchStatementForEnumMissesDefaultSection": {
+          "$ref": "#/definitions/severity"
+        },
         "SwitchStatementHandlesSomeKnownEnumValuesWithDefault": {
           "$ref": "#/definitions/severity"
         },
@@ -7624,6 +7675,12 @@
           "$ref": "#/definitions/severity"
         },
         "TypeParameterCanBeVariant": {
+          "$ref": "#/definitions/severity"
+        },
+        "TypeWithSuspiciousEqualityIsUsedInRecord.Global": {
+          "$ref": "#/definitions/severity"
+        },
+        "TypeWithSuspiciousEqualityIsUsedInRecord.Local": {
           "$ref": "#/definitions/severity"
         },
         "UnassignedField.Compiler": {
@@ -7866,6 +7923,9 @@
         "UnusedLabel": {
           "$ref": "#/definitions/severity"
         },
+        "UnusedLocalFunction": {
+          "$ref": "#/definitions/severity"
+        },
         "UnusedLocalFunction.Compiler": {
           "$ref": "#/definitions/severity"
         },
@@ -7897,6 +7957,9 @@
           "$ref": "#/definitions/severity"
         },
         "UnusedMethodReturnValue.Local": {
+          "$ref": "#/definitions/severity"
+        },
+        "UnusedNullableDirective": {
           "$ref": "#/definitions/severity"
         },
         "UnusedParameter.Global": {
@@ -8035,6 +8098,9 @@
           "$ref": "#/definitions/severity"
         },
         "UselessBinaryOperation": {
+          "$ref": "#/definitions/severity"
+        },
+        "UselessComparisonToIntegralConstant": {
           "$ref": "#/definitions/severity"
         },
         "UseMethodAny.0": {
