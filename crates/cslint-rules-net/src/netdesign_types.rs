@@ -14,7 +14,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1054", "CA1055", "CA1056"], kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::PropertyDeclaration], run: text_uris },
     Check { ids: &["CA2226"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: operator_symmetry },
     Check { ids: &["CA1047"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: sealed_protected },
-    Check { ids: &["CA1014", "CA1017", "CA1016", "CA1824", "CS1616"], kinds: &[Kind::CompilationUnit], run: assembly_attributes },
+    Check { ids: &["CA1014", "CA1017", "CA1016", "CA1824", "CS1616", "CS1700"], kinds: &[Kind::CompilationUnit], run: assembly_attributes },
     Check { ids: &["CA1058", "CA1844", "CA2237"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: bases },
     Check { ids: &["CA1508"], kinds: &[Kind::CompilationUnit], run: dead_conditions },
     Check { ids: &["CA1517"], kinds: &[Kind::Parameter], run: read_only_span },
@@ -286,6 +286,20 @@ fn assembly_attributes(ctx: &mut Ctx, node: Node) {
                 if matches!(name, "AssemblyKeyFile" | "AssemblyKeyFileAttribute") {
                     keyfile_attr = a.name();
                 }
+                if matches!(name, "InternalsVisibleTo" | "InternalsVisibleToAttribute") {
+                    let bad = a
+                        .args()
+                        .next()
+                        .and_then(Node::expr)
+                        .and_then(|e| ctx.model.constant(e))
+                        .and_then(cslint_lint::semantic::symbol::Const::as_str)
+                        .is_some_and(|s| !valid_assembly_name(s));
+                    if bad {
+                        if let Some(at) = a.name() {
+                            ctx.report("CS1700", at, "The `InternalsVisibleTo` assembly name is not valid");
+                        }
+                    }
+                }
             }
         }
     }
@@ -307,6 +321,28 @@ fn assembly_attributes(ctx: &mut Ctx, node: Node) {
     if !generated && !neutral {
         ctx.report("CA1824", at, "Mark assemblies with `NeutralResourcesLanguage`");
     }
+}
+
+fn valid_assembly_name(name: &str) -> bool {
+    if name.is_empty() || name.contains('\0') {
+        return false;
+    }
+    let mut parts = name.split(',');
+    let simple = parts.next().unwrap_or("").trim();
+    if simple.is_empty() || simple.contains('=') {
+        return false;
+    }
+    for part in parts {
+        let part = part.trim();
+        if part.is_empty() {
+            return false;
+        }
+        let Some((key, value)) = part.split_once('=') else { return false };
+        if key.trim().is_empty() || value.trim().is_empty() {
+            return false;
+        }
+    }
+    true
 }
 
 fn sealed_protected(ctx: &mut Ctx, node: Node) {

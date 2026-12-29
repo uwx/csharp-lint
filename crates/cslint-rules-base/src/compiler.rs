@@ -10,7 +10,7 @@ use cslint_lint::{Check, Ctx, Safety, delete, insert};
 const TYPES: &[Kind] = &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration, Kind::InterfaceDeclaration];
 
 pub const CHECKS: &[Check] = &[
-    Check { ids: &["CS0108", "CS0109", "CS0114", "CS0465", "CS0659", "CS0660", "CS0661", "CS0672", "CS0809"], kinds: TYPES, run: members },
+    Check { ids: &["CS0108", "CS0109", "CS0114", "CS0465", "CS0659", "CS0660", "CS0661", "CS0672", "CS0809", "CS1957"], kinds: TYPES, run: members },
     Check {
         ids: &["CS0626"],
         kinds: &[Kind::MethodDeclaration, Kind::OperatorDeclaration, Kind::ConversionOperatorDeclaration],
@@ -118,6 +118,42 @@ fn equality_equals(ctx: &Ctx, node: Node, t: TypeRef, name: Node) -> Vec<cslint_
     super::edits::new_members(ctx, node, &[method])
 }
 
+fn ambiguous_override(ctx: &mut Ctx, m: MemberRef) {
+    let tfm = &ctx.project.info.target_framework;
+    let old = tfm.starts_with("net2") || tfm.starts_with("net3") || tfm.starts_with("net4") || tfm.starts_with("netstandard");
+    if !old {
+        return;
+    }
+    let Some(base) = ctx.project.overridden(m) else { return };
+    let Some(def) = base.owner.def() else { return };
+    let mut_ok = |q: &cslint_lint::semantic::symbol::Param| q.flags.has(Flags::OUT) || q.flags.has(Flags::REF) || q.flags.has(Flags::IN);
+    let signature = |q: &cslint_lint::semantic::symbol::Param| base.map(q.ty);
+    let first = def.members().named(m.name).iter().copied().find(|q| {
+        q.kind == MemberKind::Method
+            && q.type_params.len() == m.type_params.len()
+            && q.params.len() == m.params.len()
+            && q.params.iter().zip(m.params).all(|(p, r)| mut_ok(p) && signature(p).same(r.ty))
+    });
+    let Some(first) = first else { return };
+    let first_sig: Vec<_> = first.params.iter().map(signature).collect();
+    let count = def
+        .members()
+        .named(m.name)
+        .iter()
+        .filter(|q| {
+            q.kind == MemberKind::Method
+                && q.type_params.len() == m.type_params.len()
+                && q.params.len() == m.params.len()
+                && q.params.iter().zip(&first_sig).all(|(p, ty)| signature(p).same(*ty))
+        })
+        .count();
+    if count > 1 {
+        if let Some(name) = m.decl.and_then(Node::name) {
+            ctx.report("CS1957", name, "Several base methods differ only by `ref`/`out` at run time");
+        }
+    }
+}
+
 fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
     let special = matches!(m.kind, MemberKind::Constructor | MemberKind::Destructor) || m.name.starts_with("op_") || m.explicit_interface.is_some();
     let Some(name) = m.decl.and_then(Node::name).filter(|_| !special && !m.name.starts_with('.')) else { return };
@@ -127,6 +163,7 @@ fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
         return;
     }
     if m.is_override() {
+        ambiguous_override(ctx, m);
         let obsolete = |x: MemberRef| x.attribute("ObsoleteAttribute").is_some();
         if !obsolete(m) && ctx.project.overridden(m).is_some_and(|b| obsolete(b.member)) {
             let edits =
