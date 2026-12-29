@@ -4,7 +4,7 @@ use cslint_lint::semantic::symbol::{Access as SymAccess, Attr, Const, Flags, Mem
 use cslint_lint::semantic::world::{Project, UsingTarget};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access, access_of};
-use cslint_lint::{Check, Ctx, Safety, delete, insert, replace};
+use cslint_lint::{Check, Ctx, Safety, delete, insert};
 use cslint_rules_base::statements::whole_lines;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
@@ -95,7 +95,10 @@ fn discard_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
     };
     let mut edits = Vec::new();
     match local.decl.child(Field::Value) {
-        Some(value) => edits.push(replace(declaration, format!("_ = {};", value.text()))),
+        Some(value) => {
+            let Some(edit) = cslint_rules_base::edits::discard(ctx, declaration, value) else { return vec![] };
+            edits.push(edit);
+        }
         None => edits.push(delete(whole_lines(declaration))),
     }
     for (n, _) in ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && Some(*n) != local.decl.name()) {
@@ -103,7 +106,8 @@ fn discard_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
         let Some(expr) = statement.expr() else { return vec![] };
         if expr.is(Kind::AssignmentExpression) && expr.op() == "=" {
             let Some(right) = expr.right() else { return vec![] };
-            edits.push(replace(statement, format!("_ = {};", right.text())));
+            let Some(edit) = cslint_rules_base::edits::discard(ctx, statement, right) else { return vec![] };
+            edits.push(edit);
         } else if expr.is_any(&[Kind::PostfixUnaryExpression, Kind::PrefixUnaryExpression]) && matches!(expr.op(), "++" | "--") {
             edits.push(delete(whole_lines(statement)));
         } else {

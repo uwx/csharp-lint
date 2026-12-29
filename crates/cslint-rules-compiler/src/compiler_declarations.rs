@@ -1,9 +1,8 @@
 //! Compiler warnings about attributes, constants and calls that are easy to get wrong.
 use cslint_lint::semantic::bind::Sym;
 use cslint_lint::semantic::relations::Found;
-use cslint_lint::semantic::symbol::{Access, Attr, Const, Flags, MemberKind, MemberRef, Param, Special, TypeRef};
+use cslint_lint::semantic::symbol::{Access, Attr, Const, Flags, MemberKind, MemberRef, Param, Special};
 use cslint_lint::semantic::ty::{Ty, TyKind};
-use cslint_lint::semantic::world::UsingTarget;
 use cslint_lint::syntax::{Kind, Node};
 use cslint_lint::usage::access_expression;
 use cslint_lint::values::unset_outputs;
@@ -61,56 +60,6 @@ fn takes_no_required(params: &[Param]) -> bool {
     params.iter().enumerate().all(|(i, p)| p.is_optional() || (i + 1 == params.len() && p.is_params()))
 }
 
-fn add_extension_type(project: &cslint_lint::semantic::world::Project, t: TypeRef, name: &str, out: &mut Vec<MemberRef>) {
-    if !project.sees(t) {
-        return;
-    }
-    for m in t.members().named(name) {
-        if m.is_extension() && m.access != Access::Private && !out.iter().any(|x| std::ptr::eq(*x, *m)) {
-            out.push(*m);
-        }
-    }
-}
-
-/// Extension methods named `name` that are in scope for `node`.
-fn extension_candidates(ctx: &Ctx, node: Node, name: &str) -> Vec<MemberRef> {
-    let project = ctx.project;
-    let scopes = project.scopes_of(ctx.file);
-    let mut out: Vec<MemberRef> = Vec::new();
-    let mut index = Some(project.scope_at(node));
-    while let Some(i) = index {
-        let Some(scope) = scopes.get(i) else { break };
-        let mut ns = scope.name;
-        loop {
-            for t in project.namespace(ns).into_iter().flat_map(|n| &n.extensions) {
-                add_extension_type(project, t, name, &mut out);
-            }
-            if ns.is_empty() || scope.parent.is_some_and(|p| scopes[p].name == ns) {
-                break;
-            }
-            ns = ns.rsplit_once('.').map_or("", |(o, _)| o);
-        }
-        let globals = if i == 0 { project.global_usings.get() } else { None };
-        for u in scope.usings.get().into_iter().flatten().chain(globals.into_iter().flatten()).filter(|u| u.alias.is_none()) {
-            match u.target {
-                UsingTarget::Namespace(ns) => {
-                    for t in project.namespace(ns).into_iter().flat_map(|n| &n.extensions) {
-                        add_extension_type(project, t, name, &mut out);
-                    }
-                }
-                UsingTarget::Type(t) => {
-                    if let Some(d) = t.def() {
-                        add_extension_type(project, d, name, &mut out);
-                    }
-                }
-                UsingTarget::Unresolved => {}
-            }
-        }
-        index = scope.parent;
-    }
-    out
-}
-
 fn extension_applies(ctx: &Ctx, ty: Ty, m: MemberRef) -> bool {
     if !m.is_method() || !m.is_extension() || m.flags.has(Flags::RECEIVER_STATIC) || !m.type_params.is_empty() {
         return false;
@@ -160,7 +109,8 @@ fn foreach_pattern_ambiguous(ctx: &mut Ctx, node: Node) -> bool {
         if enumerable {
             return false;
         }
-        let applicable: Vec<MemberRef> = extension_candidates(ctx, node, name).into_iter().filter(|m| extension_applies(ctx, ty, m)).collect();
+        let applicable: Vec<MemberRef> =
+            cslint_rules_base::extensions::candidates(ctx, node, name).into_iter().filter(|m| extension_applies(ctx, ty, m)).collect();
         (applicable.len() > 1).then_some(applicable)
     };
     let Some(candidates) = ambiguous else { return false };

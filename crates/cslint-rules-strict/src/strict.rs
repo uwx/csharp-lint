@@ -783,7 +783,7 @@ fn unused_local_function(ctx: &mut Ctx, node: Node) {
 }
 
 /// Changes a local function whose result nobody reads to `void`.
-fn void_local_function(node: Node, ty: Node, uses: &[Node]) -> Vec<Edit> {
+fn void_local_function(ctx: &Ctx, node: Node, ty: Node, uses: &[Node]) -> Vec<Edit> {
     let Some(body) = node.body().filter(|b| b.is(Kind::Block)) else { return vec![] };
     let returns: Vec<Node> = body.walk_same_function().filter(|n| n.is(Kind::ReturnStatement)).collect();
     let mut edits = vec![replace(ty, "void")];
@@ -796,7 +796,11 @@ fn void_local_function(node: Node, ty: Node, uses: &[Node]) -> Vec<Edit> {
     }
     for r in returns {
         if let Some(value) = r.expr() {
-            edits.push(replace(r, format!("_ = {};", value.text())));
+            // Without its block, a `return` that goes away would leave its condition without a body.
+            let Some(edit) = cslint_rules_base::edits::discard(ctx, r, value).filter(|e| !e.text.is_empty() || r.parent_kind() == Kind::Block) else {
+                return vec![];
+            };
+            edits.push(edit);
         }
     }
     edits
@@ -819,7 +823,7 @@ fn local_return_unused(ctx: &mut Ctx, node: Node) {
     };
     if uses.iter().all(|u| discarded(*u).is_some()) {
         if let Some(ty) = node.ty() {
-            let edits = void_local_function(node, ty, &uses);
+            let edits = void_local_function(ctx, node, ty, &uses);
             let message = format!("No caller uses the result of `{}`", m.name);
             ctx.report_fix("UnusedLocalFunctionReturnValue", ty, message, Safety::Safe, edits);
         }
@@ -3623,7 +3627,7 @@ fn as_extension(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::MemberR
     let loose = on.kind().is_literal() || on.kind().is_lambda() || on.is_any(&[Kind::NullLiteral, Kind::DefaultExpression, Kind::CollectionExpression]);
     let fits = ty.is_known() && !ty.has_error() && (ty.same(param.ty) || m.type_params.is_empty() && ctx.project.implicit_reference(ty, param.ty));
     let plain = node.expr().is_some_and(|c| c.start() == name.start() || c.is(Kind::MemberAccessExpression));
-    if loose || !fits || !plain || !ctx.project.lookup(ty, m.name).is_empty() {
+    if loose || !fits || !plain || !ctx.project.lookup(ty, m.name).is_empty() || cslint_rules_base::extensions::contested(ctx, node, ty, m) {
         return vec![];
     }
     let rest = args.get(1).map_or(first.end(), |a| a.start());
@@ -7074,11 +7078,12 @@ fn invoke_extension_member(ctx: &mut Ctx, node: Node) {
             None => false,
         }
         || param.is_object();
-    // The class must be visible without its namespace, and no instance member may win.
+    // The class must be visible without its namespace, and no instance member or other extension may win.
     let reachable = qualifier.is(Kind::Identifier) && qualifier.text() == m.container.name;
     let plain = args.iter().all(|a| a.name().is_none() && a.modifiers().next().is_none());
     let mut edits = Vec::new();
-    if ty.is_known() && converts && reachable && plain && ctx.project.lookup(ty, m.name).is_empty() {
+    let own = ctx.project.lookup(ty, m.name).is_empty() && !cslint_rules_base::extensions::contested(ctx, node, ty, m);
+    if ty.is_known() && converts && reachable && plain && own {
         let simple = receiver.kind().is_literal()
             || receiver.is_any(&[Kind::Identifier, Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ElementAccessExpression, Kind::This]);
         let target = if simple { receiver.text().to_string() } else { format!("({})", receiver.unparen().text()) };

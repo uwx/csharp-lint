@@ -59,6 +59,14 @@ fn overload_with(ctx: &Ctx, m: MemberRef, extra: impl Fn(Ty) -> bool) -> bool {
     })
 }
 
+/// `await call` or `await call.ConfigureAwait(false)`: nothing else sees whether this is a `Task` or a `ValueTask`.
+fn awaited(call: Node) -> bool {
+    let whole = call.outer_paren();
+    let Some(p) = whole.parent() else { return false };
+    let configured = p.is(Kind::MemberAccessExpression) && p.name().is_some_and(|n| n.text() == "ConfigureAwait");
+    p.is(Kind::AwaitExpression) || configured && p.parent().is_some_and(|c| c.outer_paren().parent_kind() == Kind::AwaitExpression)
+}
+
 /// `stream.ReadAsync(buffer, offset, count, token)` as `stream.ReadAsync(buffer.AsMemory(offset, count), token)`.
 fn memory_overload(ctx: &Ctx, node: Node, args: &[Node]) -> Vec<cslint_lint::Edit> {
     let [buffer, offset, count, rest @ ..] = args else { return vec![] };
@@ -148,7 +156,8 @@ fn calls(ctx: &mut Ctx, node: Node) {
     constant_arrays(ctx, node, m, &args);
     if let Some(r) = receiver {
         let stream = ctx.project.base_chain(ctx.model.ty(r)).any(|t| t.is_named("System.IO", "Stream", 0));
-        if stream && matches!(m.name, "ReadAsync" | "WriteAsync") && m.params.len() >= 3 && m.params[0].ty.element().is_some_and(|e| e.is(Special::Byte)) {
+        let bytes = m.params.len() >= 3 && m.params[0].ty.element().is_some_and(|e| e.is(Special::Byte));
+        if stream && matches!(m.name, "ReadAsync" | "WriteAsync") && bytes && awaited(node) {
             let edits = memory_overload(ctx, node, &args);
             ctx.report_fix("CA1835", node, "The `Memory<byte>` overload avoids an allocation", Safety::Safe, edits);
         }

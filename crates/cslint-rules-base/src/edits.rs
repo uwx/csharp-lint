@@ -78,6 +78,35 @@ pub fn without_declaration(ctx: &Ctx, node: Node) -> Vec<Edit> {
     if ctx.file.has_trivia(from..node.start()) { vec![] } else { vec![delete(super::statements::whole_lines(node))] }
 }
 
+/// `_ = value;` for a statement whose result is not needed, or nothing where the value does nothing.
+/// `None` when the value gets its type from what the statement assigns to.
+pub fn discard(ctx: &Ctx, statement: Node, value: Node) -> Option<Edit> {
+    let mut inner = value.unparen();
+    while inner.is(Kind::PostfixUnaryExpression) && inner.op() == "!" {
+        inner = inner.expr()?.unparen();
+    }
+    let group =
+        inner.is_any(&[Kind::Identifier, Kind::GenericName, Kind::MemberAccessExpression]) && matches!(ctx.model.sym(inner), Sym::Member(m) if m.is_method());
+    let idle = inner.is(Kind::NullLiteral)
+        || inner.is(Kind::DefaultExpression) && inner.ty().is_none()
+        || inner.kind().is_lambda()
+        || group && inner.expr().is_none_or(steady);
+    if idle {
+        return Some(delete(super::statements::whole_lines(statement)));
+    }
+    let untyped = [
+        Kind::ImplicitObjectCreationExpression,
+        Kind::CollectionExpression,
+        Kind::InitializerExpression,
+        Kind::ConditionalExpression,
+        Kind::SwitchExpression,
+        Kind::StackallocExpression,
+        Kind::RefExpression,
+        Kind::ThrowExpression,
+    ];
+    (!group && !inner.is_any(&untyped)).then(|| replace(statement, format!("_ = {};", value.text())))
+}
+
 /// How code at a node can name a type: by its name alone if that resolves, otherwise in full.
 pub fn type_name(ctx: &Ctx, node: Node, namespace: &str, name: &str) -> String {
     let env = ctx.project.env(node, ctx.model.enclosing_type(node));
@@ -339,9 +368,32 @@ pub fn dotted_pattern(outer: Node) -> Vec<Edit> {
     vec![Edit { range: name.end()..only.start(), text: ".".into() }, delete(only.end()..inner.end())]
 }
 
+/// Whether something in `scope` is only allowed in unsafe code. Also true where a type did not resolve.
+pub fn needs_unsafe(ctx: &Ctx, scope: Node) -> bool {
+    scope.walk().any(|n| {
+        n.is_any(&[Kind::PointerType, Kind::FunctionPointerType, Kind::FixedStatement])
+            || n.is(Kind::PrefixUnaryExpression) && matches!(n.op(), "*" | "&")
+            || n.is(Kind::SizeofExpression) && ctx.model.constant(n).is_none()
+            || n.kind().is_expression() && (ctx.model.ty(n).is_pointer() || matches!(ctx.model.ty(n).kind, TyKind::FnPointer(_)))
+            || n.is(Kind::InvocationExpression)
+                && ctx.model.call(n).map_or(ctx.model.ty(n).is_error(), |m| m.params.iter().any(|p| p.ty.is_pointer()) || m.ty.is_pointer())
+            || n.is(Kind::FieldDeclaration) && n.has_modifier("fixed")
+            || n.has_error()
+    })
+}
+
 /// Moves what the only constructor does into the type's parameter list and the members' initializers.
 pub fn primary_constructor(ctx: &Ctx, node: Node, constructor: Node, assignments: &[(MemberRef, Node)]) -> Vec<Edit> {
     let Some(params) = constructor.child(cslint_lint::syntax::Field::Parameters) else { return vec![] };
+    // Initializers are only in unsafe code when the type is.
+    if constructor.has_modifier("unsafe") && !node.ancestors().chain([node]).any(|a| a.has_modifier("unsafe")) {
+        return vec![];
+    }
+    // A comment above the constructor would describe the next member instead.
+    let above = constructor.first_leaf().prev_leaf().map_or(0, |p| ctx.file.line_range(p.end_line()).end);
+    if above < constructor.start() && ctx.file.has_trivia(above..constructor.start()) {
+        return vec![];
+    }
     let names: Vec<&str> = constructor.params().filter_map(Node::name).map(Node::text).collect();
     // Elsewhere in the type these names mean something else, which a parameter could hide or capture.
     let elsewhere = node.walk().any(|n| {

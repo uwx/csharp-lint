@@ -180,12 +180,9 @@ fn creation_statement(ctx: &mut Ctx, node: Node) {
 }
 
 fn unsafe_block(ctx: &mut Ctx, node: Node) {
-    let needs = node.body().is_some_and(|b| {
-        b.walk().any(|n| {
-            n.is_any(&[Kind::PointerType, Kind::FunctionPointerType, Kind::FixedStatement, Kind::StackallocExpression, Kind::SizeofExpression])
-                || n.is(Kind::PrefixUnaryExpression) && matches!(n.op(), "*" | "&")
-        })
-    });
+    let needs = node
+        .body()
+        .is_some_and(|b| b.walk().any(|n| n.is_any(&[Kind::StackallocExpression, Kind::SizeofExpression])) || cslint_rules_base::edits::needs_unsafe(ctx, b));
     if !needs {
         let at = node.find(Kind::KwUnsafe).unwrap_or(node);
         ctx.report_fix(
@@ -193,7 +190,7 @@ fn unsafe_block(ctx: &mut Ctx, node: Node) {
             at,
             "No `unsafe` construct is used here",
             Safety::Safe,
-            if at == node { vec![] } else { vec![without_word(at)] },
+            node.body().filter(|_| at != node).map(|b| delete(at.start()..b.start())).into_iter().collect(),
         );
     }
 }

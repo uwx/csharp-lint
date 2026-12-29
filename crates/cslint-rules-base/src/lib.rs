@@ -3,6 +3,7 @@ pub mod compiler;
 pub mod compiler_references;
 pub mod compiler_signatures;
 pub mod edits;
+pub mod extensions;
 pub mod layout;
 pub mod linq;
 pub mod naming;

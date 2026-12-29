@@ -699,22 +699,10 @@ fn automatic_accessor(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn needs_unsafe(ctx: &Ctx, scope: Node) -> bool {
-    scope.walk().any(|n| {
-        n.is_any(&[Kind::PointerType, Kind::FunctionPointerType, Kind::FixedStatement])
-            || n.is(Kind::PrefixUnaryExpression) && matches!(n.op(), "*" | "&")
-            || n.is(Kind::SizeofExpression) && ctx.model.constant(n).is_none()
-            || n.kind().is_expression() && (ctx.model.ty(n).is_pointer() || matches!(ctx.model.ty(n).kind, TyKind::FnPointer(_)))
-            || n.is(Kind::InvocationExpression) && ctx.model.call(n).is_some_and(|m| m.params.iter().any(|p| p.ty.is_pointer()) || m.ty.is_pointer())
-            || n.is(Kind::FieldDeclaration) && n.has_modifier("fixed")
-            || n.has_error()
-    })
-}
-
 fn idle_unsafe(ctx: &mut Ctx, node: Node) {
     let Some(owner) = node.parent().filter(|_| node.text() == "unsafe") else { return };
     // Other parts of a partial type are looked at on their own.
-    if !needs_unsafe(ctx, owner) {
+    if !cslint_rules_base::edits::needs_unsafe(ctx, owner) {
         let end = node.next_leaf().map_or(node.end(), Node::start);
         ctx.report_fix("IDE0380", node, "Nothing in here needs `unsafe`", Safety::Safe, vec![delete(node.start()..end)]);
     }

@@ -20,8 +20,7 @@ pub mod whitespace;
 
 use crate::semantic::bind::{Model, bind};
 use crate::semantic::ty::Ty;
-use crate::semantic::world::UsingTarget;
-use crate::semantic::world::{Project, file_key};
+use crate::semantic::world::{Named, Project, UsingTarget, file_key};
 use crate::syntax::{Kind, Node, SourceFile};
 use crate::workspace::Workspace;
 use config::{Config, Resolved};
@@ -289,6 +288,7 @@ impl Ctx<'_> {
     pub fn report_fix_at(&mut self, id: &str, at: impl Into<Span>, message: impl Into<String>, severity: Option<Severity>, safety: Safety, edits: Vec<Edit>) {
         let before = self.out.len();
         self.report_at(id, at, message, severity);
+        let edits = self.rooted(edits);
         if let Some(d) = self.out.get_mut(before).filter(|_| !edits.is_empty()) {
             d.fix = Some(Fix { safety, edits });
         }
@@ -308,8 +308,41 @@ impl Ctx<'_> {
             self.file.comments_in(e.range.clone()).any(|c| !kept(self.file.slice(c.start..c.end)))
                 || self.file.directives.iter().any(|d| d.start < e.range.end && d.end > e.range.start)
         });
-        let fix = (!loses_trivia && !edits.is_empty()).then_some(Fix { safety, edits });
+        let edits = if loses_trivia { vec![] } else { self.rooted(edits) };
+        let fix = (!edits.is_empty()).then_some(Fix { safety, edits });
         self.push(id, at.into(), message.into(), fix);
+    }
+
+    /// Writes `global::System.X` for `System.X` where a namespace such as `App.System` hides the root one.
+    fn rooted(&self, mut edits: Vec<Edit>) -> Vec<Edit> {
+        const ROOT: &str = "System.";
+        let starts = |text: &str| -> Vec<usize> {
+            let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '@');
+            text.match_indices(ROOT).map(|(at, _)| at).filter(|at| !text[..*at].ends_with(part)).collect()
+        };
+        for edit in &mut edits {
+            let found = starts(&edit.text);
+            if found.is_empty() || !self.hides_system(edit.range.start) {
+                continue;
+            }
+            // The name may be part of a string, or code that means the nearer namespace.
+            if edit.text.contains('"') || !starts(self.file.slice(edit.range.clone())).is_empty() {
+                return vec![];
+            }
+            for at in found.into_iter().rev() {
+                edit.text.insert_str(at, "global::");
+            }
+        }
+        edits
+    }
+
+    fn hides_system(&self, offset: u32) -> bool {
+        let mut node = self.file.root();
+        while let Some(inner) = node.children().find(|c| c.start() <= offset && offset < c.end()) {
+            node = inner;
+        }
+        let env = self.project.env(node, self.model.enclosing_type(node));
+        !matches!(env.simple(self.file, "System", 0), None | Some(Named::Namespace("System")))
     }
 
     /// Like `report_fix` for edits that remove directives on purpose.

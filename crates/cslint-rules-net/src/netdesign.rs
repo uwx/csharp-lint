@@ -1,6 +1,6 @@
 //! The SDK's `CA` rules about the shape of types and members, logging and ranges.
-use cslint_lint::semantic::symbol::{Const, MemberKind, MemberRef, Special, TypeRef};
-use cslint_lint::semantic::ty::Ty;
+use cslint_lint::semantic::symbol::{Const, Constraints, MemberKind, MemberRef, Special, TypeRef};
+use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::{Check, Ctx, Safety, delete, insert, replace};
 
@@ -755,17 +755,51 @@ fn calls(ctx: &mut Ctx, node: Node) {
         && m.params.first().is_some_and(|p| p.ty.is_named("System", "Type", 0))
         && m.type_params.is_empty()
     {
-        let generic =
-            ctx.project.lookup(m.container.self_ty(), m.name).iter().any(|f| f.member.type_params.len() == 1 && f.member.params.len() == m.params.len() - 1);
-        if generic {
+        let generic = ctx
+            .project
+            .lookup(m.container.self_ty(), m.name)
+            .iter()
+            .map(|f| f.member)
+            .find(|g| g.type_params.len() == 1 && g.params.len() == m.params.len() - 1);
+        if let Some(generic) = generic {
             let ty = args[0].ty().or_else(|| args[0].first_named());
             let name = node.expr().map(|e| e.name().unwrap_or(e));
             let end = node.args().nth(1).map_or(node.last_leaf().start(), Node::start);
             let first = node.args().next().map_or(end, Node::start);
+            let ty = ty.filter(|t| generic_result_fits(ctx, node, m, generic, *t));
             let edits = ty.zip(name).map_or(vec![], |(t, n)| vec![insert(n.end(), format!("<{}>", t.text())), delete(first..end)]);
             ctx.report_fix("CA2263", node, "Use the generic overload", Safety::Suggestion, edits);
         }
     }
+}
+
+/// Whether `F<T>()` compiles in place of `F(typeof(T))`: `T` meets the constraints and the result is as useful.
+fn generic_result_fits(ctx: &Ctx, call: Node, plain: MemberRef, generic: MemberRef, arg: Node) -> bool {
+    let ty = ctx.model.ty(arg);
+    // `typeof(List<>)` has no generic counterpart.
+    if !ty.is_known() || ty.has_error() || arg.walk().any(|n| n.is(Kind::TypeArgumentList) && n.named().next().is_none()) {
+        return false;
+    }
+    let param = generic.type_params[0];
+    let c = param.constraints();
+    let own = |f: fn(&Constraints) -> bool| matches!(ty.kind, TyKind::Param(p) if f(p.constraints()));
+    let met = (!(c.value || c.unmanaged) || ty.is_value_type() && ty.nullable_underlying().is_none())
+        && (!c.unmanaged || !ty.is_type_param() || own(|c| c.unmanaged))
+        && (!c.class || ty.is_reference_type())
+        && (!c.new || !ty.is_type_param() || ty.is_value_type() || own(|c| c.new))
+        && c.types.iter().all(|t| ctx.project.implicit(ty, None, *t).is_some());
+    let result = generic.ty.substitute(&|p| (p == param).then_some(ty));
+    if !met || !result.same(plain.ty) && ctx.project.implicit(result, None, plain.ty).is_none() {
+        return false;
+    }
+    // Casts from `object` always compile, those from a type parameter do not.
+    let whole = call.outer_paren();
+    let cast = match whole.parent() {
+        Some(p) if p.is(Kind::CastExpression) => p.ty().map(|t| (t, result)),
+        Some(p) if p.is(Kind::ForeachStatement) && p.expr() == Some(whole) => p.ty().filter(|t| !t.is(Kind::ImplicitType)).zip(result.element()),
+        _ => None,
+    };
+    cast.is_none_or(|(to, from)| !from.is_type_param() || from.same(ctx.model.ty(to)))
 }
 
 /// `a[1..]` copies the array or string although only a view is needed.

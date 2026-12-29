@@ -346,20 +346,17 @@ fn valid_assembly_name(name: &str) -> bool {
 }
 
 fn sealed_protected(ctx: &mut Ctx, node: Node) {
-    let Some(t) = ctx.model.type_at(node).filter(|t| t.is_class() && t.is_sealed()) else { return };
-    let _ = t;
-    for member in node.walk().filter(|n| n.kind().is_member_declaration()) {
+    if !ctx.model.type_at(node).is_some_and(|t| t.is_class() && t.is_sealed()) {
+        return;
+    }
+    // Nested types may be open to derivation themselves.
+    for member in node.body().into_iter().flat_map(Node::named).filter(|n| n.kind().is_member_declaration()) {
         if member.modifiers().any(|m| m.text() == "override") || member.modifiers().any(|m| m.text() == "internal") {
             continue;
         }
         let Some(protected) = member.modifiers().find(|m| m.text() == "protected") else { continue };
-        ctx.report_fix(
-            "CA1047",
-            protected,
-            "A sealed type cannot be derived from, so `protected` is unreachable",
-            Safety::Suggestion,
-            vec![replace(protected, "private")],
-        );
+        let edit = if member.has_modifier("private") { cslint_rules_base::edits::without_word(protected) } else { replace(protected, "private") };
+        ctx.report_fix("CA1047", protected, "A sealed type cannot be derived from, so `protected` is unreachable", Safety::Suggestion, vec![edit]);
     }
 }
 
