@@ -85,6 +85,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CanSimplifyDictionaryRemovingWithSingleCall"], kinds: &[Kind::IfStatement], run: dict_calls },
     Check { ids: &["CanSimplifyDictionaryTryGetValueWithGetValueOrDefault"], kinds: &[Kind::ConditionalExpression, Kind::IfStatement], run: dict_try_get },
     Check { ids: &["PossibleMistakenCallToGetType"], kinds: &[Kind::InvocationExpression], run: get_type_call },
+    Check { ids: &["UseIndexedProperty"], kinds: &[Kind::InvocationExpression], run: indexed_property },
     Check { ids: &["SuspiciousLockOverSynchronizationPrimitive"], kinds: &[Kind::LockStatement], run: lock_primitive },
     Check { ids: &["PreferConcreteValueOverDefault"], kinds: &[Kind::DefaultExpression], run: default_concrete },
     Check { ids: &["UnusedLabel"], kinds: &[Kind::CompilationUnit], run: unused_label },
@@ -1617,6 +1618,52 @@ fn dict_try_get(ctx: &mut Ctx, node: Node) {
         let edits = value_or_default(ctx, node, target, name, &args);
         ctx.report_fix("CanSimplifyDictionaryTryGetValueWithGetValueOrDefault", name, "`GetValueOrDefault` says this in one call", Safety::Safe, edits);
     }
+}
+
+fn indexed_property(ctx: &mut Ctx, node: Node) {
+    let Some(callee) = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)) else { return };
+    let (Some(receiver), Some(name)) = (callee.expr(), callee.name()) else { return };
+    let accessor = name.text();
+    let getter = accessor.starts_with("get_");
+    let setter = accessor.starts_with("set_");
+    if !getter && !setter {
+        return;
+    }
+    let Some(prop) = accessor.split_once('_').map(|(_, n)| n).filter(|n| !n.is_empty()) else { return };
+    let ty = ctx.model.ty(receiver);
+    let com = ty.def().is_some_and(|d| d.attribute("ComImportAttribute").is_some() || d.attribute("InterfaceTypeAttribute").is_some());
+    if !com {
+        return;
+    }
+    let found = ctx.project.lookup(ty, "this[]").into_iter().chain(ctx.project.lookup(ty, prop)).find(|f| {
+        let a = if getter { f.member.getter.as_ref() } else { f.member.setter.as_ref() };
+        a.and_then(|a| a.method).is_some_and(|m| m.name == accessor)
+    });
+    let Some(found) = found.filter(|f| f.member.kind == MemberKind::Indexer || !f.member.params.is_empty()) else { return };
+    let args: Vec<Node> = node.args().collect();
+    if args.iter().any(|a| a.name().is_some()) {
+        return;
+    }
+    let params = found.member.params.len();
+    let (indices, value) = if setter {
+        if args.len() != params + 1 {
+            return;
+        }
+        (&args[..args.len() - 1], args.last().copied().and_then(Node::expr))
+    } else {
+        if args.len() != params {
+            return;
+        }
+        (&args[..], None)
+    };
+    let Some(indices) = indices.iter().copied().map(Node::expr).collect::<Option<Vec<_>>>() else { return };
+    let index = indices.iter().copied().map(Node::text).collect::<Vec<_>>().join(", ");
+    let target = if found.member.kind == MemberKind::Indexer { format!("{prop}[{index}]") } else { prop.to_string() };
+    let replacement = match value {
+        Some(v) => format!("{}.{target} = {}", receiver.text(), v.text()),
+        None => format!("{}.{target}", receiver.text()),
+    };
+    ctx.report_fix("UseIndexedProperty", name, "Use the indexed property instead of its accessor", Safety::Suggestion, vec![replace(node, replacement)]);
 }
 
 fn get_type_call(ctx: &mut Ctx, node: Node) {

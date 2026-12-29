@@ -82,6 +82,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA2266", "CA2267"], kinds: &[Kind::CompilationUnit], run: file_based_entry },
     Check { ids: &["RedundantRecordClassKeyword"], kinds: &[Kind::RecordDeclaration], run: record_class_keyword },
     Check { ids: &["PureAttributeOnVoidMethod"], kinds: &[Kind::MethodDeclaration], run: pure_void_method },
+    Check { ids: &["PossiblyUnintendedUsageParameterlessGetExpressionType"], kinds: &[Kind::InvocationExpression], run: parameterless_get_expression_type },
     Check { ids: &["MathAbsMethodIsRedundant"], kinds: &[Kind::InvocationExpression], run: math_abs_redundant },
     Check { ids: &["GCSuppressFinalizeForTypeWithoutDestructor"], kinds: &[Kind::InvocationExpression], run: gc_suppress_finalize },
     Check {
@@ -991,6 +992,40 @@ fn record_class_keyword(ctx: &mut Ctx, node: Node) {
 
 fn attr_simple(name: Node) -> &'static str {
     attribute_simple(name)
+}
+
+fn parameterless_get_expression_type(ctx: &mut Ctx, node: Node) {
+    let Some(callee) = node.expr() else { return };
+    let name = if callee.is(Kind::MemberAccessExpression) {
+        callee.name()
+    } else if callee.is(Kind::Identifier) {
+        Some(callee)
+    } else {
+        None
+    };
+    let Some(name) = name.filter(|n| n.text() == "GetExpressionType") else { return };
+    if node.args().next().is_some() {
+        return;
+    }
+    let scope = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration());
+    let contexts: Vec<&str> = ctx
+        .model
+        .locals()
+        .filter(|l| l.ty.def().is_some_and(|d| d.name == "IResolveContext"))
+        .filter(|l| scope.is_none_or(|s| l.function() == Some(s) || l.function().is_some_and(|f| s.contains(f))))
+        .map(|l| l.name)
+        .collect();
+    if contexts.is_empty() {
+        return;
+    }
+    let edits = if contexts.len() == 1 && node.last_leaf().text() == ")" { vec![insert(node.last_leaf().start(), contexts[0].to_string())] } else { vec![] };
+    ctx.report_fix(
+        "PossiblyUnintendedUsageParameterlessGetExpressionType",
+        name,
+        "Pass the available IResolveContext to GetExpressionType",
+        Safety::Suggestion,
+        edits,
+    );
 }
 
 fn pure_void_method(ctx: &mut Ctx, node: Node) {
