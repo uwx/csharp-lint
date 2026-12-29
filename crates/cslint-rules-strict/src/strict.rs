@@ -1,7 +1,7 @@
 //! ReSharper's stricter declaration, nullability and usage warnings.
 use cslint_lint::project::Nullable;
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
-use cslint_lint::semantic::symbol::{Access, Flags, MemberKind, MemberRef, Origin, Special, TypeKind};
+use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Origin, Special, TypeKind};
 use cslint_lint::semantic::ty::Ann;
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
@@ -340,6 +340,14 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::RecordDeclaration],
         run: suspicious_record_equality,
     },
+    Check { ids: &["FormatSpecifierCapturesRightBraces"], kinds: &[Kind::InvocationExpression, Kind::Interpolation], run: format_braces },
+    Check { ids: &["PatternNeverMatches"], kinds: &[Kind::IsPatternExpression, Kind::SwitchExpressionArm, Kind::CaseLabel], run: pattern_never_matches },
+    Check { ids: &["PatternAlwaysMatches"], kinds: &[Kind::IsPatternExpression, Kind::SwitchExpressionArm, Kind::CaseLabel], run: pattern_always_matches },
+    Check { ids: &["PatternIsAlwaysTrueOrFalse"], kinds: &[Kind::IsPatternExpression], run: pattern_bool },
+    Check { ids: &["IsExpressionAlwaysFalse", "IsExpressionAlwaysTrue"], kinds: &[Kind::IsExpression], run: is_expression_constant },
+    Check { ids: &["SuppressNullableWarningExpressionAsInvertedIsExpression"], kinds: &[Kind::IsExpression], run: suppress_as_inverted_is },
+    Check { ids: &["NotObservableAnnotationRedundancy"], kinds: &[Kind::PropertyDeclaration], run: not_observable_annotation },
+    Check { ids: &["UseNameofExpressionForPartOfTheString"], kinds: &[Kind::StringLiteral, Kind::VerbatimStringLiteral], run: use_nameof_part },
 ];
 
 fn suffix(access: Access) -> &'static str {
@@ -2255,13 +2263,16 @@ fn format_item_spans(content: &str, base: u32) -> Vec<(usize, u32, u32)> {
     out
 }
 
-fn format_string_problem(ctx: &mut Ctx, node: Node) {
-    let Some(m) = ctx.model.call(node) else { return };
-    let is_format = (m.container.namespace == "System" && m.container.name == "String" && m.name == "Format")
+fn is_format_call(ctx: &Ctx, node: Node) -> bool {
+    let Some(m) = ctx.model.call(node) else { return false };
+    (m.container.namespace == "System" && m.container.name == "String" && m.name == "Format")
         || (m.container.namespace == "System" && m.container.name == "Console" && matches!(m.name, "WriteLine" | "Write"))
         || (m.container.namespace == "System.IO" && m.container.name == "TextWriter" && matches!(m.name, "WriteLine" | "Write"))
-        || (m.container.namespace == "System.Text" && m.container.name == "StringBuilder" && m.name == "AppendFormat");
-    if !is_format {
+        || (m.container.namespace == "System.Text" && m.container.name == "StringBuilder" && m.name == "AppendFormat")
+}
+
+fn format_string_problem(ctx: &mut Ctx, node: Node) {
+    if !is_format_call(ctx, node) {
         return;
     }
     let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
@@ -7509,4 +7520,316 @@ fn unused_positional_parameter(ctx: &mut Ctx, node: Node) {
             );
         }
     }
+}
+
+/// Whether the project targets .NET Framework or .NET before 5.0.
+fn old_formatting_framework(ctx: &Ctx) -> bool {
+    let tfm = &ctx.project.info.target_framework;
+    if tfm.is_empty() {
+        return false;
+    }
+    let base = tfm.split('-').next().unwrap_or(tfm);
+    if base.starts_with("netstandard") {
+        return true;
+    }
+    if !base.contains('.') && !base.starts_with("netcoreapp") {
+        return true;
+    }
+    framework_version(tfm).is_some_and(|major| major < 5)
+}
+
+fn framework_version(tfm: &str) -> Option<u32> {
+    let version = cslint_lint::project::framework_version(tfm);
+    version.first().copied()
+}
+
+fn format_braces(ctx: &mut Ctx, node: Node) {
+    if !old_formatting_framework(ctx) {
+        return;
+    }
+    if node.is(Kind::Interpolation) {
+        let Some(format) = node.find(Kind::InterpolationFormat) else { return };
+        if !format.text().starts_with(':') {
+            return;
+        }
+        let Some(parent) = node.parent().filter(|p| p.is(Kind::InterpolatedStringExpression)) else { return };
+        if parent.text().contains("\"\"\"") {
+            return;
+        }
+        let next = ctx.file.text.as_bytes().get(node.end() as usize).copied();
+        if next == Some(b'}') {
+            ctx.report("FormatSpecifierCapturesRightBraces", node.range(), "A format specifier on this framework captures the following right braces");
+        }
+        return;
+    }
+    if !is_format_call(ctx, node) {
+        return;
+    }
+    let Some(lit) = node.args().filter_map(Node::expr).next().filter(|e| e.kind().is_string_literal()) else { return };
+    let text = lit.text();
+    let (skip, quote_len) = if text.starts_with('@') {
+        (2, 1)
+    } else if text.starts_with('"') {
+        (1, 1)
+    } else {
+        return;
+    };
+    if text.len() < skip + quote_len {
+        return;
+    }
+    let content = &text[skip..text.len() - quote_len];
+    let base = lit.start() + skip as u32;
+    let bytes = content.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+                i += 2;
+                continue;
+            }
+            let mut j = i + 1;
+            let mut colon = None;
+            while j < bytes.len() && bytes[j] != b'}' {
+                if bytes[j] == b':' {
+                    colon = Some(j);
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(colon) = colon {
+                let mut k = colon + 1;
+                while k < bytes.len() && bytes[k] != b'}' {
+                    k += 1;
+                }
+                if k + 1 < bytes.len() && bytes[k + 1] == b'}' {
+                    let range = base + i as u32..base + (k + 2) as u32;
+                    ctx.report("FormatSpecifierCapturesRightBraces", range, "A format specifier on this framework captures the following right braces");
+                    i = k + 2;
+                    continue;
+                }
+                i = k.saturating_add(1);
+                continue;
+            }
+        } else if bytes[i] == b'}' && i + 1 < bytes.len() && bytes[i + 1] == b'}' {
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+}
+
+fn pattern_subject_and_pattern(node: Node) -> Option<(Node, Node)> {
+    match node.kind() {
+        Kind::IsPatternExpression => Some((node.expr()?, node.child(Field::Pattern)?)),
+        Kind::SwitchExpressionArm => Some((node.ancestor(Kind::SwitchExpression)?.expr()?, node.child(Field::Pattern)?)),
+        Kind::CaseLabel => {
+            let subject = node.ancestor(Kind::SwitchStatement).and_then(|s| s.condition().or_else(|| s.expr()))?;
+            Some((subject, node.child(Field::Pattern)?))
+        }
+        _ => None,
+    }
+}
+
+fn pattern_type(pattern: Node) -> Option<Node> {
+    match pattern.kind() {
+        Kind::TypePattern | Kind::DeclarationPattern => pattern.ty().or_else(|| pattern.first_named()),
+        Kind::RecursivePattern => pattern.ty(),
+        _ => None,
+    }
+}
+
+fn pattern_never_matches(ctx: &mut Ctx, node: Node) {
+    let Some((subject, pattern)) = pattern_subject_and_pattern(node) else { return };
+    let Some(type_node) = pattern_type(pattern) else { return };
+    let from = ctx.model.ty(subject);
+    let to = ctx.model.ty(type_node);
+    if !from.is_known() || from.has_error() || from.is_type_param() || from.is_dynamic() {
+        return;
+    }
+    if !to.is_known() || to.has_error() || to.is_type_param() {
+        return;
+    }
+    if ctx.project.explicit(from, None, to) {
+        return;
+    }
+    let edits = if node.is(Kind::IsPatternExpression) && pattern.is(Kind::TypePattern) { vec![replace(node, "false")] } else { vec![] };
+    ctx.report_fix("PatternNeverMatches", pattern, "This pattern can never match the tested value", Safety::Safe, edits);
+}
+
+fn pattern_always_matches(ctx: &mut Ctx, node: Node) {
+    let Some((subject, pattern)) = pattern_subject_and_pattern(node) else { return };
+    let Some(type_node) = pattern_type(pattern) else { return };
+    let from = ctx.model.ty(subject);
+    let to = ctx.model.ty(type_node);
+    if !from.is_known() || from.has_error() || from.is_type_param() || !from.is_reference_type() {
+        return;
+    }
+    if !to.is_known() || to.has_error() || to.is_type_param() || !to.is_reference_type() {
+        return;
+    }
+    if from.same(to) || !ctx.project.implicit_reference(from, to) {
+        return;
+    }
+    let edits = if ctx.project.info.lang_version.at_least(8) && !ctx.in_expression_tree(node) {
+        if pattern.is(Kind::RecursivePattern) {
+            let next = pattern.named().find(|n| *n != type_node);
+            next.map(|n| vec![delete(type_node.start()..n.start())]).unwrap_or_default()
+        } else {
+            vec![replace(type_node, "{ }")]
+        }
+    } else {
+        vec![]
+    };
+    ctx.report_fix("PatternAlwaysMatches", type_node, "The type check always succeeds; the pattern only tests for `null`", Safety::Safe, edits);
+}
+
+fn pattern_bool(ctx: &mut Ctx, node: Node) {
+    let (Some(subject), Some(pattern)) = (node.expr(), node.child(Field::Pattern)) else { return };
+    let pattern = if pattern.is(Kind::ParenthesizedPattern) { pattern.first_named().unwrap_or(pattern) } else { pattern };
+    if !pattern.is(Kind::ConstantPattern) {
+        return;
+    }
+    let Some(value) = pattern.expr().or_else(|| pattern.first_named()).filter(|e| e.is(Kind::BooleanLiteral)) else { return };
+    let ty = ctx.model.ty(subject);
+    if !ty.is_known() || ty.has_error() || !ty.is_bool() || ty.nullable_underlying().is_some() {
+        return;
+    }
+    let text = match value.text() {
+        "true" => receiver(subject),
+        "false" => format!("!{}", receiver(subject)),
+        _ => return,
+    };
+    ctx.report_fix("PatternIsAlwaysTrueOrFalse", pattern, "The pattern is the boolean expression itself", Safety::Safe, vec![replace(node, text)]);
+}
+
+fn is_expression_constant(ctx: &mut Ctx, node: Node) {
+    let (Some(expr), Some(type_node)) = (node.expr(), node.ty().or_else(|| node.first_named())) else { return };
+    let from = ctx.model.ty(expr);
+    let to = ctx.model.ty(type_node);
+    if !from.is_known() || from.has_error() || from.is_type_param() || !from.is_reference_type() {
+        return;
+    }
+    if !to.is_known() || to.has_error() || to.is_type_param() || !to.is_reference_type() {
+        return;
+    }
+    if !from.same(to) && ctx.project.implicit_reference(from, to) {
+        let text = format!("{} != null", receiver(expr));
+        ctx.report_fix("IsExpressionAlwaysTrue", node, "This type check only fails for `null`", Safety::Safe, vec![replace_operation(node, &text)]);
+    } else if !ctx.project.explicit(from, None, to) {
+        ctx.report_fix("IsExpressionAlwaysFalse", node, "This type check can never succeed", Safety::Safe, vec![replace(node, "false")]);
+    }
+}
+
+fn suppress_as_inverted_is(ctx: &mut Ctx, node: Node) {
+    let Some(left) = node.expr().filter(|e| e.is(Kind::PostfixUnaryExpression) && e.op() == "!") else { return };
+    let Some(operand) = left.expr() else { return };
+    if !ctx.model.nullable_at(node).annotations {
+        return;
+    }
+    let ty = ctx.model.ty(operand);
+    if !ty.is_known() || ty.has_error() || !ty.can_be_null() || is_non_null(ctx, operand) {
+        return;
+    }
+    let Some(target) = node.ty().or_else(|| node.first_named()).filter(|t| !t.has_error()) else { return };
+    let replacement = format!("{} is not {}", operand.text(), target.text());
+    ctx.report_fix(
+        "SuppressNullableWarningExpressionAsInvertedIsExpression",
+        left,
+        "`!` suppresses nullability here, not the type check; write `is not` for negation",
+        Safety::Suggestion,
+        vec![replace(node, replacement)],
+    );
+}
+
+fn nullability_attribute_name(name: Node) -> bool {
+    matches!(
+        attribute_simple(name),
+        "NotNull"
+            | "CanBeNull"
+            | "ItemNotNull"
+            | "ItemCanBeNull"
+            | "MaybeNull"
+            | "AllowNull"
+            | "DisallowNull"
+            | "NotNullWhen"
+            | "MaybeNullWhen"
+            | "NotNullIfNotNull"
+            | "MemberNotNull"
+            | "MemberNotNullWhen"
+    )
+}
+
+fn not_observable_annotation(ctx: &mut Ctx, node: Node) {
+    if !ctx.model.member_at(node).is_some_and(|m| m.flags.has(Flags::AUTO)) {
+        return;
+    }
+    for list in node.find_all(Kind::AttributeList) {
+        let field_target = list.find(Kind::AttributeTarget).is_some_and(|t| t.text().trim_end_matches(':').trim() == "field");
+        if !field_target {
+            continue;
+        }
+        for a in list.find_all(Kind::Attribute) {
+            let Some(name) = a.name() else { continue };
+            if !nullability_attribute_name(name) {
+                continue;
+            }
+            let Some(def) = ctx.model.ty(name).def() else { continue };
+            if !matches!(def.namespace, "JetBrains.Annotations" | "System.Diagnostics.CodeAnalysis") {
+                continue;
+            }
+            ctx.report_fix(
+                "NotObservableAnnotationRedundancy",
+                a,
+                "The compiler-generated backing field cannot be referenced from other code",
+                Safety::Safe,
+                vec![without_attribute(a)],
+            );
+        }
+    }
+}
+
+fn simple_identifier(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|c| c == '_' || c.is_alphabetic()) && chars.all(|c| c == '_' || c.is_alphanumeric())
+}
+
+fn use_nameof_part(ctx: &mut Ctx, node: Node) {
+    let Some(Const::Str(value)) = ctx.model.constant(node) else { return };
+    if !simple_identifier(value) {
+        return;
+    }
+    let Some(parent) = node.parent().filter(|p| p.is_any(&[Kind::Argument, Kind::AttributeArgument])) else { return };
+    let Some(list) = parent.parent() else { return };
+    let mut type_node = None;
+    for arg in list.named().filter(|a| a.is_any(&[Kind::Argument, Kind::AttributeArgument])) {
+        if arg == parent {
+            continue;
+        }
+        let expr = arg.expr().map(Node::unparen);
+        if let Some(t) = expr.filter(|e| e.is(Kind::TypeofExpression)).and_then(|e| e.ty().or_else(|| e.first_named())) {
+            type_node = Some(t);
+            break;
+        }
+    }
+    let Some(type_node) = type_node else { return };
+    let ty = ctx.model.ty(type_node);
+    if !ty.is_known() || ty.has_error() {
+        return;
+    }
+    let Some(def) = ty.def() else { return };
+    if def.members().named(value).is_empty() {
+        return;
+    }
+    let type_text = type_node.text();
+    if type_text.contains(['?', '[', '*']) {
+        return;
+    }
+    let replacement = format!("nameof({type_text}.{value})");
+    ctx.report_fix(
+        "UseNameofExpressionForPartOfTheString",
+        node,
+        format!("Use `{replacement}` so renames stay in sync"),
+        Safety::Safe,
+        vec![replace(node, replacement)],
+    );
 }
