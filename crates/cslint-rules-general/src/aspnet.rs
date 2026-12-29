@@ -24,8 +24,22 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ASP0017", "ASP0018", "ASP0023"], kinds: &[Kind::ClassDeclaration], run: conflicting_actions },
     Check { ids: &["ASP0026"], kinds: &[Kind::ClassDeclaration, Kind::MethodDeclaration], run: overridden_authorization },
     Check { ids: &["ASP0027"], kinds: &[Kind::ClassDeclaration], run: public_program },
+    Check { ids: &["ASP0021"], kinds: &[Kind::MethodDeclaration], run: bind_async },
     Check { ids: &["ResourceItemNotResolved", "ResourceNotResolved"], kinds: &[Kind::InvocationExpression], run: resources },
 ];
+
+fn bind_async(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.member_at(node) else { return };
+    if m.name != "BindAsync" || !m.is_static() {
+        return;
+    }
+    if !m.params.iter().any(|p| p.ty.is_named("Microsoft.AspNetCore.Http", "HttpContext", 0)) {
+        return;
+    }
+    if !m.ty.is_named("System.Threading.Tasks", "ValueTask", 1) {
+        ctx.report("ASP0021", node.name().unwrap_or(node), "`BindAsync` must return `ValueTask<T>`");
+    }
+}
 
 const MVC: &str = "Microsoft.AspNetCore.Mvc";
 
