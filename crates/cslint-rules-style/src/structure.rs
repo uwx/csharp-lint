@@ -183,6 +183,16 @@ fn name_qualifier(ctx: &mut Ctx, node: Node) {
         return;
     }
     let arity = target.arity;
+    // The bare name means the nested type of the current instance: `Outer<>.Inner` and `Outer<int>.Inner` differ from it.
+    let own = target.self_ty().args();
+    let outer = own.len().saturating_sub(arity);
+    if outer > 0 {
+        // `<>` binds to the type's own parameters, so only the syntax tells it apart.
+        let unbound = qualifier.walk().any(|n| n.is(Kind::TypeArgumentList) && n.named().next().is_none());
+        if unbound || !ctx.model.ty(node).args().get(..outer).is_some_and(|args| args.iter().zip(own).all(|(a, b)| a.same(*b))) {
+            return;
+        }
+    }
     let env = ctx.project.env(node, ctx.model.enclosing_type(node));
     // Locals, members and other types of that name take precedence over the type.
     let text = cslint_lint::semantic::world::name_and_arity(name).0;
