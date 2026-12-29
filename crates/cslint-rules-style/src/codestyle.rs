@@ -1847,6 +1847,10 @@ fn changes_value(ctx: &Ctx, node: Node, m: MemberRef) -> bool {
         }
         // The `field` keyword.
         Sym::Local(l) if l.kind == LocalKind::BackingField => access_of(access_expression(n)) != Use::Read,
+        // A primary constructor parameter of a struct is part of its state.
+        Sym::Local(l) if l.kind == LocalKind::Parameter && l.function().is_some_and(|f| f.kind().is_type_declaration()) => {
+            access_of(access_expression(n)) != Use::Read
+        }
         _ => n.is(Kind::Identifier) && i.sym == Sym::None && i.ty.is_error(),
     }) || node.descendants().any(|n| {
         let whole = n.outer_paren();
