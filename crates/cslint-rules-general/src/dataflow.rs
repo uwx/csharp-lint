@@ -1,6 +1,6 @@
 //! Rules that follow the values of local variables.
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
-use cslint_lint::semantic::symbol::{Flags, MemberKind, MemberRef};
+use cslint_lint::semantic::symbol::Flags;
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access, access_of};
 use cslint_lint::{Check, Ctx, Safety, delete, flow, insert, replace};
@@ -426,27 +426,6 @@ impl OutFlow<'_> {
             }
         }
     }
-}
-
-fn mentions_field(ctx: &Ctx, node: Node, m: MemberRef) -> bool {
-    node.walk().any(|n| n.is(Kind::Identifier) && ctx.model.sym(n) == Sym::Member(m))
-}
-
-/// `Thread.MemoryBarrier(); _instance = local;`
-fn after_memory_barrier(ctx: &Ctx, assignment: Node) -> bool {
-    let Some(right) = assignment.right() else { return false };
-    let right = right.unparen();
-    if !right.is(Kind::Identifier) || !matches!(ctx.model.local(right), Some(l) if l.kind == LocalKind::Local) {
-        return false;
-    }
-    let Some(statement) = assignment.parent().filter(|p| p.is(Kind::ExpressionStatement)) else { return false };
-    let Some(prev) = statement.prev_named().filter(|p| p.is(Kind::ExpressionStatement)) else { return false };
-    let Some(invocation) = prev.expr().filter(|e| e.is(Kind::InvocationExpression)) else { return false };
-    if invocation.args().next().is_some() {
-        return false;
-    }
-    let Some(m) = ctx.model.call(invocation) else { return false };
-    m.name == "MemoryBarrier" && m.params.is_empty() && m.container.namespace == "System.Threading" && m.container.name == "Thread"
 }
 
 fn ends_function(statement: Node, owner: Node) -> bool {

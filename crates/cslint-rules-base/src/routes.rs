@@ -329,13 +329,13 @@ fn check(ctx: &mut Ctx, t: &Template, inputs: Option<&[Input]>, minimal: bool) {
 
 fn custom_constraint(ctx: &Ctx, name: &str) -> Option<TypeRef> {
     let wanted = format!("{name}RouteConstraint");
-    let types = ctx.project.types.get()?.iter().copied();
+    let mut types = ctx.project.types.get()?.iter().copied();
     let constraint = |t: &TypeRef| {
         ctx.project
             .base_chain(t.self_ty())
             .any(|b| b.def().is_some_and(|d| d.interfaces().iter().any(|i| i.is_named("Microsoft.AspNetCore.Routing", "IRouteConstraint", 0))))
     };
-    types.filter(|t| t.name.eq_ignore_ascii_case(&wanted) && constraint(t)).next()
+    types.find(|t| t.name.eq_ignore_ascii_case(&wanted) && constraint(t))
 }
 
 fn constraint(ctx: &Ctx, t: &Template, c: &Constraint, found: &mut Vec<(&'static str, Range<u32>, String)>) {

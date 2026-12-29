@@ -314,9 +314,7 @@ fn whole_file(ctx: &mut Ctx, root: Node) {
         }
     }
     for at in idle {
-        for id in ["IDE0241"] {
-            ctx.report_directive_fix(id, at.clone(), "Nothing behind this directive can be null", vec![Edit { range: at.clone(), text: String::new() }]);
-        }
+        ctx.report_directive_fix("IDE0241", at.clone(), "Nothing behind this directive can be null", vec![Edit { range: at.clone(), text: String::new() }]);
     }
 }
 

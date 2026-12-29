@@ -381,7 +381,7 @@ fn call_map(ctx: &Ctx) -> &'static CallMap {
     let cache = CALL_MAPS.get_or_init(|| Mutex::new(FxHashMap::default()));
     let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(map) = guard.get(&key) {
-        return *map;
+        return map;
     }
     let map = build_call_map(ctx.project);
     guard.insert(key, map);

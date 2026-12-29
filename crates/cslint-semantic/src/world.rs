@@ -34,7 +34,7 @@ impl World {
         let cache = WORLDS.get_or_init(|| Mutex::new(HashMap::new()));
         let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(world) = guard.get(&key) {
-            return *world;
+            return world;
         }
         let world = Self::load_uncached(&key);
         guard.insert(key, world);
