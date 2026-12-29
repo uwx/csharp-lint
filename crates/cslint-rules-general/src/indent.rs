@@ -17,6 +17,7 @@ const CONTINUATION: &str = "MissingIndent";
 const SIBLING: &str = "BadIndent";
 const PREPROCESSOR: &str = "BadPreprocessorIndent";
 const SIZE: &str = "WrongIndentSize";
+const OUTDENT: &str = "OutdentIsOffPrevLevel";
 /// Reported together with the statement after it, by another check.
 const CHILD: &str = "BadChildStatementIndent";
 
@@ -30,6 +31,7 @@ pub const CHECKS: &[Check] = &[Check {
         "BadPreprocessorIndent",
         "BadSwitchBracesIndent",
         "MissingIndent",
+        "OutdentIsOffPrevLevel",
         "TabsAndSpacesMismatch",
         "WrongIndentSize",
     ],
@@ -38,6 +40,7 @@ pub const CHECKS: &[Check] = &[Check {
 }];
 
 const MESSAGE: &str = "This line is not indented like its surroundings";
+const OUTDENT_MESSAGE: &str = "The indent level is not restored";
 
 /// The kind of a group that switch sections are in.
 const SECTIONS: u8 = 6;
@@ -163,7 +166,12 @@ fn indentation(ctx: &mut Ctx, root: Node) {
             if wrong && id != CHILD && (c.doc || column < wanted) {
                 let edits = vec![Edit { range: from..c.start, text: " ".repeat(wanted as usize) }];
                 let at = if column == 0 { c.start..c.start + 1 } else { from..c.start };
-                ctx.report_fix(around(id), at, MESSAGE, Safety::Safe, edits);
+                let rule = around(id);
+                if rule == OUTDENT {
+                    ctx.report(rule, at, OUTDENT_MESSAGE);
+                } else {
+                    ctx.report_fix(rule, at, MESSAGE, Safety::Safe, edits);
+                }
             }
         }
         let position = place(token);
@@ -189,7 +197,12 @@ fn indentation(ctx: &mut Ctx, root: Node) {
             state.misplaced = Some((block.end(), edits));
             continue;
         }
-        ctx.report_fix(around(id), at, MESSAGE, Safety::Safe, edits);
+        let rule = around(id);
+        if rule == OUTDENT {
+            ctx.report(rule, at, OUTDENT_MESSAGE);
+        } else {
+            ctx.report_fix(rule, at, MESSAGE, Safety::Safe, edits);
+        }
     }
 }
 
@@ -258,6 +271,7 @@ fn check(ctx: &Ctx, state: &mut State, place: Place, line: u32, actual: u32, ste
             let wrong = !accepted.contains(&actual);
             let raised = region == CONTINUATION && accepted[0] > base && actual != base;
             let id = closed.filter(|c| region != CONTINUATION || *c == EXPRESSION).unwrap_or(if raised { SIZE } else { region });
+            let id = if !matches!(id, SIZE | PREPROCESSOR) && ctx.enabled(OUTDENT) && !ctx.enabled(id) { OUTDENT } else { id };
             let ends = (region != CONTINUATION).then_some(region);
             state.lines.insert(line, Line { columns: [actual, accepted[0]], region: ends, group: None, first: false, base: actual });
             Some((id, accepted[0], wrong))

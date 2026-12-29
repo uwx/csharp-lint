@@ -395,6 +395,9 @@
         "CA1508": {
           "$ref": "#/definitions/severity"
         },
+        "CA1509": {
+          "$ref": "#/definitions/severity"
+        },
         "CA1510": {
           "$ref": "#/definitions/severity"
         },
@@ -3706,6 +3709,32 @@
             }
           ]
         },
+        "IDE0079": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": [
+                {
+                  "$ref": "#/definitions/severity"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "dotnet_remove_unnecessary_suppression_exclusions": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
         "IDE0080": {
           "$ref": "#/definitions/severity"
         },
@@ -4447,6 +4476,35 @@
         },
         "IDE0391": {
           "$ref": "#/definitions/severity"
+        },
+        "IDE0410": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/severity"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": [
+                {
+                  "$ref": "#/definitions/severity"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "csharp_style_prefer_labeled_jump_statements": {
+                      "enum": [
+                        "true",
+                        "false"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
         },
         "IDE1005": {
           "oneOf": [
@@ -5317,10 +5375,19 @@
         "BadIndent": {
           "$ref": "#/definitions/severity"
         },
+        "BadLinqLineBreaks": {
+          "$ref": "#/definitions/severity"
+        },
+        "BadListLineBreaks": {
+          "$ref": "#/definitions/severity"
+        },
         "BadMemberAccessSpaces": {
           "$ref": "#/definitions/severity"
         },
         "BadNamespaceBracesIndent": {
+          "$ref": "#/definitions/severity"
+        },
+        "BadParensLineBreaks": {
           "$ref": "#/definitions/severity"
         },
         "BadParensSpaces": {
@@ -6002,10 +6069,16 @@
         "FormatSpecifierCapturesRightBraces": {
           "$ref": "#/definitions/severity"
         },
+        "FormatStringPlaceholdersMismatch": {
+          "$ref": "#/definitions/severity"
+        },
         "FormatStringProblem": {
           "$ref": "#/definitions/severity"
         },
         "ForStatementConditionIsTrue": {
+          "$ref": "#/definitions/severity"
+        },
+        "FunctionComplexityOverflow": {
           "$ref": "#/definitions/severity"
         },
         "FunctionNeverReturns": {
@@ -6236,6 +6309,9 @@
         "MisleadingBodyLikeStatement": {
           "$ref": "#/definitions/severity"
         },
+        "MISMATCHED_ASMDEF_FILENAME": {
+          "$ref": "#/definitions/severity"
+        },
         "MissingBlankLines": {
           "$ref": "#/definitions/severity"
         },
@@ -6314,6 +6390,9 @@
           "$ref": "#/definitions/severity"
         },
         "MultipleStatementsOnOneLine": {
+          "$ref": "#/definitions/severity"
+        },
+        "MultipleTypeMembersOnOneLine": {
           "$ref": "#/definitions/severity"
         },
         "MustUseReturnValue": {
@@ -6452,6 +6531,9 @@
           "$ref": "#/definitions/severity"
         },
         "OptionalParameterRefOut": {
+          "$ref": "#/definitions/severity"
+        },
+        "OutdentIsOffPrevLevel": {
           "$ref": "#/definitions/severity"
         },
         "OutParameterValueIsAlwaysDiscarded.Global": {
@@ -7520,6 +7602,9 @@
             }
           ]
         },
+        "TabsOutsideIndent": {
+          "$ref": "#/definitions/severity"
+        },
         "TailRecursiveCall": {
           "$ref": "#/definitions/severity"
         },
@@ -7704,6 +7789,9 @@
           "$ref": "#/definitions/severity"
         },
         "Unity.PreferGenericMethodOverload": {
+          "$ref": "#/definitions/severity"
+        },
+        "Unity.PreferGuidReference": {
           "$ref": "#/definitions/severity"
         },
         "Unity.PreferNonAllocApi": {

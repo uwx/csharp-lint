@@ -5,7 +5,7 @@
 use cslint_lint::semantic::bind::{LocalKind, Sym};
 use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Special, TypeParamRef};
 use cslint_lint::semantic::ty::{Ty, TyKind};
-use cslint_lint::syntax::{Field, Kind, Node};
+use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_expression, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, flow, insert, replace};
 use cslint_rules_base::edits::{negated_test, one_type, operand, replace_operation, using_declaration};
@@ -97,6 +97,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0065"], kinds: &[Kind::UsingDirective], run: using_placement },
     Check { ids: &["IDE0074"], kinds: &[Kind::AssignmentExpression], run: compound_coalesce },
     Check { ids: &["IDE0078", "IDE0083"], kinds: &[Kind::PrefixUnaryExpression, Kind::BinaryExpression], run: patterns },
+    Check { ids: &["IDE0079"], kinds: &[], run: unnecessary_suppressions },
     Check { ids: &["IDE0082"], kinds: &[Kind::MemberAccessExpression], run: type_name },
     Check { ids: &["IDE0370"], kinds: &[Kind::PostfixUnaryExpression], run: unnecessary_forgiving },
     Check { ids: &["IDE0160", "IDE0161"], kinds: &[Kind::NamespaceDeclaration, Kind::FileScopedNamespaceDeclaration], run: namespace_style },
@@ -117,6 +118,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0330"], kinds: &[Kind::VariableDeclarator], run: lock_object },
     Check { ids: &["SuggestVarOrType_DeconstructionDeclarations"], kinds: &[Kind::AssignmentExpression], run: deconstruction_style },
     Check { ids: &["CanReplaceCastWithShorterTypeArgument"], kinds: &[Kind::CastExpression], run: shorter_cast_type_arg },
+    Check { ids: &["IDE0410"], kinds: &[Kind::GotoStatement], run: labeled_jump },
     Check { ids: &["IDE1005"], kinds: &[Kind::IfStatement], run: conditional_invoke },
 ];
 
@@ -2076,4 +2078,227 @@ fn shorter_cast_type_arg(ctx: &mut Ctx, node: Node) {
         Safety::Suggestion,
         edits,
     );
+}
+
+/// Whether a `goto` can become a labeled `break` or `continue`.
+fn labeled_jump(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.info.lang_version.at_least(15) || !prefers(ctx, "csharp_style_prefer_labeled_jump_statements", true) {
+        return;
+    }
+    let Some(name) = node.name() else { return };
+    let label_name = name.text();
+    let Some(owner) = node
+        .ancestors()
+        .find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::AccessorDeclaration) || a.is(Kind::CompilationUnit))
+    else {
+        return;
+    };
+    let same = |n: Node| n.name().is_some_and(|x| x.text() == label_name);
+    let mut labels = owner.walk_same_function().filter(|n| n.is(Kind::LabeledStatement) && same(*n));
+    let Some(label) = labels.next().filter(|_| labels.next().is_none()) else { return };
+    let gotos: Vec<Node> = owner.walk_same_function().filter(|n| n.is(Kind::GotoStatement) && same(*n)).collect();
+    if !gotos.contains(&node) {
+        return;
+    }
+    let unwrap = |mut n: Node| {
+        while n.is(Kind::LabeledStatement) {
+            let Some(body) = n.body() else { break };
+            n = body;
+        }
+        n
+    };
+    let previous = label.prev_named().map(unwrap);
+    let break_target = previous.filter(|p| (p.kind().is_loop() || p.is(Kind::SwitchStatement)) && p.contains(node));
+    if let Some(target) = break_target {
+        if nested_jump_uses_label(target, &gotos, true) {
+            ctx.report("IDE0410", node, "Use a labeled `break` for this nested loop jump");
+            return;
+        }
+    }
+    let continue_target = label
+        .parent()
+        .filter(|p| p.is(Kind::Block) && label.next_named().is_none() && label.body().is_some_and(|b| b.is(Kind::EmptyStatement)))
+        .and_then(Node::parent)
+        .filter(|p| p.kind().is_loop() && p.contains(node));
+    if let Some(target) = continue_target {
+        if nested_jump_uses_label(target, &gotos, false) {
+            ctx.report("IDE0410", node, "Use a labeled `continue` for this nested loop jump");
+        }
+    }
+}
+
+/// All jumps to the label must be inside the target, avoid `finally`, and at least one must be
+/// nested in another loop or switch.
+fn nested_jump_uses_label(target: Node, gotos: &[Node], switches: bool) -> bool {
+    let mut requires_label = false;
+    for goto in gotos.iter().filter(|goto| target.contains(**goto)) {
+        for ancestor in goto.ancestors() {
+            if ancestor == target {
+                break;
+            }
+            if ancestor.is(Kind::FinallyClause) {
+                return false;
+            }
+            if ancestor.kind().is_loop() || switches && ancestor.is(Kind::SwitchStatement) {
+                requires_label = true;
+            }
+        }
+    }
+    requires_label
+}
+
+struct PragmaSuppression {
+    id: String,
+    from_line: u32,
+    at: std::ops::Range<u32>,
+    line: u32,
+    fixable: bool,
+    restore: Option<(u32, u32, bool)>,
+    shared: bool,
+}
+
+fn unnecessary_suppressions(ctx: &mut Ctx, _root: Node) {
+    let exclusions = ctx.option("dotnet_remove_unnecessary_suppression_exclusions").unwrap_or("none").to_string();
+    let excluded = |id: &str| {
+        let rule = cslint_lint::REGISTRY.get(id);
+        exclusions.split(',').map(str::trim).filter(|s| !s.is_empty()).any(|part| {
+            if part.eq_ignore_ascii_case("all") {
+                true
+            } else if let Some(category) = part.strip_prefix("category:") {
+                rule.is_some_and(|r| r.category.eq_ignore_ascii_case(category.trim()))
+            } else {
+                part.eq_ignore_ascii_case(id)
+            }
+        })
+    };
+    let raw: Vec<(String, std::ops::Range<u32>, u32)> =
+        ctx.raw_diagnostics().iter().map(|d| (d.rule.id.clone(), d.range.clone(), d.file.line_col(d.range.start).0)).collect();
+    let used = |id: &str, from_line: u32, to_line: u32| raw.iter().any(|(rule, _, line)| rule == id && *line >= from_line && *line <= to_line);
+    let message = "This suppression is not needed";
+    let mut open: Vec<PragmaSuppression> = Vec::new();
+    for d in ctx.file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Pragma) {
+        let mut words = d.argument.splitn(3, char::is_whitespace);
+        if words.next() != Some("warning") {
+            continue;
+        }
+        let disable = match words.next() {
+            Some("disable") => true,
+            Some("restore") => false,
+            _ => continue,
+        };
+        let raw_codes: Vec<&str> = words.next().unwrap_or("").split([',', ' ', '\t']).filter(|s| !s.is_empty()).collect();
+        if raw_codes.iter().any(|c| c.eq_ignore_ascii_case("all")) {
+            continue;
+        }
+        let codes: Vec<String> =
+            raw_codes.iter().map(|c| if c.bytes().all(|b| b.is_ascii_digit()) { format!("CS{c:0>4}") } else { (*c).to_string() }).collect();
+        let line = ctx.file.line_col(d.start).0;
+        let standalone = standalone_directive(ctx, d.start, d.end);
+        if disable {
+            if codes.is_empty() {
+                continue;
+            }
+            for id in codes {
+                open.push(PragmaSuppression {
+                    id,
+                    from_line: line,
+                    at: d.start..d.end,
+                    line,
+                    fixable: standalone && raw_codes.len() == 1,
+                    restore: None,
+                    shared: false,
+                });
+            }
+        } else if codes.is_empty() {
+            let mut matched = Vec::new();
+            for (i, entry) in open.iter_mut().enumerate().filter(|(_, e)| e.restore.is_none()) {
+                entry.restore = Some((u32::MAX, line, false));
+                matched.push(i);
+            }
+            if matched.len() > 1 {
+                for i in matched {
+                    open[i].shared = true;
+                }
+            }
+        } else {
+            for id in &codes {
+                let mut matched = Vec::new();
+                for (i, entry) in open.iter_mut().enumerate().filter(|(_, e)| e.id == *id && e.restore.is_none()) {
+                    entry.restore = Some((line, line, standalone && raw_codes.len() == 1));
+                    matched.push(i);
+                }
+                if matched.len() > 1 {
+                    for i in matched {
+                        open[i].shared = true;
+                    }
+                }
+            }
+        }
+    }
+    for entry in open {
+        let Some(rule) = cslint_lint::REGISTRY.get(&entry.id) else { continue };
+        if rule.source == "compiler" || !rule.implemented() || excluded(&entry.id) {
+            continue;
+        }
+        let to_line = entry.restore.as_ref().map_or(u32::MAX, |r| r.0);
+        if used(&entry.id, entry.from_line, to_line) {
+            continue;
+        }
+        let mut edits = Vec::new();
+        if entry.fixable && !entry.shared && entry.restore.is_none_or(|r| r.2 && r.1 != entry.line) {
+            edits.push(delete(ctx.file.line_range(entry.line)));
+            if let Some((_, restore_line, _)) = entry.restore {
+                edits.push(delete(ctx.file.line_range(restore_line)));
+            }
+        }
+        if edits.is_empty() {
+            ctx.report("IDE0079", entry.at, message);
+        } else {
+            ctx.report_directive_fix("IDE0079", entry.at, message, edits);
+        }
+    }
+    let root = ctx.file.root();
+    for list in root.walk().filter(|n| n.is(Kind::AttributeList)) {
+        let Some(owner) = list.parent() else { continue };
+        if owner.is(Kind::CompilationUnit) {
+            continue;
+        }
+        for attr in list.find_all(Kind::Attribute) {
+            let name = attr.name().map_or("", Node::text);
+            if !matches!(name.rsplit('.').next(), Some("SuppressMessage" | "SuppressMessageAttribute")) {
+                continue;
+            }
+            let text = |n: Node| n.text().trim_start_matches('@').trim_matches('"').to_string();
+            let args: Vec<Node> = attr.descendants().filter(|n| n.is(Kind::AttributeArgument)).collect();
+            let Some(id_text) = args.iter().filter(|a| a.child(Field::Name).is_none()).nth(1).and_then(|a| a.expr()).map(text) else { continue };
+            let id = id_text.split(':').next().unwrap_or(id_text.as_str()).trim();
+            let Some(rule) = cslint_lint::REGISTRY.get(id) else { continue };
+            if rule.source == "compiler" || !rule.implemented() || excluded(id) {
+                continue;
+            }
+            let range = owner.range();
+            if raw.iter().any(|(rule, at, _)| rule == id && at.start >= range.start && at.start < range.end) {
+                continue;
+            }
+            let sole = list.find_all(Kind::Attribute).count() == 1;
+            let edits = if sole && alone_on_lines(ctx, list) { vec![delete(whole_lines(list))] } else { vec![] };
+            if edits.is_empty() {
+                ctx.report("IDE0079", attr, message);
+            } else {
+                ctx.report_fix("IDE0079", attr, message, Safety::Safe, edits);
+            }
+        }
+    }
+}
+
+fn standalone_directive(ctx: &Ctx, start: u32, end: u32) -> bool {
+    let line = ctx.file.line_range(ctx.file.line_col(start).0);
+    let text = ctx.file.slice(line);
+    !text.contains("//") && !text.contains("/*") && text.trim() == ctx.file.slice(start..end).trim()
+}
+
+fn alone_on_lines(ctx: &Ctx, node: Node) -> bool {
+    let first = ctx.file.line_range(node.line());
+    let last = ctx.file.line_range(node.end_line());
+    ctx.file.slice(first.start..node.start()).trim().is_empty() && ctx.file.slice(node.end()..last.end).trim().is_empty()
 }
