@@ -43,11 +43,17 @@ pub const CHECKS: &[Check] = &[
         ids: &[
             "InvertCondition.1",
             "ReplaceWithFirstOrDefault.1",
+            "ReplaceWithFirstOrDefault.2",
             "ReplaceWithFirstOrDefault.3",
+            "ReplaceWithFirstOrDefault.4",
             "ReplaceWithLastOrDefault.1",
+            "ReplaceWithLastOrDefault.2",
             "ReplaceWithLastOrDefault.3",
+            "ReplaceWithLastOrDefault.4",
             "ReplaceWithSingleOrDefault.1",
+            "ReplaceWithSingleOrDefault.2",
             "ReplaceWithSingleOrDefault.3",
+            "ReplaceWithSingleOrDefault.4",
         ],
         kinds: &[Kind::ConditionalExpression],
         run: guarded_element,
@@ -166,11 +172,12 @@ fn array_creation(ctx: &mut Ctx, node: Node) {
     ctx.report_fix(id, node, "The type is known; create the array with `new`", Safety::Safe, edits);
 }
 
-/// `source.Any(p) ? source.First(p) : null`
+/// `source.Any(p) ? source.First(p) : null`, possibly guarded by `guard &&`.
 fn guarded_element(ctx: &mut Ctx, node: Node) {
     let (Some(condition), Some(mut found), Some(mut other)) = (node.condition(), node.child(Field::Consequence), node.child(Field::Alternative)) else {
         return;
     };
+    let condition_node = condition;
     let mut condition = condition.unparen();
     let inverted = condition.is(Kind::PrefixUnaryExpression) && condition.op() == "!";
     if inverted {
@@ -178,6 +185,14 @@ fn guarded_element(ctx: &mut Ctx, node: Node) {
         condition = inner.unparen();
         std::mem::swap(&mut found, &mut other);
     }
+    // `guard && source.Any(p) ? source.First(p) : null`: the guard stays in front of the result.
+    let guard = if !inverted && condition.is(Kind::BinaryExpression) && condition.op() == "&&" {
+        let (Some(left), Some(right)) = (condition.left(), condition.right()) else { return };
+        condition = right.unparen();
+        Some(left)
+    } else {
+        None
+    };
     let (Some(any), Some(element)) = (operator(ctx, condition), operator(ctx, found.unparen())) else { return };
     let name = element.method.name;
     if any.method.name != "Any" || !matches!(name, "First" | "Last" | "Single") {
@@ -198,10 +213,19 @@ fn guarded_element(ctx: &mut Ctx, node: Node) {
         ctx.report_fix("InvertCondition.1", node, format!("Turned around, this is a `{name}OrDefault`"), Safety::Safe, vec![replace(node, turned)]);
         return;
     }
+    let form = form + u32::from(guard.is_some());
     let once = element.source.is(Kind::Identifier);
-    let matches = form == 3 || ctx.model.ty(found).is_reference_type();
+    let matches = form == 3 || form == 4 || ctx.model.ty(found).is_reference_type();
     let edits = if once && matches {
-        vec![cslint_lint::delete(node.start()..found.start()), replace(element.name, format!("{name}OrDefault")), cslint_lint::delete(found.end()..node.end())]
+        if let Some(guard) = guard {
+            vec![replace(condition_node, guard.text()), replace(element.name, format!("{name}OrDefault"))]
+        } else {
+            vec![
+                cslint_lint::delete(node.start()..found.start()),
+                replace(element.name, format!("{name}OrDefault")),
+                cslint_lint::delete(found.end()..node.end()),
+            ]
+        }
     } else {
         vec![]
     };

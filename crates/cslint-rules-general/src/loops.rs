@@ -12,6 +12,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         ids: &[
             "LoopCanBeConvertedToQuery",
+            "LoopCanBePartlyConvertedToQuery",
             "ForeachCanBeConvertedToQueryUsingAnotherGetEnumerator",
             "ForeachCanBePartlyConvertedToQueryUsingAnotherGetEnumerator",
         ],
@@ -244,7 +245,8 @@ fn foreach_to_query(ctx: &mut Ctx, node: Node) {
     match pipeline.run(ctx, body) {
         Query::Whole if through_interface => ctx.report("LoopCanBeConvertedToQuery", keyword, "A LINQ expression computes the same"),
         Query::Whole => ctx.report("ForeachCanBeConvertedToQueryUsingAnotherGetEnumerator", keyword, "A LINQ expression computes the same"),
-        Query::Partly if !through_interface => {
+        Query::Partly if through_interface => ctx.report("LoopCanBePartlyConvertedToQuery", keyword, "The start of this loop fits a LINQ query"),
+        Query::Partly => {
             ctx.report("ForeachCanBePartlyConvertedToQueryUsingAnotherGetEnumerator", keyword, "The start of this loop fits a LINQ query");
         }
         _ => {}
