@@ -5602,6 +5602,9 @@
         "CoVariantArrayConversion": {
           "$ref": "#/definitions/severity"
         },
+        "CqrsDebug": {
+          "$ref": "#/definitions/severity"
+        },
         "CqrsNamingRecommendation": {
           "$ref": "#/definitions/severity"
         },
