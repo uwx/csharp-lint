@@ -7482,6 +7482,9 @@
         "SwitchStatementMissingSomeEnumCasesNoDefault": {
           "$ref": "#/definitions/severity"
         },
+        "SymbolFromNotCopiedLocallyReferenceUsedWarning": {
+          "$ref": "#/definitions/severity"
+        },
         "TabsAndSpacesMismatch": {
           "$ref": "#/definitions/severity"
         },
