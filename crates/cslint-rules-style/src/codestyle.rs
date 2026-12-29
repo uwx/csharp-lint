@@ -1650,6 +1650,10 @@ fn method_group(ctx: &mut Ctx, node: Node) {
     let parameters: Vec<&str> = node.params().filter_map(Node::name).map(Node::text).collect();
     let arguments: Vec<&str> = call.args().filter(|a| a.named().count() == 1).filter_map(Node::expr).map(Node::text).collect();
     let Some(m) = ctx.model.call(call) else { return };
+    // A delegate value only converts to its own delegate type, not to another delegate with the same shape.
+    if ctx.model.local(callee).is_some() || ctx.model.ty(callee).is_delegate() {
+        return;
+    }
     // Evaluating the receiver once instead of on every call must not matter.
     let steady = callee.is(Kind::Identifier)
         || callee.is(Kind::MemberAccessExpression) && callee.expr().is_some_and(|r| r.is(Kind::This) || matches!(ctx.model.sym(r), Sym::Type(_)));
