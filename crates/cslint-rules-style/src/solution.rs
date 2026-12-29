@@ -98,6 +98,7 @@ fn has_hidden_uses(ctx: &Ctx, m: MemberRef) -> bool {
         || (m.flags.has(Flags::EXTERN) || m.flags.has(Flags::PARTIAL) && m.access != Access::Private) && m.attribute("LibraryImportAttribute").is_none()
         || m.attributes().iter().any(|a| !is_import(a) && !is_harmless(a) && !is_plain_marker(a))
         || m.is_static() && m.name == "Main" && ctx.project.info.is_executable
+        || m.flags.has(Flags::REQUIRED)
         || !ctx.project.implemented(m).is_empty()
         // `[MemberData(nameof(Cases))]` and similar attributes reach the member by name.
         || ctx.model.nodes().any(|(n, i)| i.sym.member() == Some(m) && n.ancestors().any(|a| a.is(Kind::Attribute)))

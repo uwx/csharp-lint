@@ -4710,7 +4710,13 @@ fn short_lived_http_client(ctx: &mut Ctx, node: Node) {
         if !std::ptr::eq(node.file(), ctx.file) {
             return None;
         }
-        let uses_local = node.args().filter_map(Node::expr).any(|a| a.walk().any(|n| n.is(Kind::Identifier) && ctx.model.local(n).is_some()));
+        let uses_local = node.args().filter_map(Node::expr).any(|a| {
+            a.walk().any(|n| {
+                n.is_any(&[Kind::This, Kind::Base])
+                    || n.is(Kind::Identifier) && ctx.model.local(n).is_some()
+                    || ctx.model.member(n).is_some_and(|m| !m.is_static())
+            })
+        });
         let using_local = node
             .ancestors()
             .take_while(|a| !a.kind().is_function_boundary())
@@ -5923,9 +5929,14 @@ fn convert_closure_method_group(ctx: &mut Ctx, node: Node) {
     if args.len() != params.len() {
         return;
     }
-    for (arg, pname) in args.iter().zip(params.iter()) {
+    let offset = usize::from(extension);
+    for (i, (arg, pname)) in args.iter().zip(params.iter()).enumerate() {
         let arg = arg.unparen();
         if !arg.is(Kind::Identifier) || arg.text() != *pname {
+            return;
+        }
+        let Some(param) = m.params.get(i + offset) else { return };
+        if !ctx.model.ty(arg).same(param.ty) {
             return;
         }
     }

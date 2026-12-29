@@ -1657,7 +1657,10 @@ fn method_group(ctx: &mut Ctx, node: Node) {
     // Evaluating the receiver once instead of on every call must not matter.
     let steady = callee.is(Kind::Identifier)
         || callee.is(Kind::MemberAccessExpression) && callee.expr().is_some_and(|r| r.is(Kind::This) || matches!(ctx.model.sym(r), Sym::Type(_)));
-    let exact = m.params.len() == arguments.len() && call.args().count() == arguments.len() && m.type_params.is_empty();
+    let exact = m.params.len() == arguments.len()
+        && call.args().count() == arguments.len()
+        && m.type_params.is_empty()
+        && call.args().zip(m.params).all(|(a, p)| a.expr().is_some_and(|e| ctx.model.ty(e).same(p.ty)));
     let Some(invoke) = ctx.model.converted(node).def().and_then(|d| d.invoke()) else { return };
     let converts = m.ty.is_void() == invoke.ty.is_void();
     if steady
