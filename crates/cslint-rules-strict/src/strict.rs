@@ -1207,7 +1207,7 @@ fn spinlock_readonly(ctx: &mut Ctx, node: Node) {
 
 fn unassigned_get_only(ctx: &mut Ctx, node: Node) {
     let Some(m) = ctx.model.member_at(node) else { return };
-    if m.flags.any(Flags::ABSTRACT | Flags::EXTERN) || m.container.is_interface() || m.getter.is_none() || m.setter.is_some() {
+    if m.flags.any(Flags::ABSTRACT | Flags::EXTERN | Flags::PARTIAL) || m.container.is_interface() || m.getter.is_none() || m.setter.is_some() {
         return;
     }
     let accessors: Vec<Node> = node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).collect();
