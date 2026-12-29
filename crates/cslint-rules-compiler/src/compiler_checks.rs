@@ -54,7 +54,9 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS9258"], kinds: &[Kind::Identifier], run: field_keyword },
     Check { ids: &["CS1720"], kinds: &[Kind::BinaryExpression], run: null_value_type },
     Check { ids: &["CS9181", "CS9182"], kinds: &[Kind::StructDeclaration], run: inline_array },
-    Check { ids: &["CS0657", "CS0658"], kinds: &[Kind::AttributeList], run: attribute_target },
+    Check { ids: &["CS0657", "CS0658", "CS1645", "CS8371"], kinds: &[Kind::AttributeList], run: attribute_target },
+    Check { ids: &["CS0435", "CS0437"], kinds: &[Kind::CompilationUnit], run: conflicting_names },
+    Check { ids: &["CS8020"], kinds: &[Kind::CompilationUnit], run: unused_extern_aliases },
 ];
 
 /// The code of `#pragma` directives, with positions.
@@ -925,6 +927,13 @@ fn attribute_target(ctx: &mut Ctx, node: Node) {
     let auto = accessors.is_some_and(|l| l.find_all(Kind::AccessorDeclaration).any(|a| a.body().is_none() && !a.has(Kind::ArrowExpressionClause)));
     let backed = auto || owner.walk().any(|n| n.is(Kind::Identifier) && ctx.model.local(n).is_some_and(|l| l.kind == LocalKind::BackingField));
     let primary = owner.params().next().is_some() || owner.child(Field::Parameters).is_some();
+    let target = first.text();
+    if target == "module" && ctx.project.info.lang_version.0 == 10 {
+        ctx.report("CS1645", first, "The `module` target is not part of the standardized ISO C# language specification");
+    }
+    if target == "field" && owner.is(Kind::PropertyDeclaration) && auto && !ctx.project.info.lang_version.at_least(73) {
+        ctx.report("CS8371", first, "Field-targeted attributes on auto-properties need C# 7.3 or later");
+    }
     let valid: &[&str] = match owner.kind() {
         Kind::ClassDeclaration | Kind::StructDeclaration | Kind::RecordDeclaration if primary => &["type", "method"],
         Kind::ClassDeclaration | Kind::StructDeclaration | Kind::RecordDeclaration | Kind::InterfaceDeclaration | Kind::EnumDeclaration => &["type"],
@@ -941,7 +950,6 @@ fn attribute_target(ctx: &mut Ctx, node: Node) {
         Kind::TypeParameter => &["typevar"],
         _ => return,
     };
-    let target = first.text();
     if valid.contains(&target) {
         return;
     }
@@ -955,6 +963,82 @@ fn attribute_target(ctx: &mut Ctx, node: Node) {
         Safety::Suggestion,
         vec![delete(node.start()..node.next_leaf().map_or(node.end(), Node::start))],
     );
+}
+
+fn source_namespaces(ctx: &Ctx) -> rustc_hash::FxHashSet<String> {
+    let mut out = rustc_hash::FxHashSet::default();
+    for file in &ctx.project.files {
+        for scope in ctx.project.scopes_of(file) {
+            if scope.node.is_any(&[Kind::NamespaceDeclaration, Kind::FileScopedNamespaceDeclaration]) {
+                out.insert(scope.name.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn has_metadata_namespace(ctx: &Ctx, full: &str) -> bool {
+    let Some(map) = ctx.project.namespaces.get() else { return false };
+    if !map.contains_key(full) {
+        return false;
+    }
+    map.iter().any(|(ns, namespace)| {
+        (*ns == full || ns.strip_prefix(full).is_some_and(|rest| rest.starts_with('.'))) && namespace.types.values().flatten().any(|t| !t.is_source())
+    })
+}
+
+/// A namespace or type declared here that shares its full name with a library symbol.
+fn conflicting_names(ctx: &mut Ctx, _: Node) {
+    let mut source_ns: Option<rustc_hash::FxHashSet<String>> = None;
+    let mut found: Vec<(&'static str, Node, String)> = Vec::new();
+    for (n, info) in ctx.model.nodes() {
+        let Sym::Type(t) = info.sym else { continue };
+        if t.container.is_some() || !n.is_any(&[Kind::Identifier, Kind::GenericName]) {
+            continue;
+        }
+        let matches_name = if n.is(Kind::Identifier) { n.text() == t.name } else { n.text().strip_prefix(t.name).is_some_and(|rest| rest.starts_with('<')) };
+        if !matches_name {
+            continue;
+        }
+        let full = if t.namespace.is_empty() { t.name.to_string() } else { format!("{}.{}", t.namespace, t.name) };
+        if !t.is_source() {
+            let namespaces = source_ns.get_or_insert_with(|| source_namespaces(ctx));
+            if namespaces.contains(&full) {
+                found.push(("CS0435", n, full));
+            }
+        } else {
+            if t.decls.get().is_some_and(|decls| decls.iter().any(|d| d.name() == Some(n))) {
+                continue;
+            }
+            if has_metadata_namespace(ctx, &full) {
+                found.push(("CS0437", n, full));
+            }
+        }
+    }
+    found.sort_by_key(|(id, n, _)| (*id, n.id()));
+    let mut seen = rustc_hash::FxHashSet::default();
+    for (id, n, full) in found {
+        if !seen.insert((id, n.range().start, n.range().end)) {
+            continue;
+        }
+        let message = match id {
+            "CS0435" => format!("A namespace here and a library type share the name `{full}`; this uses the namespace declared here"),
+            _ => format!("A type here and a library namespace share the name `{full}`; this uses the type declared here"),
+        };
+        ctx.report(id, n, message);
+    }
+}
+
+/// `extern alias X;` without any `X::` use.
+fn unused_extern_aliases(ctx: &mut Ctx, root: Node) {
+    let aliases: Vec<(Node, &str)> = root.walk().filter(|n| n.is(Kind::ExternAlias)).filter_map(|n| n.name().map(|name| (n, name.text()))).collect();
+    for (node, alias) in aliases {
+        let used = root.walk().any(|n| n.is(Kind::AliasQualifiedName) && n.child(Field::Alias).is_some_and(|a| a.text() == alias))
+            || ctx.file.comments.iter().any(|c| ctx.file.slice(c.start..c.end).contains(&format!("{alias}::")));
+        if !used {
+            ctx.report("CS8020", node, format!("Nothing uses the alias `{alias}`"));
+        }
+    }
 }
 
 /// `#include` of a documentation file that is not well-formed XML.

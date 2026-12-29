@@ -1,8 +1,9 @@
 //! Compiler warnings about attributes, constants and calls that are easy to get wrong.
 use cslint_lint::semantic::bind::Sym;
 use cslint_lint::semantic::relations::Found;
-use cslint_lint::semantic::symbol::{Access, Attr, Const, Flags, MemberKind, MemberRef, Param, Special};
+use cslint_lint::semantic::symbol::{Access, Attr, Const, Flags, MemberKind, MemberRef, Param, Special, TypeRef};
 use cslint_lint::semantic::ty::{Ty, TyKind};
+use cslint_lint::semantic::world::UsingTarget;
 use cslint_lint::syntax::{Kind, Node};
 use cslint_lint::usage::access_expression;
 use cslint_lint::values::unset_outputs;
@@ -14,7 +15,7 @@ use cslint_rules_base::nullable_types::{annotations_differ, loses};
 pub const CHECKS: &[Check] = &[
     Check { ids: &["CS1956"], kinds: &[Kind::ClassDeclaration, Kind::RecordDeclaration], run: ambiguous_implementation },
     Check { ids: &["CS8824"], kinds: &[Kind::Parameter], run: null_output },
-    Check { ids: &["CS0279", "CS0280"], kinds: &[Kind::ForeachStatement], run: enumerator },
+    Check { ids: &["CS0278", "CS0279", "CS0280"], kinds: &[Kind::ForeachStatement], run: enumerator },
     Check { ids: &["CS0684"], kinds: &[Kind::InterfaceDeclaration], run: co_class },
     Check { ids: &["CS1062", "CS1064"], kinds: &[Kind::InitializerExpression, Kind::CollectionExpression], run: obsolete_add },
     Check {
@@ -33,6 +34,9 @@ pub const CHECKS: &[Check] = &[
 
 /// `foreach` looks for `GetEnumerator` first and falls back to `IEnumerable`.
 fn enumerator(ctx: &mut Ctx, node: Node) {
+    if foreach_pattern_ambiguous(ctx, node) {
+        return;
+    }
     let Some(e) = node.expr().filter(|_| !node.has(Kind::KwAwait)) else { return };
     let ty = ctx.model.ty(e);
     let Some(t) = ty.def().filter(|t| t.is_source() && !t.is_interface()) else { return };
@@ -49,6 +53,125 @@ fn enumerator(ctx: &mut Ctx, node: Node) {
     } else if named.iter().any(|m| m.access == Access::Public && (m.is_field() || m.is_property() || method(&m) && !m.type_params.is_empty())) {
         ctx.report("CS0280", e, format!("`{}.GetEnumerator` has the wrong shape, so `foreach` uses the interface", t.name));
     }
+}
+
+fn takes_no_required(params: &[Param]) -> bool {
+    params.iter().enumerate().all(|(i, p)| p.is_optional() || (i + 1 == params.len() && p.is_params()))
+}
+
+fn add_extension_type(project: &cslint_lint::semantic::world::Project, t: TypeRef, name: &str, out: &mut Vec<MemberRef>) {
+    if !project.sees(t) {
+        return;
+    }
+    for m in t.members().named(name) {
+        if m.is_extension() && m.access != Access::Private && !out.iter().any(|x| std::ptr::eq(*x, *m)) {
+            out.push(*m);
+        }
+    }
+}
+
+/// Extension methods named `name` that are in scope for `node`.
+fn extension_candidates(ctx: &Ctx, node: Node, name: &str) -> Vec<MemberRef> {
+    let project = ctx.project;
+    let scopes = project.scopes_of(ctx.file);
+    let mut out: Vec<MemberRef> = Vec::new();
+    let mut index = Some(project.scope_at(node));
+    while let Some(i) = index {
+        let Some(scope) = scopes.get(i) else { break };
+        let mut ns = scope.name;
+        loop {
+            for t in project.namespace(ns).into_iter().flat_map(|n| &n.extensions) {
+                add_extension_type(project, t, name, &mut out);
+            }
+            if ns.is_empty() || scope.parent.is_some_and(|p| scopes[p].name == ns) {
+                break;
+            }
+            ns = ns.rsplit_once('.').map_or("", |(o, _)| o);
+        }
+        let globals = if i == 0 { project.global_usings.get() } else { None };
+        for u in scope.usings.get().into_iter().flatten().chain(globals.into_iter().flatten()).filter(|u| u.alias.is_none()) {
+            match u.target {
+                UsingTarget::Namespace(ns) => {
+                    for t in project.namespace(ns).into_iter().flat_map(|n| &n.extensions) {
+                        add_extension_type(project, t, name, &mut out);
+                    }
+                }
+                UsingTarget::Type(t) => {
+                    if let Some(d) = t.def() {
+                        add_extension_type(project, d, name, &mut out);
+                    }
+                }
+                UsingTarget::Unresolved => {}
+            }
+        }
+        index = scope.parent;
+    }
+    out
+}
+
+fn extension_applies(ctx: &Ctx, ty: Ty, m: MemberRef) -> bool {
+    if !m.is_method() || !m.is_extension() || m.flags.has(Flags::RECEIVER_STATIC) || !m.type_params.is_empty() {
+        return false;
+    }
+    let Some((receiver, rest)) = m.params.split_first() else { return false };
+    if receiver.ty.contains_param(&|_| true) || ctx.project.implicit(ty, None, receiver.ty).is_none() {
+        return false;
+    }
+    takes_no_required(rest)
+}
+
+/// Several methods fit the collection pattern, so `foreach` cannot pick one.
+fn foreach_pattern_ambiguous(ctx: &mut Ctx, node: Node) -> bool {
+    let Some(e) = node.expr() else { return false };
+    let ty = ctx.model.ty(e);
+    if ty.has_error() {
+        return false;
+    }
+    let asynchronous = node.has(Kind::KwAwait);
+    let name = if asynchronous { "GetAsyncEnumerator" } else { "GetEnumerator" };
+    let mut instance: Vec<MemberRef> = Vec::new();
+    if ty.def().is_some() {
+        for found in ctx.project.lookup(ty, name) {
+            let m = found.member;
+            if !m.is_method() || m.is_static() || m.explicit_interface.is_some() || !m.type_params.is_empty() || m.access == Access::Private {
+                continue;
+            }
+            if !asynchronous && !m.params.is_empty() || !takes_no_required(m.params) {
+                continue;
+            }
+            if !instance.iter().any(|x| std::ptr::eq(*x, m)) {
+                instance.push(m);
+            }
+        }
+    }
+    let ambiguous = if instance.len() > 1 {
+        Some(instance)
+    } else if !instance.is_empty() {
+        return false;
+    } else {
+        let enumerable = if asynchronous {
+            ctx.project.implements(ty, "System.Collections.Generic", "IAsyncEnumerable", 1).is_some()
+        } else {
+            ctx.project.implements(ty, "System.Collections", "IEnumerable", 0).is_some()
+                || ctx.project.implements(ty, "System.Collections.Generic", "IEnumerable", 1).is_some()
+        };
+        if enumerable {
+            return false;
+        }
+        let applicable: Vec<MemberRef> = extension_candidates(ctx, node, name).into_iter().filter(|m| extension_applies(ctx, ty, m)).collect();
+        (applicable.len() > 1).then_some(applicable)
+    };
+    let Some(candidates) = ambiguous else { return false };
+    let show = |m: MemberRef| {
+        let params: Vec<String> = m.params.iter().map(|p| p.ty.display()).collect();
+        format!("`{}.{}({})`", m.container.name, m.name, params.join(", "))
+    };
+    ctx.report(
+        "CS0278",
+        e,
+        format!("`{}` does not implement the collection pattern; {} is ambiguous with {}", ty.display(), show(candidates[0]), show(candidates[1])),
+    );
+    true
 }
 
 /// A generic base class whose methods become the same once its type parameters are filled in.
