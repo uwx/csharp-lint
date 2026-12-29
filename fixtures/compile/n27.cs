@@ -73,3 +73,9 @@ class Addr27
     void Update(ref int x) { x++; }
     public void Test(DataHolder27 holder) { Update(ref holder.Value); }
 }
+
+namespace JetBrains.Annotations
+{
+    [AttributeUsage(AttributeTargets.All)]
+    public sealed class MustDisposeResourceAttribute : Attribute { }
+}

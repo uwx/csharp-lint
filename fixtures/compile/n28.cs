@@ -65,3 +65,9 @@ class TupleUse28
 #nullable enable
 #nullable enable
 class DupNullable28 { }
+
+namespace JetBrains.Annotations
+{
+    [AttributeUsage(AttributeTargets.All)]
+    public sealed class CanBeNullAttribute : Attribute { }
+}
