@@ -348,6 +348,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["SuppressNullableWarningExpressionAsInvertedIsExpression"], kinds: &[Kind::IsExpression], run: suppress_as_inverted_is },
     Check { ids: &["NotObservableAnnotationRedundancy"], kinds: &[Kind::PropertyDeclaration], run: not_observable_annotation },
     Check { ids: &["UseNameofExpressionForPartOfTheString"], kinds: &[Kind::StringLiteral, Kind::VerbatimStringLiteral], run: use_nameof_part },
+    Check { ids: &["AccessRightsInText", "StaticProblemInText", "MultipleResolveCandidatesInText"], kinds: &[Kind::Attribute], run: debugger_display_text },
 ];
 
 fn suffix(access: Access) -> &'static str {
@@ -2798,6 +2799,67 @@ fn not_resolved_in_text(ctx: &mut Ctx, node: Node) {
     }
     let edits = owner.params().next().and_then(|p| p.name()).map(|p| vec![replace(lit, format!("\"{}\"", p.text()))]).unwrap_or_default();
     ctx.report_fix("NotResolvedInText", lit.start() + 1..lit.end() - 1, format!("Cannot resolve symbol `{target}`"), Safety::Suggestion, edits);
+}
+
+/// Member names in a `DebuggerDisplay` format string that are simple enough to resolve.
+fn debugger_display_names(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'{' {
+            i += 1;
+            continue;
+        }
+        if bytes.get(i + 1) == Some(&b'{') {
+            i += 2;
+            continue;
+        }
+        let Some(close) = text[i + 1..].find('}').map(|n| i + 1 + n) else { break };
+        let hole = &text[i + 1..close];
+        let expr = hole.split([',', ':']).next().unwrap_or("").trim();
+        let expr = expr.strip_prefix("this.").unwrap_or(expr);
+        let name_end = expr.bytes().enumerate().find_map(|(i, b)| (i > 0 && !(b == b'_' || b.is_ascii_alphanumeric())).then_some(i)).unwrap_or(expr.len());
+        if name_end > 0 {
+            let name = &expr[..name_end];
+            let first = name.as_bytes()[0];
+            let rest = expr[name_end..].trim();
+            let simple_call = rest.starts_with('(') && rest.ends_with(')') && !rest[1..rest.len() - 1].contains(['(', ')']);
+            if (first == b'_' || first.is_ascii_alphabetic()) && (rest.is_empty() || simple_call) {
+                out.push(name);
+            }
+        }
+        i = close + 1;
+    }
+    out
+}
+
+fn debugger_display_text(ctx: &mut Ctx, node: Node) {
+    let Some(name) = node.name() else { return };
+    if attribute_simple(name) != "DebuggerDisplay" {
+        return;
+    }
+    let Some(owner) = node.parent().and_then(Node::parent).filter(|o| o.kind().is_type_declaration()) else { return };
+    let Some(t) = ctx.model.type_at(owner) else { return };
+    let Some(lit) = node.args().next().and_then(Node::expr).filter(|e| e.kind().is_string_literal()) else { return };
+    let Some(text) = ctx.model.constant(lit).and_then(Const::as_str) else { return };
+    let ty = t.self_ty();
+    for name in debugger_display_names(text) {
+        let found = ctx.project.lookup(ty, name);
+        if found.is_empty() {
+            continue;
+        }
+        if found.len() > 1 {
+            ctx.report("MultipleResolveCandidatesInText", lit, format!("`{name}` resolves to {} members", found.len()));
+            continue;
+        }
+        let member = found[0].member;
+        if member.is_static() {
+            ctx.report("StaticProblemInText", lit, format!("`{name}` is static, but an instance member is expected here"));
+        } else if member.access.min(member.container.effective_access()) == Access::Private && member.container != t {
+            ctx.report("AccessRightsInText", lit, format!("`{name}` is not accessible from here"));
+        }
+    }
 }
 
 fn is_gettype_call(ctx: &Ctx, node: Node) -> bool {
