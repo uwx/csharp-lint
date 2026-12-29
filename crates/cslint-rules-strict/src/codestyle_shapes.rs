@@ -13,14 +13,17 @@ const TESTS: &[Kind] = &[Kind::IsExpression, Kind::IsPatternExpression];
 pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0009"], kinds: &[Kind::Identifier, Kind::GenericName], run: missing_this },
     Check { ids: &["IDE0016"], kinds: &[Kind::IfStatement], run: throw_expression },
+    Check { ids: &["IDE0035"], kinds: &[Kind::Block], run: unreachable_code },
     Check { ids: &["IDE0033"], kinds: &[Kind::MemberAccessExpression], run: tuple_item },
     Check { ids: &["IDE0042"], kinds: &[Kind::VariableDeclarator, Kind::ForeachStatement], run: deconstruct },
     Check { ids: &["IDE0043"], kinds: &[Kind::InvocationExpression], run: placeholders },
     Check { ids: &["IDE0064", "IDE0250"], kinds: &[Kind::StructDeclaration, Kind::RecordDeclaration], run: read_only_struct },
-    Check { ids: &["IDE0073", "IDE0211", "IDE0241"], kinds: &[Kind::CompilationUnit], run: whole_file },
+    Check { ids: &["IDE0073", "IDE0211", "IDE0241", "UnusedNullableDirective"], kinds: &[Kind::CompilationUnit], run: whole_file },
     Check { ids: &["IDE0076", "IDE0077"], kinds: &[Kind::Attribute], run: global_suppression },
     Check { ids: &["IDE0080", "IDE0150"], kinds: TESTS, run: type_test },
     Check { ids: &["IDE0110"], kinds: &[Kind::DeclarationPattern], run: idle_discard },
+    Check { ids: &["IDE0121"], kinds: &[Kind::InvocationExpression], run: linq_type_cast },
+    Check { ids: &["IDE0221"], kinds: &[Kind::CastExpression], run: hidden_cast },
     Check { ids: &["IDE0210"], kinds: &[Kind::MethodDeclaration], run: top_level },
     Check { ids: &["IDE0260"], kinds: &[Kind::BinaryExpression, Kind::IsPatternExpression], run: cast_and_compare },
     Check { ids: &["IDE0270"], kinds: &[Kind::IfStatement], run: coalesce },
@@ -31,7 +34,8 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0350"], kinds: &[Kind::LambdaExpression], run: implicit_parameters },
     Check { ids: &["IDE0360"], kinds: &[Kind::AccessorDeclaration], run: automatic_accessor },
     Check { ids: &["IDE0380"], kinds: &[Kind::Modifier], run: idle_unsafe },
-    Check { ids: &["IDE0390"], kinds: &[Kind::Modifier], run: idle_async },
+    Check { ids: &["IDE0390", "IDE0391"], kinds: &[Kind::Modifier], run: idle_async },
+    Check { ids: &["UnusedLocalFunction"], kinds: &[Kind::LocalFunctionStatement], run: unused_local_function },
 ];
 
 fn prefers(ctx: &Ctx, key: &str) -> bool {
@@ -312,7 +316,9 @@ fn whole_file(ctx: &mut Ctx, root: Node) {
         }
     }
     for at in idle {
-        ctx.report_directive_fix("IDE0241", at.clone(), "Nothing behind this directive can be null", vec![Edit { range: at, text: String::new() }]);
+        for id in ["IDE0241", "UnusedNullableDirective"] {
+            ctx.report_directive_fix(id, at.clone(), "Nothing behind this directive can be null", vec![Edit { range: at.clone(), text: String::new() }]);
+        }
     }
 }
 
@@ -726,6 +732,8 @@ fn idle_async(ctx: &mut Ctx, node: Node) {
         return;
     }
     let message = "Nothing in here is awaited, so it can run synchronously";
+    let contract = owner.is(Kind::MethodDeclaration) && ctx.model.member_at(owner).is_some_and(|m| ctx.project.is_contract(m));
+    let id = if contract { "IDE0391" } else { "IDE0390" };
     let ty = owner.ty().map(|t| ctx.model.ty(t));
     let task = ty.is_some_and(|t| t.is_named("System.Threading.Tasks", "Task", 0));
     let value_task = ty.is_some_and(|t| t.is_named("System.Threading.Tasks", "ValueTask", 0));
@@ -755,5 +763,153 @@ fn idle_async(ctx: &mut Ctx, node: Node) {
             }
         }
     }
-    ctx.report_fix("IDE0390", node, message, Safety::Suggestion, edits);
+    ctx.report_fix(id, node, message, Safety::Suggestion, edits);
+}
+
+/// Whether control can never leave this statement normally.
+fn always_exits(node: Node) -> bool {
+    match node.kind() {
+        Kind::ReturnStatement | Kind::ThrowStatement | Kind::BreakStatement | Kind::ContinueStatement | Kind::GotoStatement => true,
+        Kind::Block => node.named().filter(|s| !s.is(Kind::LocalFunctionStatement)).last().is_some_and(always_exits),
+        Kind::IfStatement => {
+            node.child(Field::Consequence).is_some_and(always_exits) && node.child(Field::Alternative).and_then(Node::body).is_some_and(always_exits)
+        }
+        Kind::LabeledStatement => node.body().is_some_and(always_exits),
+        Kind::UsingStatement | Kind::LockStatement | Kind::FixedStatement | Kind::CheckedStatement | Kind::UnsafeStatement => {
+            node.body().or_else(|| node.named().filter(|n| n.kind().is_statement()).last()).is_some_and(always_exits)
+        }
+        _ => false,
+    }
+}
+
+fn unreachable_code(ctx: &mut Ctx, node: Node) {
+    if ctx.file.directives.iter().any(|d| d.start < node.end() && d.end > node.start()) {
+        return;
+    }
+    let mut reachable = true;
+    let mut dead: Vec<Node> = Vec::new();
+    let report = |ctx: &mut Ctx, dead: &mut Vec<Node>| {
+        if let Some(first) = dead.first() {
+            let edits = dead.iter().map(|s| delete(whole_lines(*s))).collect();
+            ctx.report_fix("IDE0035", *first, "Control never gets here", Safety::Safe, edits);
+        }
+        dead.clear();
+    };
+    for statement in node.named() {
+        if statement.is(Kind::LocalFunctionStatement) {
+            continue;
+        }
+        if statement.is(Kind::LabeledStatement) {
+            report(ctx, &mut dead);
+            reachable = !always_exits(statement);
+            continue;
+        }
+        if !reachable {
+            if !statement.is(Kind::EmptyStatement) {
+                dead.push(statement);
+            }
+            continue;
+        }
+        reachable = !always_exits(statement);
+    }
+    report(ctx, &mut dead);
+}
+
+fn linq_type_cast(ctx: &mut Ctx, node: Node) {
+    let Some(call) = ctx.model.call(node) else { return };
+    let linq = |m: cslint_lint::semantic::symbol::MemberRef| m.container.name == "Enumerable" && m.container.namespace == "System.Linq";
+    if !linq(call) {
+        return;
+    }
+    let Some(callee) = node.expr() else { return };
+    let Some(name) = callee.name() else { return };
+    let target = match name.text().split('<').next().unwrap_or("") {
+        "Cast" if node.args().next().is_none() => {
+            let list = name.find(Kind::TypeArgumentList).filter(|l| l.named().count() == 1);
+            let Some(ty) = list.and_then(|l| l.first_named()) else { return };
+            ty
+        }
+        "Select" => {
+            let args: Vec<Node> = node.args().collect();
+            if args.len() != 1 {
+                return;
+            }
+            let Some(lambda) = args[0].expr().filter(|l| l.is(Kind::LambdaExpression)) else { return };
+            let mut params = lambda.params();
+            let (Some(param), None) = (params.next(), params.next()) else { return };
+            let Some(local) = ctx.model.declared(param) else { return };
+            let Some(body) = lambda.body().map(Node::unparen).filter(|b| b.is(Kind::CastExpression)) else { return };
+            let Some(ty) = body.ty() else { return };
+            if body.expr().is_none_or(|e| ctx.model.local(e.unparen()) != Some(local)) {
+                return;
+            }
+            ty
+        }
+        _ => return,
+    };
+    let Some(where_call) = callee.expr().filter(|r| r.is(Kind::InvocationExpression)) else { return };
+    if ctx.model.call(where_call).is_none_or(|m| !linq(m) || m.name != "Where") {
+        return;
+    }
+    let args: Vec<Node> = where_call.args().collect();
+    if args.len() != 1 {
+        return;
+    }
+    let Some(lambda) = args[0].expr().filter(|l| l.is(Kind::LambdaExpression)) else { return };
+    let mut params = lambda.params();
+    let (Some(param), None) = (params.next(), params.next()) else { return };
+    let Some(local) = ctx.model.declared(param) else { return };
+    let Some(body) = lambda.body().map(Node::unparen) else { return };
+    if body.expr().is_none_or(|e| ctx.model.local(e.unparen()) != Some(local)) {
+        return;
+    }
+    let tested = if body.is(Kind::IsExpression) {
+        body.ty()
+    } else if body.is(Kind::IsPatternExpression) {
+        let Some(pattern) = body.child(Field::Pattern).filter(|p| p.is(Kind::TypePattern)) else { return };
+        pattern.ty().or_else(|| pattern.first_named())
+    } else {
+        None
+    };
+    let Some(tested) = tested else { return };
+    let (wanted, found) = (ctx.model.ty(target), ctx.model.ty(tested));
+    if !wanted.is_known() || wanted.has_error() || !found.is_known() || found.has_error() || !wanted.same(found) {
+        return;
+    }
+    let Some(receiver) = where_call.expr().and_then(|c| c.expr()) else { return };
+    let replacement = format!("{}.OfType<{}>()", receiver.text(), target.text());
+    ctx.report_fix("IDE0121", node, "`OfType` checks the type and casts in one step", Safety::Safe, vec![replace(node, replacement)]);
+}
+
+fn hidden_cast(ctx: &mut Ctx, node: Node) {
+    let (Some(target_node), Some(operand)) = (node.ty(), node.expr()) else { return };
+    let (target, source) = (ctx.model.ty(target_node), ctx.model.ty(operand));
+    if !target.is_known() || target.has_error() || !source.is_known() || source.has_error() {
+        return;
+    }
+    let Some(operator) = ctx.project.user_defined(source, None, target, true) else { return };
+    let Some(param) = operator.params.first().map(|p| p.ty) else { return };
+    let result = operator.ty;
+    let downcast = |from: cslint_lint::semantic::ty::Ty, to: cslint_lint::semantic::ty::Ty| {
+        from != to && ctx.project.implicit_reference(to, from) && !ctx.project.implicit_reference(from, to)
+    };
+    let hidden = if param.same(source) && downcast(result, target) {
+        result
+    } else if result.same(target) && downcast(param, source) {
+        param
+    } else {
+        return;
+    };
+    let edit = insert(operand.start(), format!("({})", hidden.display()));
+    ctx.report_fix("IDE0221", node, format!("The compiler inserts a hidden cast to `{}`", hidden.display()), Safety::Safe, vec![edit]);
+}
+
+fn unused_local_function(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.member_at(node) else { return };
+    let used = ctx.model.nodes().any(|(n, i)| i.sym == Sym::Member(m) && n.is_any(&[Kind::Identifier, Kind::GenericName]) && !node.contains(n));
+    if !used {
+        if let Some(name) = node.name() {
+            ctx.report("UnusedLocalFunction", name, format!("Local function `{}` is never used", m.name));
+        }
+    }
 }
