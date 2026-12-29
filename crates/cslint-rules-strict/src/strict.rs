@@ -5902,6 +5902,10 @@ fn convert_closure_method_group(ctx: &mut Ctx, node: Node) {
         return;
     }
     let Some(callee) = expr.expr() else { return };
+    // A delegate value only converts to its own delegate type, not to another delegate with the same shape.
+    if ctx.model.local(callee).is_some() || ctx.model.ty(callee).is_delegate() {
+        return;
+    }
     let static_callee = if callee.is(Kind::Identifier) {
         true
     } else if callee.is(Kind::MemberAccessExpression) {
