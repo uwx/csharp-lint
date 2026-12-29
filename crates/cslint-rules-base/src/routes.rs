@@ -59,6 +59,7 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::InvocationExpression],
         run: mvc_names,
     },
+    Check { ids: &["Mvc.MasterpageNotResolved"], kinds: &[Kind::InvocationExpression], run: masters },
     Check { ids: &["Mvc.TemplateNotResolved"], kinds: &[Kind::Attribute], run: templates_not_resolved },
 ];
 
@@ -688,6 +689,59 @@ fn view_path(ctx: &Ctx, controller: &str, name: &str) -> Option<std::path::PathB
 
 fn view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
     view_path(ctx, controller, name).is_some()
+}
+
+fn master_path(ctx: &Ctx, controller: Option<&str>, name: &str) -> Option<std::path::PathBuf> {
+    let file = if name.to_ascii_lowercase().ends_with(".master") { name.to_string() } else { format!("{name}.master") };
+    let root = &ctx.project.info.dir;
+    if let Some(path) = file.strip_prefix("~/").or_else(|| file.strip_prefix('/')) {
+        return Some(root.join(path)).filter(|p| p.is_file());
+    }
+    let within = |base: &std::path::Path| {
+        let views = base.join("Views");
+        let shared = views.join("Shared").join(&file);
+        let own = controller.map(|c| views.join(c).join(&file));
+        own.into_iter().chain([shared]).find(|p| p.is_file())
+    };
+    if let Some(p) = within(root) {
+        return Some(p);
+    }
+    let areas = std::fs::read_dir(root.join("Areas")).into_iter().flatten().flatten().map(|e| e.path());
+    areas.into_iter().find_map(|base| within(&base))
+}
+
+fn master_exists(ctx: &Ctx, controller: Option<&str>, name: &str) -> bool {
+    master_path(ctx, controller, name).is_some()
+}
+
+/// Master pages named by `Controller.View(view, master)` and by parameters marked `[AspMvcMaster]`.
+fn masters(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.call(node) else { return };
+    let extension = usize::from(m.is_static() && m.is_extension());
+    let known = m.name == "View" && m.container.is_named("System.Web.Mvc", "Controller");
+    let Some(e) = node.args().enumerate().find_map(|(i, a)| {
+        let named = a.name().map(Node::text);
+        let param = match named {
+            Some(n) => m.params.iter().find(|p| p.name == n),
+            None => m.params.get(i + extension),
+        }?;
+        let by_name = named == Some("masterName") || named.is_none() && param.name == "masterName";
+        let annotated = param.attributes.iter().any(|a| a.ty.def().is_some_and(|d| d.name == "AspMvcMasterAttribute"));
+        ((known && by_name) || annotated).then(|| a.expr()).flatten()
+    }) else {
+        return;
+    };
+    let literal = e.unparen();
+    if !literal.is(Kind::StringLiteral) {
+        return;
+    }
+    let Some(name) = ctx.model.constant(e).and_then(Const::as_str).filter(|s| !s.is_empty()) else { return };
+    let controller =
+        ctx.model.enclosing_type(node).filter(|t| ctx.project.base_chain(t.self_ty()).skip(1).any(|b| b.is_named("System.Web.Mvc", "Controller", 0)));
+    let controller_name = controller.map(|t| t.name.strip_suffix("Controller").unwrap_or(t.name));
+    if !master_exists(ctx, controller_name, name) {
+        ctx.report("Mvc.MasterpageNotResolved", literal.start() + 1..literal.end() - 1, format!("There is no master page `{name}`"));
+    }
 }
 
 fn find_view_component(ctx: &Ctx, name: &str) -> Option<TypeRef> {
