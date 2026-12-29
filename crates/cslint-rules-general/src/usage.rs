@@ -275,10 +275,18 @@ fn usings(ctx: &mut Ctx, node: Node) {
             })
         })
         .collect();
+    let mentions_word = |text: &str, word: &str| {
+        text.match_indices(word).any(|(i, _)| {
+            let before = text[..i].chars().next_back();
+            let after = text[i + word.len()..].chars().next();
+            let ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            !ident(before) && !ident(after)
+        })
+    };
     let mentioned = |ns: &str| {
-        ctx.project
-            .namespace(ns)
-            .is_some_and(|n| docs.iter().any(|d| n.types.keys().any(|t| d.contains(t))) || attributes.iter().any(|a| n.types.keys().any(|t| *t == a.as_str())))
+        ctx.project.namespace(ns).is_some_and(|n| {
+            docs.iter().any(|d| n.types.keys().any(|t| mentions_word(d, t))) || attributes.iter().any(|a| n.types.keys().any(|t| *t == a.as_str()))
+        })
     };
     let mut found = Vec::new();
     for scope in ctx.project.scopes_of(node.file()) {

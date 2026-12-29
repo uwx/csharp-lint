@@ -55,9 +55,16 @@ fn use_var(ctx: &mut Ctx, node: Node) {
         _ => {
             let Some(argument) = node.parent().filter(|p| p.is(Kind::Argument)) else { return };
             if let Some(tuple) = argument.parent().filter(|t| t.is(Kind::TupleExpression)) {
+                let position = tuple.args().position(|a| a == argument).or_else(|| tuple.named().position(|n| n == argument)).unwrap_or(0);
+                if tuple.parent().is_some_and(|p| p.is(Kind::ForeachStatement)) {
+                    let element = tuple.parent().and_then(|f| ctx.model.ty(f).tuple_elements()).and_then(|e| e.get(position).copied());
+                    if element.is_some_and(|e| e.same(ty)) && !ty.has_error() {
+                        suggest(ctx, node, ty_node, ty);
+                    }
+                    return;
+                }
                 // `(int a, int b) = pair`
                 let Some(assignment) = tuple.parent().filter(|a| a.is(Kind::AssignmentExpression) && a.left() == Some(tuple)) else { return };
-                let position = tuple.args().position(|a| a == argument).unwrap_or(0);
                 let element = assignment.right().and_then(|r| ctx.model.ty(r).tuple_elements()).and_then(|e| e.get(position).copied());
                 if element.is_some_and(|e| e.same(ty)) && !ty.has_error() {
                     suggest(ctx, node, ty_node, ty);
