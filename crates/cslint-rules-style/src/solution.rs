@@ -215,6 +215,7 @@ fn member(ctx: &mut Ctx, node: Node) {
         let removable = m.access == Access::Private
             && !ctx.usage.may_mean(m.name)
             && !node.is_any(&[Kind::VariableDeclarator, Kind::EnumMemberDeclaration])
+            && !node.has(Kind::AttributeList)
             && !(node.is(Kind::MethodDeclaration) && node.has_modifier("partial"));
         let edits = if removable { vec![delete(whole_lines(node))] } else { vec![] };
         ctx.report_fix(&format!("UnusedMember.{local}"), name, format!("`{}` is never used", m.name.trim_start_matches('.')), Safety::Suggestion, edits);

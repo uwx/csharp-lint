@@ -1696,6 +1696,10 @@ fn captured_primary_param(ctx: &mut Ctx, node: Node) {
     let Some(list) = node.parent().filter(|p| p.is(Kind::ParameterList)) else { return };
     let Some(ctype) = list.parent().filter(|t| t.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration])) else { return };
     let Some(local) = ctx.model.declared(node) else { return };
+    // A member with the parameter's name already captures it.
+    if ctx.model.type_at(ctype).is_some_and(|t| !ctx.project.lookup(t.self_ty(), local.name).is_empty()) {
+        return;
+    }
     let mutated =
         ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && ctype.contains(n) && n != node && access_of(n) != Use::Read);
     if mutated {
