@@ -4731,10 +4731,19 @@
         "SYSLIB1055": {
           "$ref": "#/definitions/severity"
         },
+        "SYSLIB1056": {
+          "$ref": "#/definitions/severity"
+        },
         "SYSLIB1057": {
           "$ref": "#/definitions/severity"
         },
         "SYSLIB1058": {
+          "$ref": "#/definitions/severity"
+        },
+        "SYSLIB1060": {
+          "$ref": "#/definitions/severity"
+        },
+        "SYSLIB1061": {
           "$ref": "#/definitions/severity"
         },
         "SYSLIB1090": {
@@ -4747,6 +4756,9 @@
           "$ref": "#/definitions/severity"
         },
         "SYSLIB1097": {
+          "$ref": "#/definitions/severity"
+        },
+        "SYSLIB1098": {
           "$ref": "#/definitions/severity"
         },
         "SYSLIB1099": {

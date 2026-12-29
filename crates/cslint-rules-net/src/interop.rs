@@ -1,6 +1,6 @@
 //! The analyzers for code that .NET can generate: interop with native code and COM, and regular expressions.
 use cslint_lint::project::LangVersion;
-use cslint_lint::semantic::symbol::{Attr, Const, MemberRef, TypeRef};
+use cslint_lint::semantic::symbol::{Attr, Const, MemberRef, Special, TypeRef};
 use cslint_lint::semantic::ty::Ty;
 use cslint_lint::syntax::{Kind, Node};
 use cslint_lint::{Check, Ctx, Edit, Safety, insert, replace};
@@ -14,9 +14,14 @@ pub const CHECKS: &[Check] = &[
         run: generated_regex,
     },
     Check { ids: &["SYSLIB1054", "SYSLIB1092"], kinds: &[Kind::MethodDeclaration], run: native_method },
-    Check { ids: &["SYSLIB1055", "SYSLIB1057", "SYSLIB1058"], kinds: &[Kind::Attribute], run: marshallers },
+    Check { ids: &["SYSLIB1055", "SYSLIB1056", "SYSLIB1057", "SYSLIB1058", "SYSLIB1060", "SYSLIB1061"], kinds: &[Kind::Attribute], run: marshallers },
     Check { ids: &["SYSLIB1090", "SYSLIB1096"], kinds: &[Kind::InterfaceDeclaration], run: com_interface },
     Check { ids: &["SYSLIB1097"], kinds: &[Kind::ClassDeclaration], run: com_class },
+    Check {
+        ids: &["SYSLIB1098"],
+        kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration, Kind::InterfaceDeclaration],
+        run: com_hosting,
+    },
     Check { ids: &["SYSLIB1099"], kinds: &[Kind::CastExpression, Kind::AsExpression], run: mixed_com },
 ];
 
@@ -168,7 +173,22 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
     }
     let (Some(managed), Some(at)) = (named(args[0]), named(args[2])) else { return };
     let (managed, mode) = (ctx.model.ty(managed), args[1].text().rsplit('.').next().unwrap_or(""));
-    let Some(shape) = ctx.model.ty(at).def().filter(|d| d.is_source() && d.is_static()) else { return };
+    let Some(shape) = ctx.model.ty(at).def() else { return };
+    if shape.is_value_type() {
+        if matches!(mode, "ElementIn" | "ElementRef" | "ElementOut") {
+            ctx.report("SYSLIB1060", at, format!("`{}` is a value type, so it cannot marshal elements one at a time", shape.name));
+        } else if shape.is_source() {
+            stateful_signatures(ctx, shape, managed, at);
+        }
+        return;
+    }
+    if !shape.is_class() || !shape.is_static() {
+        ctx.report("SYSLIB1060", at, format!("`{}` must be a static class or a struct", shape.name));
+        return;
+    }
+    if !shape.is_source() {
+        return;
+    }
     let out = matches!(mode, "Default" | "ManagedToUnmanagedIn" | "UnmanagedToManagedOut" | "ManagedToUnmanagedRef" | "UnmanagedToManagedRef");
     let back = matches!(mode, "Default" | "ManagedToUnmanagedOut" | "UnmanagedToManagedIn" | "ManagedToUnmanagedRef" | "UnmanagedToManagedRef");
     let takes = |m: MemberRef| m.params.first().is_some_and(|p| p.ty.same(managed));
@@ -212,6 +232,142 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
                 vec![]
             };
             ctx.report_fix("SYSLIB1057", at, format!("`{}` needs a method `{name}` for `{}`", shape.name, managed.display()), Safety::Suggestion, edits);
+        }
+    }
+    if missing_out || missing_back {
+        return;
+    }
+    stateless_signatures(ctx, shape, managed, at);
+}
+
+/// Whether `ty` is an unmanaged type; `None` when a referenced type cannot be inspected.
+fn unmanaged(ty: Ty) -> Option<bool> {
+    fn walk(ty: Ty, seen: &mut Vec<TypeRef>) -> Option<bool> {
+        if ty.has_error() {
+            return None;
+        }
+        if ty.is_void() {
+            return Some(false);
+        }
+        if ty.is_pointer() || ty.is_enum() {
+            return Some(true);
+        }
+        let special = ty.special();
+        if special.is_numeric() || special == Special::Boolean {
+            return Some(true);
+        }
+        if let Some(inner) = ty.nullable_underlying() {
+            return walk(inner, seen);
+        }
+        if let Some(elements) = ty.tuple_elements() {
+            let mut result = Some(true);
+            for element in elements {
+                match walk(*element, seen) {
+                    Some(false) => return Some(false),
+                    None => result = None,
+                    Some(true) => {}
+                }
+            }
+            return result;
+        }
+        if ty.is_type_param() {
+            return None;
+        }
+        if ty.is_value_type() {
+            let def = ty.def()?;
+            if !def.is_source() {
+                return None;
+            }
+            if seen.contains(&def) {
+                return Some(true);
+            }
+            seen.push(def);
+            let mut result = Some(true);
+            for m in def.members().all.iter().filter(|m| m.is_field() && !m.is_static()) {
+                match walk(m.ty, seen) {
+                    Some(false) => {
+                        seen.pop();
+                        return Some(false);
+                    }
+                    None => result = None,
+                    Some(true) => {}
+                }
+            }
+            seen.pop();
+            return result;
+        }
+        if ty.is_reference_type() || ty.is_dynamic() {
+            return Some(false);
+        }
+        None
+    }
+    walk(ty, &mut Vec::new())
+}
+
+/// Signatures of a stateless (static class) marshaller must agree on the native type.
+fn stateless_signatures(ctx: &mut Ctx, shape: TypeRef, managed: Ty, at: Node) {
+    let methods = shape.members();
+    let out: Vec<MemberRef> =
+        methods.named("ConvertToUnmanaged").iter().copied().filter(|m| m.is_method() && m.params.first().is_some_and(|p| p.ty.same(managed))).collect();
+    let back: Vec<MemberRef> = ["ConvertToManaged", "ConvertToManagedFinally"]
+        .iter()
+        .flat_map(|name| methods.named(name).iter().copied())
+        .filter(|m| m.is_method() && m.ty.same(managed) && !m.params.is_empty())
+        .collect();
+    let native = out.first().map(|m| m.ty);
+    if let Some(native) = native {
+        if out.iter().any(|m| !m.ty.same(native)) {
+            ctx.report("SYSLIB1061", at, "The `ConvertToUnmanaged` overloads have to return the same type");
+            return;
+        }
+        if unmanaged(native) == Some(false) {
+            ctx.report("SYSLIB1056", at, format!("`{}` is not an unmanaged type", native.display()));
+            return;
+        }
+        if back.iter().any(|m| !m.params[0].ty.same(native)) {
+            ctx.report("SYSLIB1061", at, format!("The marshaller methods have to agree on the native type `{}`", native.display()));
+        }
+        return;
+    }
+    let Some(first) = back.first() else { return };
+    let native = first.params[0].ty;
+    if unmanaged(native) == Some(false) {
+        ctx.report("SYSLIB1056", at, format!("`{}` is not an unmanaged type", native.display()));
+    } else if back.iter().any(|m| !m.params[0].ty.same(native)) {
+        ctx.report("SYSLIB1061", at, format!("The marshaller methods have to agree on the native type `{}`", native.display()));
+    }
+}
+
+/// Signatures of a stateful (struct) marshaller must agree on the native type.
+fn stateful_signatures(ctx: &mut Ctx, shape: TypeRef, managed: Ty, at: Node) {
+    let methods = shape.members();
+    let to_unmanaged = methods.named("ToUnmanaged").iter().copied().find(|m| m.is_method() && m.params.is_empty());
+    let from: Vec<MemberRef> = methods.named("FromUnmanaged").iter().copied().filter(|m| m.is_method() && m.params.len() == 1).collect();
+    let to_managed: Vec<MemberRef> = ["ToManaged", "ToManagedFinally"]
+        .iter()
+        .flat_map(|name| methods.named(name).iter().copied())
+        .filter(|m| m.is_method() && m.params.len() == 1 && m.ty.same(managed))
+        .collect();
+    let mut native = to_unmanaged.map(|m| m.ty);
+    if let Some(t) = native {
+        if unmanaged(t) == Some(false) {
+            ctx.report("SYSLIB1056", at, format!("`{}` is not an unmanaged type", t.display()));
+            return;
+        }
+    }
+    for m in from.iter().chain(to_managed.iter()) {
+        let t = m.params[0].ty;
+        if let Some(native) = native {
+            if !t.same(native) {
+                ctx.report("SYSLIB1061", at, format!("The marshaller methods have to agree on the native type `{}`", native.display()));
+                return;
+            }
+        } else {
+            if unmanaged(t) == Some(false) {
+                ctx.report("SYSLIB1056", at, format!("`{}` is not an unmanaged type", t.display()));
+                return;
+            }
+            native = Some(t);
         }
     }
 }
@@ -260,6 +416,27 @@ fn com_class(ctx: &mut Ctx, node: Node) {
         }
         let message = format!("`{}` cannot be passed to COM without `[GeneratedComClass]`", name.text());
         ctx.report_fix("SYSLIB1097", name, message, Safety::Suggestion, edits);
+    }
+}
+
+/// COM hosting only runs built-in COM, so generated COM types cannot be exposed there.
+fn com_hosting(ctx: &mut Ctx, node: Node) {
+    let Some(t) = ctx.model.type_at(node) else { return };
+    let enabled =
+        ctx.project.info.properties.get("enablecomhosting").is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "enable" | "yes" | "on"));
+    if !enabled {
+        return;
+    }
+    let visible = attribute(t.attributes(), INTEROP, "ComVisibleAttribute").and_then(|a| a.const_arg(0)).and_then(Const::as_bool) == Some(true);
+    if !visible {
+        return;
+    }
+    let generated = attribute(t.attributes(), MARSHALLING, "GeneratedComClassAttribute").is_some()
+        || ctx.model.project.all_interfaces(t.self_ty()).iter().any(|i| i.def().is_some_and(is_generated));
+    if generated {
+        if let Some(name) = node.name() {
+            ctx.report("SYSLIB1098", name, format!("`{}` cannot be exposed through COM hosting with generated COM interop", name.text()));
+        }
     }
 }
 
