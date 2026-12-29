@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="symbol_not_copied_local.cs" />
+    <Reference Include="System.Xml">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Xml.XmlDocument">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Xml.ReaderWriter">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
