@@ -69,7 +69,14 @@ fn use_var(ctx: &mut Ctx, node: Node) {
             }
             // `var` must not be what overload resolution depends on.
             let Some(call) = node.parent().and_then(Node::parent).and_then(Node::parent) else { return };
-            let Some(m) = ctx.model.call(call).filter(|m| m.type_params.is_empty()) else { return };
+            let Some(m) = ctx.model.call(call) else { return };
+            if let Some(index) = call.args().position(|a| a == argument) {
+                let offset = ctx.model.receiver_parameters(call, m);
+                let Some(param) = m.param_for(index + offset) else { return };
+                if param.ty.contains_param(&|p| m.type_params.iter().any(|q| std::ptr::eq(*q, p))) {
+                    return;
+                }
+            }
             if ctx.project.lookup(m.container.self_ty(), m.name).len() > 1 {
                 return;
             }
