@@ -1379,6 +1379,9 @@
         "CS1592": {
           "$ref": "#/definitions/severity"
         },
+        "CS1616": {
+          "$ref": "#/definitions/severity"
+        },
         "CS1633": {
           "$ref": "#/definitions/severity"
         },
@@ -1443,6 +1446,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS1981": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS2029": {
           "$ref": "#/definitions/severity"
         },
         "CS3000": {

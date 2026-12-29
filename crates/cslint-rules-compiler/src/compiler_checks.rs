@@ -73,8 +73,23 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS0435", "CS0437"], kinds: &[Kind::CompilationUnit], run: conflicting_names },
     Check { ids: &["CS8020"], kinds: &[Kind::CompilationUnit], run: unused_extern_aliases },
     Check { ids: &["CS8018"], kinds: &[Kind::CompilationUnit], run: doc_crefs },
+    Check { ids: &["CS2029"], kinds: &[Kind::CompilationUnit], run: define_constants },
     Check { ids: &["CS8029"], kinds: &[Kind::CompilationUnit], run: long_local_names },
 ];
+
+fn define_constants(ctx: &mut Ctx, node: Node) {
+    if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
+        return;
+    }
+    let Some(defines) = ctx.project.info.properties.get("defineconstants") else { return };
+    let valid = |name: &str| {
+        let mut chars = name.chars();
+        chars.next().is_some_and(|c| c == '_' || c.is_alphabetic()) && chars.all(|c| c == '_' || c.is_alphanumeric())
+    };
+    if defines.split(';').map(str::trim).any(|name| !name.is_empty() && !name.contains('$') && !valid(name)) {
+        ctx.report("CS2029", node.first_leaf(), "A `DefineConstants` value is not a valid identifier");
+    }
+}
 
 /// The code of `#pragma` directives, with positions.
 fn pragmas(ctx: &mut Ctx, _: Node) {
