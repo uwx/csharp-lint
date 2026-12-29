@@ -1,9 +1,10 @@
 //! Things that are declared or imported but not used.
 use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
+use cslint_lint::semantic::symbol::{Access as SymAccess, Flags, MemberKind, MemberRef};
 use cslint_lint::semantic::world::UsingTarget;
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access, access_of};
-use cslint_lint::{Check, Ctx, Safety, delete, replace};
+use cslint_lint::{Check, Ctx, Safety, delete, insert, replace};
 use cslint_rules_base::statements::whole_lines;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -17,6 +18,31 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS0164"], kinds: &[Kind::LabeledStatement], run: labels },
     Check { ids: &["RedundantUsingDirective", "RedundantUsingDirective.Global", "CS8019", "IDE0005", "CS8933"], kinds: &[Kind::CompilationUnit], run: usings },
     Check { ids: &["CS0105"], kinds: &[Kind::CompilationUnit], run: duplicate_usings },
+    Check {
+        ids: &["InheritdocConsiderUsage"],
+        kinds: &[Kind::ConstructorDeclaration, Kind::MethodDeclaration, Kind::PropertyDeclaration, Kind::IndexerDeclaration, Kind::EventDeclaration],
+        run: inheritdoc_consider_usage,
+    },
+    Check {
+        ids: &["InternalOrPrivateMemberNotDocumented"],
+        kinds: &[
+            Kind::ClassDeclaration,
+            Kind::StructDeclaration,
+            Kind::RecordDeclaration,
+            Kind::InterfaceDeclaration,
+            Kind::EnumDeclaration,
+            Kind::DelegateDeclaration,
+            Kind::ConstructorDeclaration,
+            Kind::MethodDeclaration,
+            Kind::PropertyDeclaration,
+            Kind::IndexerDeclaration,
+            Kind::EventDeclaration,
+            Kind::OperatorDeclaration,
+            Kind::ConversionOperatorDeclaration,
+            Kind::VariableDeclarator,
+        ],
+        run: internal_private_documented,
+    },
 ];
 
 /// The name already says that nothing reads the variable: `_`, `dummy`, `unused1`.

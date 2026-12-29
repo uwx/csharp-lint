@@ -3,8 +3,8 @@
 //! Some defaults contradict ReSharper's, such as explicit types against `var`. Their fixes are only
 //! offered when the option is set, so that two fixes never undo each other.
 use cslint_lint::semantic::bind::{LocalKind, Sym};
-use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Special};
-use cslint_lint::semantic::ty::Ty;
+use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Special, TypeParamRef};
+use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_expression, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, flow, insert, replace};
@@ -113,6 +113,10 @@ pub const CHECKS: &[Check] = &[
         run: readonly_member,
     },
     Check { ids: &["IDE0330"], kinds: &[Kind::VariableDeclarator], run: lock_object },
+    Check { ids: &["SuggestVarOrType_DeconstructionDeclarations"], kinds: &[Kind::AssignmentExpression], run: deconstruction_style },
+    Check { ids: &["MoveToExistingPositionalDeconstructionPattern"], kinds: &[Kind::RecursivePattern], run: move_to_positional_pattern },
+    Check { ids: &["CanReplaceCastWithShorterTypeArgument"], kinds: &[Kind::CastExpression], run: shorter_cast_type_arg },
+    Check { ids: &["SwitchStatementForEnumMissesDefaultSection"], kinds: &[Kind::SwitchStatement], run: enum_missing_default },
     Check { ids: &["IDE1005"], kinds: &[Kind::IfStatement], run: conditional_invoke },
 ];
 

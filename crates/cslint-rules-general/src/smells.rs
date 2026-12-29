@@ -51,6 +51,11 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::VariableDeclarator, Kind::PropertyDeclaration],
         run: never_updated,
     },
+    Check {
+        ids: &["ContextValueIsProvided"],
+        kinds: &[Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression],
+        run: context_value,
+    },
 ];
 
 /// Uses of a local, without its declaration.

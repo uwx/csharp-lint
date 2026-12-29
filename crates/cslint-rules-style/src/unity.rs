@@ -114,6 +114,21 @@ pub const CHECKS: &[Check] = &[
         kinds: &[Kind::InvocationExpression],
         run: scene_and_animator,
     },
+    Check {
+        ids: &["Unity.InefficientPropertyAccess"],
+        kinds: &[
+            Kind::MethodDeclaration,
+            Kind::ConstructorDeclaration,
+            Kind::AccessorDeclaration,
+            Kind::LocalFunctionStatement,
+            Kind::OperatorDeclaration,
+            Kind::ConversionOperatorDeclaration,
+            Kind::DestructorDeclaration,
+            Kind::PropertyDeclaration,
+            Kind::IndexerDeclaration,
+        ],
+        run: inefficient_property_access,
+    },
 ];
 
 fn project_tags(ctx: &Ctx) -> Option<Vec<String>> {
