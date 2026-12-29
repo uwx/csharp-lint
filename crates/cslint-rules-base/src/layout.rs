@@ -4,6 +4,15 @@ use cslint_lint::{Check, Ctx, Edit, Safety};
 use std::ops::Range;
 
 pub const CHECKS: &[Check] = &[
+    Check { ids: &["TabsOutsideIndent"], kinds: &[Kind::CompilationUnit], run: tabs_outside_indent },
+    Check { ids: &["BadParensLineBreaks"], kinds: &[Kind::ParameterList], run: bad_parens },
+    Check { ids: &["BadListLineBreaks"], kinds: &[Kind::EnumDeclaration, Kind::SwitchExpression], run: bad_list },
+    Check { ids: &["BadLinqLineBreaks"], kinds: &[Kind::QueryContinuation], run: bad_linq },
+    Check {
+        ids: &["FunctionComplexityOverflow"],
+        kinds: &[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::LocalFunctionStatement],
+        run: complexity_overflow,
+    },
     Check {
         ids: &["BadDeclarationBracesLineBreaks", "BadEmptyBracesLineBreaks", "BadExpressionBracesLineBreaks", "MissingLinebreak"],
         kinds: &[

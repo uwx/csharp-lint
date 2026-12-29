@@ -258,6 +258,7 @@ dependencies = [
  "cslint-lint",
  "cslint-rules-base",
  "rustc-hash",
+ "serde_json",
 ]
 
 [[package]]
