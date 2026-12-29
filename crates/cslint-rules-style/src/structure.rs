@@ -414,7 +414,7 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
             && n.is_single_line()
     };
     let out_declaration = |n: Node| n.ancestors().take_while(|a| *a != condition).any(|a| a.is(Kind::Argument) && a.modifiers().any(|m| m.text() == "out"));
-    let declares = condition.walk().any(|n| ctx.model.declared(n).is_some() && !out_declaration(n));
+    let declares = condition.walk().any(|n| ctx.model.declared(n).is_some_and(|l| l.kind != LocalKind::LambdaParameter) && !out_declaration(n));
     let escapes = condition
         .walk()
         .filter(|n| out_declaration(*n))

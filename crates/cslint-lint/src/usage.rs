@@ -39,6 +39,9 @@ pub struct MemberUse {
     /// Calls whose tuple is taken apart right away, and the components that are kept, as bits.
     pub deconstructed: u32,
     pub components: u64,
+    /// Calls that discard an `out` argument, and calls that keep one.
+    pub out_discarded: u32,
+    pub out_used: u32,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -270,6 +273,8 @@ impl Usage {
             u.sequences += v.sequences;
             u.deconstructed += v.deconstructed;
             u.components |= v.components;
+            u.out_discarded += v.out_discarded;
+            u.out_used += v.out_used;
         }
         for (k, v) in other.types {
             let u = self.types.entry(k).or_default();
@@ -535,6 +540,20 @@ impl Usage {
             if let Some(kept) = call.and_then(kept_components) {
                 u.deconstructed += 1;
                 u.components |= kept;
+            }
+            if let Some(call) = call {
+                for (i, arg) in call.args().enumerate() {
+                    let Some(param) = m.param_for(i) else { continue };
+                    if !param.flags.has(Flags::OUT) {
+                        continue;
+                    }
+                    let discard = arg.has_modifier("out") && arg.expr().is_some_and(|e| e.unparen().text() == "_");
+                    if discard {
+                        u.out_discarded += 1;
+                    } else {
+                        u.out_used += 1;
+                    }
+                }
             }
         }
     }

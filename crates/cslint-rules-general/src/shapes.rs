@@ -228,7 +228,7 @@ fn type_shape(ctx: &mut Ctx, node: Node) {
             .filter(|m| !m.is_override() && m.explicit_interface.is_none() && !matches!(m.kind, MemberKind::Constructor | MemberKind::StaticConstructor))
         {
             let Some(at) = m.decl.filter(|d| node.contains(*d)).and_then(Node::name).filter(|n| n.is(Kind::Identifier)) else { continue };
-            if outer.members().named(m.name).iter().any(|o| (o.is_static() || o.is_const()) && !o.name.starts_with('.')) {
+            if ctx.project.lookup(outer.self_ty(), m.name).iter().any(|f| (f.member.is_static() || f.member.is_const()) && !f.member.name.starts_with('.')) {
                 let wanted = cslint_rules_base::edits::fresh_variant(at, at.text());
                 let edits = cslint_rules_base::naming::renamed(ctx, at, Sym::Member(m), &wanted);
                 ctx.report_fix(

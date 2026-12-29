@@ -4285,29 +4285,15 @@ fn out_parameter_discarded(ctx: &mut Ctx, node: Node) {
     if m.kind != MemberKind::Method {
         return;
     }
-    let Some(out_idx) = m.params.iter().position(|p| p.flags.has(Flags::OUT)) else { return };
-    let mut calls = 0usize;
-    for (n, info) in ctx.model.nodes() {
-        if !n.is(Kind::InvocationExpression) {
-            continue;
-        }
-        let Sym::Member(target) = info.sym else { continue };
-        if target != m {
-            continue;
-        }
-        let Some(arg) = n.args().nth(out_idx) else { return };
-        let discard = arg.has_modifier("out") && arg.expr().is_some_and(|e| e.unparen().text() == "_");
-        if !discard {
-            return;
-        }
-        calls += 1;
-    }
-    if calls == 0 {
+    let u = ctx.usage.member(m);
+    if u.out_discarded == 0 || u.out_used > 0 {
         return;
     }
-    let Some(param) = m.params[out_idx].decl.and_then(Node::name) else { return };
-    let id = format!("OutParameterValueIsAlwaysDiscarded.{}", suffix(m.access));
-    ctx.report(&id, param, format!("Out value of `{}` is discarded at every call site", m.params[out_idx].name));
+    for param in m.params.iter().filter(|p| p.flags.has(Flags::OUT)) {
+        let Some(name) = param.decl.and_then(Node::name) else { continue };
+        let id = format!("OutParameterValueIsAlwaysDiscarded.{}", suffix(m.access));
+        ctx.report(&id, name, format!("Out value of `{}` is discarded at every call site", param.name));
+    }
 }
 
 fn node_value_type(ctx: &Ctx, node: Node) -> Option<cslint_lint::semantic::ty::Ty> {
