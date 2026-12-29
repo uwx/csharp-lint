@@ -97,7 +97,6 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["IDE0078", "IDE0083"], kinds: &[Kind::PrefixUnaryExpression, Kind::BinaryExpression], run: patterns },
     Check { ids: &["IDE0082"], kinds: &[Kind::MemberAccessExpression], run: type_name },
     Check { ids: &["IDE0370"], kinds: &[Kind::PostfixUnaryExpression], run: unnecessary_forgiving },
-    Check { ids: &["IDE0410"], kinds: &[Kind::GotoStatement], run: labeled_jump },
     Check { ids: &["IDE0160", "IDE0161"], kinds: &[Kind::NamespaceDeclaration, Kind::FileScopedNamespaceDeclaration], run: namespace_style },
     Check { ids: &["IDE0170"], kinds: &[Kind::Subpattern], run: nested_property_pattern },
     Check { ids: &["IDE0180", "SwapViaDeconstruction"], kinds: &[Kind::LocalDeclarationStatement], run: swap },
@@ -1811,44 +1810,5 @@ fn unnecessary_forgiving(ctx: &mut Ctx, node: Node) {
     };
     if non_null {
         ctx.report_fix("IDE0370", op, "This value cannot be null", Safety::Safe, vec![delete(op.range())]);
-    }
-}
-
-fn labeled_jump(ctx: &mut Ctx, node: Node) {
-    if !ctx.project.info.lang_version.at_least(15) {
-        return;
-    }
-    let (Some(name), Some(function)) =
-        (node.name(), node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::CompilationUnit)))
-    else {
-        return;
-    };
-    let label_text = name.text();
-    let same = |n: Node, kind: Kind| n.is(kind) && n.name().is_some_and(|l| l.text() == label_text);
-    let mut labels = function.walk_same_function().filter(|n| same(*n, Kind::LabeledStatement));
-    let Some(label) = labels.next().filter(|_| labels.next().is_none()) else { return };
-    let mut gotos = function.walk_same_function().filter(|n| same(*n, Kind::GotoStatement));
-    if gotos.next() != Some(node) || gotos.next().is_some() {
-        return;
-    }
-    let continue_loop = label
-        .parent()
-        .filter(|p| p.is(Kind::Block) && label.next_named().is_none() && label.body().is_some_and(|b| b.is(Kind::EmptyStatement)))
-        .and_then(Node::parent)
-        .filter(|p| p.kind().is_loop() && p.contains(node) && p.body() == label.parent());
-    if let Some(outer) = continue_loop {
-        let edits = vec![replace(node, format!("continue {label_text};")), delete(whole_lines(label)), insert(outer.start(), format!("{label_text}: "))];
-        ctx.report_fix("IDE0410", node, format!("Use `continue {label_text}`"), Safety::Safe, edits);
-        return;
-    }
-    if let Some(outer) = label.prev_named().filter(|p| p.kind().is_loop() && p.contains(node)) {
-        let Some(body) = label.body() else { return };
-        let label_edit = if body.line() == label.line() {
-            delete(label.start()..body.start())
-        } else {
-            delete(ctx.file.line_range(label.line()).start..ctx.file.line_range(body.line()).start)
-        };
-        let edits = vec![replace(node, format!("break {label_text};")), label_edit, insert(outer.start(), format!("{label_text}: "))];
-        ctx.report_fix("IDE0410", node, format!("Use `break {label_text}`"), Safety::Safe, edits);
     }
 }
