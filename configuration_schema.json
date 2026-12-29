@@ -1397,6 +1397,9 @@
         "CS1658": {
           "$ref": "#/definitions/severity"
         },
+        "CS1687": {
+          "$ref": "#/definitions/severity"
+        },
         "CS1690": {
           "$ref": "#/definitions/severity"
         },
@@ -1439,6 +1442,9 @@
         "CS1735": {
           "$ref": "#/definitions/severity"
         },
+        "CS1927": {
+          "$ref": "#/definitions/severity"
+        },
         "CS1956": {
           "$ref": "#/definitions/severity"
         },
@@ -1446,6 +1452,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS1981": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS2002": {
           "$ref": "#/definitions/severity"
         },
         "CS2029": {
@@ -1541,6 +1550,9 @@
         "CS7023": {
           "$ref": "#/definitions/severity"
         },
+        "CS7033": {
+          "$ref": "#/definitions/severity"
+        },
         "CS7035": {
           "$ref": "#/definitions/severity"
         },
@@ -1572,6 +1584,9 @@
           "$ref": "#/definitions/severity"
         },
         "CS8094": {
+          "$ref": "#/definitions/severity"
+        },
+        "CS8105": {
           "$ref": "#/definitions/severity"
         },
         "CS8123": {
@@ -3752,6 +3767,9 @@
         "IDE0120": {
           "$ref": "#/definitions/severity"
         },
+        "IDE0121": {
+          "$ref": "#/definitions/severity"
+        },
         "IDE0130": {
           "$ref": "#/definitions/severity"
         },
@@ -4285,6 +4303,9 @@
           "$ref": "#/definitions/severity"
         },
         "IDE0306": {
+          "$ref": "#/definitions/severity"
+        },
+        "IDE0320": {
           "$ref": "#/definitions/severity"
         },
         "IDE0330": {
@@ -5578,6 +5599,12 @@
         "CSharp14OverloadResolutionWithSpanBreakingChange": {
           "$ref": "#/definitions/severity"
         },
+        "CSharpBuildCSInvalidModuleName": {
+          "$ref": "#/definitions/severity"
+        },
+        "CSharpMissingPluginDependency": {
+          "$ref": "#/definitions/severity"
+        },
         "DefaultStructEqualityIsUsed.Global": {
           "$ref": "#/definitions/severity"
         },
@@ -6557,6 +6584,9 @@
           "$ref": "#/definitions/severity"
         },
         "PropertyFieldKeywordIsNeverUsed": {
+          "$ref": "#/definitions/severity"
+        },
+        "PropertyNotResolved": {
           "$ref": "#/definitions/severity"
         },
         "PublicConstructorInAbstractClass": {
