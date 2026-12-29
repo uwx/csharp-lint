@@ -71,6 +71,7 @@ fn primary_constructor(ctx: &mut Ctx, node: Node) {
     let Some(t) = ctx.model.type_at(node).filter(|_| ctx.project.info.lang_version.at_least(12)) else { return };
     if node.child(Field::Parameters).is_some()
         || t.is_static()
+        || node.has_modifier("partial")
         || t.decls.get().is_some_and(|d| d.len() > 1)
         || ctx.project.base_chain(t.self_ty()).any(|b| b.def().is_some_and(|d| d.is_named("System", "Exception")))
     {
@@ -1170,7 +1171,11 @@ fn type_arguments(ctx: &mut Ctx, node: Node) {
     let args: Vec<Node> = call.args().collect();
     let inferred_out_var = args.iter().any(|a| {
         a.modifiers().any(|m| m.text() == "out")
-            && a.expr().is_some_and(|e| e.is(Kind::DeclarationExpression) && e.ty().is_some_and(|t| t.is(Kind::ImplicitType)))
+            && a.expr().is_some_and(|e| {
+                e.is(Kind::DeclarationExpression) && e.ty().is_some_and(|t| t.is(Kind::ImplicitType))
+                    || e.is(Kind::Discard)
+                    || e.is(Kind::Identifier) && e.text() == "_"
+            })
     });
     if given.len() != m.type_params.len()
         || args.iter().any(|a| a.name().is_some())

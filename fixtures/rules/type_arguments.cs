@@ -12,5 +12,6 @@ public class A
         List<T>? list;
         Wrap<T>(out list); //~ RedundantTypeArgumentsOfMethod
         Resolve<T>(out var other);
+        Resolve<T>(out _);
     }
 }
