@@ -15,7 +15,7 @@ const TYPES: &[Kind] =
     &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration, Kind::InterfaceDeclaration, Kind::EnumDeclaration, Kind::DelegateDeclaration];
 
 pub const CHECKS: &[Check] = &[
-    Check { ids: &["CS1072", "CS1633", "CS1634", "CS1635", "CS1695", "CS1696", "CS1697", "CS1692"], kinds: &[Kind::CompilationUnit], run: pragmas },
+    Check { ids: &["CS1072", "CS1633", "CS1634", "CS1635", "CS1687", "CS1695", "CS1696", "CS1697", "CS1692"], kinds: &[Kind::CompilationUnit], run: pragmas },
     Check { ids: &["CS1592"], kinds: &[Kind::CompilationUnit], run: include_xml },
     Check { ids: &["CS8644"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration], run: base_interface_nullability },
     Check { ids: &["CS9094", "CS9095"], kinds: &[Kind::AssignmentExpression], run: ref_argument_return },
@@ -75,7 +75,74 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS8018"], kinds: &[Kind::CompilationUnit], run: doc_crefs },
     Check { ids: &["CS2029"], kinds: &[Kind::CompilationUnit], run: define_constants },
     Check { ids: &["CS8029"], kinds: &[Kind::CompilationUnit], run: long_local_names },
+    Check { ids: &["CS1927", "CS2002", "CS7033"], kinds: &[Kind::CompilationUnit], run: project_options },
+    Check { ids: &["CS8105"], kinds: &[Kind::CompilationUnit], run: public_signing_attributes },
 ];
+
+fn first_file(ctx: &Ctx) -> bool {
+    ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file))
+}
+
+fn project_property<'a>(ctx: &'a Ctx, name: &str) -> &'a str {
+    ctx.project.info.properties.get(&name.to_ascii_lowercase()).map_or("", String::as_str)
+}
+
+fn is_true_property(ctx: &Ctx, name: &str) -> bool {
+    matches!(project_property(ctx, name).to_ascii_lowercase().as_str(), "true" | "enable" | "yes" | "on")
+}
+
+fn assembly_attributes(file: &'static cslint_lint::syntax::SourceFile) -> impl Iterator<Item = Node> {
+    file.root()
+        .find_all(Kind::AttributeList)
+        .filter(|l| l.first_leaf().next_leaf().map(Node::text) == Some("assembly"))
+        .flat_map(|l| l.find_all(Kind::Attribute))
+}
+
+fn project_options(ctx: &mut Ctx, node: Node) {
+    if !first_file(ctx) {
+        return;
+    }
+    let at = node.first_leaf();
+    if project_property(ctx, "outputtype").eq_ignore_ascii_case("module")
+        && !is_true_property(ctx, "nowin32manifest")
+        && (!project_property(ctx, "applicationmanifest").trim().is_empty() || !project_property(ctx, "win32manifest").trim().is_empty())
+    {
+        ctx.report("CS1927", at, "A manifest only applies to an assembly, not a module");
+    }
+    if let Some(duplicate) = ctx.project.info.duplicate_sources.first() {
+        let name = duplicate.file_name().map_or_else(|| duplicate.display().to_string(), |n| n.to_string_lossy().into_owned());
+        ctx.report("CS2002", at, format!("Source file `{name}` is specified more than once"));
+    }
+    let has_key = ["keyoriginatorfile", "assemblyoriginatorkeyfile", "keyfile", "publickey", "keycontainer", "cryptokeyfile"]
+        .iter()
+        .any(|name| !project_property(ctx, name).trim().is_empty());
+    let delay_attribute = ctx.project.files.iter().flat_map(|f| assembly_attributes(f)).any(|a| {
+        matches!(a.name().map(Node::text), Some("AssemblyDelaySign" | "AssemblyDelaySignAttribute"))
+            && a.args().any(|x| x.expr().and_then(|e| ctx.model.constant(e).and_then(cslint_lint::semantic::symbol::Const::as_bool)) == Some(true))
+    });
+    let key_attribute = ctx
+        .project
+        .files
+        .iter()
+        .flat_map(|f| assembly_attributes(f))
+        .any(|a| matches!(a.name().map(Node::text), Some("AssemblyKeyFile" | "AssemblyKeyFileAttribute" | "AssemblyKeyName" | "AssemblyKeyNameAttribute")));
+    if !is_true_property(ctx, "publicsign") && (is_true_property(ctx, "delaysign") || delay_attribute) && !has_key && !key_attribute {
+        ctx.report("CS7033", at, "Delay signing needs a key file or public key");
+    }
+}
+
+fn public_signing_attributes(ctx: &mut Ctx, _: Node) {
+    if !is_true_property(ctx, "publicsign") {
+        return;
+    }
+    let found: Vec<Node> = assembly_attributes(ctx.file)
+        .filter(|a| matches!(a.name().map(Node::text), Some("AssemblyKeyFile" | "AssemblyKeyFileAttribute" | "AssemblyKeyName" | "AssemblyKeyNameAttribute")))
+        .filter_map(|a| a.name())
+        .collect();
+    for name in found {
+        ctx.report("CS8105", name, "Public signing ignores this key attribute");
+    }
+}
 
 fn define_constants(ctx: &mut Ctx, node: Node) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
@@ -100,8 +167,10 @@ fn pragmas(ctx: &mut Ctx, _: Node) {
         if first == "hidden" || first == "default" {
             continue;
         }
-        if !first.parse::<u32>().is_ok_and(|n| (1..=16_707_566).contains(&n)) {
-            ctx.report("CS1692", d.start..d.end, "A line number, `hidden` or `default` belongs here");
+        match first.parse::<u32>() {
+            Ok(n) if n > 16_707_565 => ctx.report("CS1687", d.start..d.end, "This line number is beyond the 16,707,565 that debug information can represent"),
+            Ok(n) if n >= 1 => {}
+            _ => ctx.report("CS1692", d.start..d.end, "A line number, `hidden` or `default` belongs here"),
         }
     }
     for d in file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Pragma) {

@@ -49,6 +49,8 @@ pub struct ProjectInfo {
     pub settings: crate::dotsettings::DotSettings,
     pub global_usings: Vec<String>,
     pub sources: Vec<PathBuf>,
+    /// Files named more than once in the compile items.
+    pub duplicate_sources: Vec<PathBuf>,
     pub references: Vec<PathBuf>,
     pub project_references: Vec<PathBuf>,
     pub friends: Vec<String>,
@@ -829,7 +831,7 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
     let or = |value: &str, default: &str| if value.is_empty() { default.to_string() } else { value.to_string() };
     let assembly_name = or(evaluation.get("AssemblyName"), &name);
     let root_namespace = or(evaluation.get("RootNamespace"), &name).replace([' ', '-'], "_");
-    let sources = sources(&evaluation, &dir, !sdk.is_empty() || root.children.iter().any(|c| c.name == "Sdk"));
+    let (sources, duplicate_sources) = sources(&evaluation, &dir, !sdk.is_empty() || root.children.iter().any(|c| c.name == "Sdk"));
     Ok(ProjectInfo {
         name,
         assembly_name,
@@ -851,6 +853,7 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
             .collect(),
         global_usings,
         sources,
+        duplicate_sources,
         references,
         project_references: evaluation
             .items("ProjectReference")
@@ -866,7 +869,7 @@ pub fn load(path: &Path, framework: Option<&str>) -> Result<ProjectInfo> {
     })
 }
 
-fn sources(evaluation: &Evaluation, dir: &Path, sdk_style: bool) -> Vec<PathBuf> {
+fn sources(evaluation: &Evaluation, dir: &Path, sdk_style: bool) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let explicit_off =
         evaluation.get("EnableDefaultCompileItems").eq_ignore_ascii_case("false") || evaluation.get("EnableDefaultItems").eq_ignore_ascii_case("false");
     let mut files: Vec<PathBuf> = Vec::new();
@@ -893,8 +896,18 @@ fn sources(evaluation: &Evaluation, dir: &Path, sdk_style: bool) -> Vec<PathBuf>
     }
     files.retain(|f| f.is_file());
     files.sort();
-    files.dedup();
-    files
+    let mut unique: Vec<PathBuf> = Vec::with_capacity(files.len());
+    let mut duplicates = Vec::new();
+    for f in files {
+        if unique.last() == Some(&f) {
+            if duplicates.last() != Some(&f) {
+                duplicates.push(f);
+            }
+        } else {
+            unique.push(f);
+        }
+    }
+    (unique, duplicates)
 }
 
 fn absolute_glob(dir: &Path, pattern: &str) -> String {
@@ -1002,6 +1015,7 @@ pub fn ad_hoc(dir: &Path, sources: Vec<PathBuf>) -> ProjectInfo {
         settings: Default::default(),
         global_usings: Vec::new(),
         sources,
+        duplicate_sources: Vec::new(),
         references: framework_references(&tfm, &["Microsoft.NETCore.App"]),
         project_references: Vec::new(),
         friends: Vec::new(),
