@@ -1,13 +1,14 @@
 //! Compiler warnings about single expressions and declarations.
-use cslint_lint::semantic::bind::{LocalKind, LocalRef, Sym};
+use cslint_lint::semantic::bind::{LocalKind, LocalRef, Model, Sym};
 use cslint_lint::semantic::relations::Found;
-use cslint_lint::semantic::symbol::{Access, Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind};
+use cslint_lint::semantic::symbol::{Access, Assembly, Const, Flags, MemberKind, MemberRef, Param, Special, TypeKind, TypeRef};
 use cslint_lint::semantic::ty::{Ann, Ty, TyKind};
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, replace};
 use cslint_rules_base::compiler_signatures::{attribute_is, in_unsafe};
 use cslint_rules_base::nullable_types::annotations_differ;
+use rustc_hash::FxHashSet;
 use std::ops::Range;
 
 const TYPES: &[Kind] =
@@ -22,6 +23,19 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS9208"], kinds: &[Kind::CollectionExpression], run: collection_span },
     Check { ids: &["CS9269"], kinds: &[Kind::Attribute], run: unscoped_ref },
     Check { ids: &["CS9270"], kinds: &[Kind::Attribute], run: intercepts_location },
+    Check {
+        ids: &["CS8880", "CS8881", "CS8882", "CS8884", "CS8885", "CS8886", "CS8887", "CS9016", "CS9017"],
+        kinds: &[
+            Kind::MethodDeclaration,
+            Kind::ConstructorDeclaration,
+            Kind::DestructorDeclaration,
+            Kind::LocalFunctionStatement,
+            Kind::OperatorDeclaration,
+            Kind::ConversionOperatorDeclaration,
+            Kind::AccessorDeclaration,
+        ],
+        run: hidden_struct_assignment,
+    },
     Check { ids: &["CS8860", "CS8981"], kinds: &[Kind::CompilationUnit], run: type_names },
     Check { ids: &["CS0282"], kinds: &[Kind::StructDeclaration], run: split_struct },
     Check { ids: &["CS0251"], kinds: &[Kind::ElementAccessExpression], run: negative_index },
@@ -1441,6 +1455,651 @@ fn intercepts_location(ctx: &mut Ctx, node: Node) {
         && args[1..].iter().all(|a| ctx.model.constant(*a).and_then(Const::as_int).is_some())
     {
         ctx.report("CS9270", node, "This old form of `[InterceptsLocation]` is not supported; use `InterceptableLocation`");
+    }
+}
+
+/// Whether a field of a struct loaded from metadata is ignored by the compiler's older analysis.
+fn imported_field(project: &'static cslint_lint::semantic::world::Project, m: MemberRef) -> bool {
+    if std::ptr::eq(m.container.assembly, project.assembly) {
+        return false;
+    }
+    let mut ty = m.ty;
+    while let Some(e) = ty.element() {
+        ty = e;
+    }
+    !ty.is_value_type() && !ty.is_type_param() && !ty.has_error()
+}
+
+fn accessible_in(m: MemberRef, assembly: &'static Assembly) -> bool {
+    if m.access == Access::Private {
+        return false;
+    }
+    if matches!(m.access, Access::Internal | Access::ProtectedAndInternal) && !m.container.assembly.grants_internals_to(assembly) {
+        return false;
+    }
+    let mut t = m.container;
+    loop {
+        if t.access == Access::Private {
+            return false;
+        }
+        if matches!(t.access, Access::Internal | Access::ProtectedAndInternal) && !t.assembly.grants_internals_to(assembly) {
+            return false;
+        }
+        match t.container {
+            Some(c) => t = c,
+            None => break,
+        }
+    }
+    true
+}
+
+fn struct_fields(def: TypeRef) -> impl Iterator<Item = MemberRef> {
+    def.members().all.iter().copied().filter(|m| m.is_field() && !m.is_static() && !m.is_const() && !m.flags.has(Flags::FIXED))
+}
+
+fn compat_empty(project: &'static cslint_lint::semantic::world::Project, def: TypeRef, visiting: &mut Vec<TypeRef>) -> bool {
+    if !def.is_struct() || def.special != Special::None || visiting.contains(&def) {
+        return false;
+    }
+    visiting.push(def);
+    let empty = struct_fields(def).all(|m| {
+        if imported_field(project, m) && !accessible_in(m, project.assembly) {
+            return true;
+        }
+        m.ty.def().is_some_and(|d| compat_empty(project, d, visiting))
+    });
+    visiting.pop();
+    empty
+}
+
+fn strict_empty(def: TypeRef, visiting: &mut Vec<TypeRef>) -> bool {
+    if !def.is_struct() || def.special != Special::None || visiting.contains(&def) {
+        return false;
+    }
+    visiting.push(def);
+    let empty = struct_fields(def).all(|m| m.ty.def().is_some_and(|d| strict_empty(d, visiting)));
+    visiting.pop();
+    empty
+}
+
+/// A struct from an imported assembly whose reference fields are all inaccessible: the old analysis
+/// treated it as empty, while the newer one tracks its hidden fields.
+fn hidden_struct(project: &'static cslint_lint::semantic::world::Project, ty: Ty) -> bool {
+    let Some(def) = ty.def() else { return false };
+    if !def.is_struct() || def.special != Special::None || std::ptr::eq(def.assembly, project.assembly) {
+        return false;
+    }
+    compat_empty(project, def, &mut Vec::new()) && !strict_empty(def, &mut Vec::new())
+}
+
+type Set = u64;
+const NEVER: Set = u64::MAX;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlotKind {
+    Field,
+    Local { out: bool, decl_start: u32 },
+}
+
+#[derive(Clone, Copy)]
+struct HiddenSlot {
+    kind: SlotKind,
+    name: &'static str,
+    hidden: bool,
+    property: bool,
+}
+
+struct HiddenWalk<'a> {
+    model: &'a Model,
+    project: &'static cslint_lint::semantic::world::Project,
+    slots: Vec<HiddenSlot>,
+    locals: rustc_hash::FxHashMap<LocalRef, usize>,
+    fields: Vec<(MemberRef, usize)>,
+    out_slots: Vec<usize>,
+    field_context: bool,
+    field_mask: Set,
+    captures_this: bool,
+    breaks: Set,
+    continues: Set,
+    pending: Option<Vec<(Node, Set)>>,
+    exits: Vec<Set>,
+    seen_this: bool,
+    found: Vec<(&'static str, Node, String)>,
+}
+
+fn hidden_struct_assignment(ctx: &mut Ctx, node: Node) {
+    let body = if node.is(Kind::ConstructorDeclaration) { node.body().or_else(|| node.find(Kind::ArrowExpressionClause)) } else { node.body() };
+    let Some(body) = body else { return };
+    if node.has_modifier("extern") {
+        return;
+    }
+    if node.is(Kind::ConstructorDeclaration) && node.has(Kind::ConstructorInitializer) {
+        return;
+    }
+    if body.walk_same_function().any(|n| n.is_any(&[Kind::GotoStatement, Kind::LabeledStatement, Kind::YieldStatement])) {
+        return;
+    }
+    let model = ctx.model;
+    let project = ctx.project;
+    let owner = model.enclosing_type(node);
+    let pre11 = !project.info.lang_version.at_least(11);
+    let field_context = node.is(Kind::ConstructorDeclaration) && pre11 && !node.has_modifier("static") && owner.is_some_and(|t| t.is_struct());
+
+    let mut captured: FxHashSet<LocalRef> = FxHashSet::default();
+    let mut captures_this = false;
+    for nested in body.walk().filter(|n| n.is_any(&[Kind::LambdaExpression, Kind::AnonymousMethodExpression, Kind::LocalFunctionStatement])) {
+        for n in nested.walk() {
+            if let Sym::Local(l) = model.sym(n) {
+                if n.is(Kind::Identifier) {
+                    captured.insert(l);
+                }
+            }
+            if n.is(Kind::This) {
+                captures_this = true;
+            }
+            if field_context {
+                if let Some(m) = model.member(n) {
+                    if !m.is_static() && owner.is_some_and(|o| std::ptr::eq(m.container, o)) {
+                        captures_this = true;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut slots = Vec::new();
+    let mut fields = Vec::new();
+    let mut field_mask = 0u64;
+    if field_context {
+        if let Some(owner) = owner {
+            for m in owner.members().all.iter().copied() {
+                if m.is_static() || m.is_const() || m.flags.has(Flags::FIXED) {
+                    continue;
+                }
+                let auto = m.is_property() && m.flags.has(Flags::AUTO);
+                if !(m.is_field() || auto) {
+                    continue;
+                }
+                if m.decl.is_some_and(|d| d.child(Field::Value).is_some()) {
+                    continue;
+                }
+                if slots.len() >= 62 {
+                    return;
+                }
+                let i = slots.len();
+                slots.push(HiddenSlot { kind: SlotKind::Field, name: m.name, hidden: hidden_struct(project, m.ty), property: auto });
+                fields.push((m, i));
+                field_mask |= 1 << i;
+            }
+        }
+    }
+
+    let mut locals = rustc_hash::FxHashMap::default();
+    let mut out_slots = Vec::new();
+    for l in model.locals() {
+        if l.function() != Some(node) || captured.contains(&l) {
+            continue;
+        }
+        let out = l.decl.is(Kind::Parameter) && (l.kind == LocalKind::Out || l.kind == LocalKind::Parameter && l.flags.has(Flags::OUT));
+        if !out && l.kind != LocalKind::Local && l.kind != LocalKind::Out {
+            continue;
+        }
+        if !l.ty.is_value_type() || l.ty.has_error() {
+            continue;
+        }
+        if slots.len() >= 62 {
+            return;
+        }
+        let i = slots.len();
+        slots.push(HiddenSlot {
+            kind: SlotKind::Local { out, decl_start: l.decl.start() },
+            name: l.name,
+            hidden: hidden_struct(project, l.ty),
+            property: false,
+        });
+        locals.insert(l, i);
+        if out {
+            out_slots.push(i);
+        }
+    }
+    if slots.is_empty() {
+        return;
+    }
+
+    let mut walk = HiddenWalk {
+        model,
+        project,
+        slots,
+        locals,
+        fields,
+        out_slots,
+        field_context,
+        field_mask,
+        captures_this,
+        breaks: NEVER,
+        continues: NEVER,
+        pending: None,
+        exits: Vec::new(),
+        seen_this: false,
+        found: Vec::new(),
+    };
+    let end = match body.kind() {
+        Kind::ArrowExpressionClause => walk.each(body, 0),
+        _ => walk.statement(body, 0),
+    };
+    if end != NEVER {
+        walk.exits.push(end);
+    }
+    let at = node.name().or_else(|| node.operator()).or_else(|| node.first_named()).unwrap_or(node);
+    for &i in &walk.out_slots {
+        if walk.exits.iter().any(|s| s & (1 << i) == 0) {
+            walk.found.push(("CS8882", at, walk.slots[i].name.to_string()));
+        }
+    }
+    if walk.field_context {
+        for &(_, i) in &walk.fields {
+            let slot = walk.slots[i];
+            if slot.hidden && walk.exits.iter().any(|s| s & (1 << i) == 0) {
+                walk.found.push((if slot.property { "CS8880" } else { "CS8881" }, at, slot.name.to_string()));
+            }
+        }
+    }
+    let found = std::mem::take(&mut walk.found);
+    for (id, at, name) in found {
+        let message = match id {
+            "CS8880" => format!("Auto-implemented property `{name}` must be assigned before the constructor returns"),
+            "CS8881" => format!("Field `{name}` must be assigned before the constructor returns"),
+            "CS8882" => format!("The `out` parameter `{name}` must be assigned before leaving this method"),
+            "CS8884" => format!("`{name}` may be read before its containing struct is assigned"),
+            "CS8885" => "The `this` object cannot be used before its fields are assigned".to_string(),
+            "CS8886" => format!("Use of unassigned `out` parameter `{name}`"),
+            "CS8887" => format!("Use of unassigned local variable `{name}`"),
+            "CS9016" => format!("Auto-implemented property `{name}` may still have its default value here"),
+            "CS9017" => format!("Field `{name}` may still have its default value here"),
+            _ => String::new(),
+        };
+        ctx.report(id, at, message);
+    }
+}
+
+impl HiddenWalk<'_> {
+    fn slot(&self, node: Node) -> Option<usize> {
+        let node = node.unparen();
+        match node.kind() {
+            Kind::Identifier | Kind::GenericName if node.field() != Field::Name => {
+                if let Sym::Local(l) = self.model.sym(node) {
+                    return self.locals.get(&l).copied();
+                }
+                let m = self.model.member(node)?;
+                self.fields.iter().find(|(x, _)| std::ptr::eq(*x, m)).map(|(_, i)| *i)
+            }
+            Kind::MemberAccessExpression => {
+                let e = node.expr()?.unparen();
+                if !e.is(Kind::This) {
+                    return None;
+                }
+                let m = self.model.member(node)?;
+                self.fields.iter().find(|(x, _)| std::ptr::eq(*x, m)).map(|(_, i)| *i)
+            }
+            _ => None,
+        }
+    }
+
+    fn bit(i: usize) -> Set {
+        1 << i
+    }
+
+    fn read(&mut self, at: Node, i: usize, set: Set) {
+        if set & Self::bit(i) != 0 {
+            return;
+        }
+        let slot = self.slots[i];
+        match slot.kind {
+            SlotKind::Field => {
+                if slot.hidden {
+                    let id = if slot.property { "CS9016" } else { "CS9017" };
+                    self.found.push((id, at, slot.name.to_string()));
+                }
+            }
+            SlotKind::Local { out, decl_start } => {
+                if at.start() < decl_start || !slot.hidden {
+                    return;
+                }
+                self.found.push((if out { "CS8886" } else { "CS8887" }, at, slot.name.to_string()));
+            }
+        }
+    }
+
+    fn use_this(&mut self, at: Node, set: Set) {
+        if !self.field_context || self.captures_this {
+            return;
+        }
+        let unassigned: Vec<usize> = self.fields.iter().map(|(_, i)| *i).filter(|i| set & Self::bit(*i) == 0).collect();
+        if unassigned.is_empty() || unassigned.iter().any(|i| !self.slots[*i].hidden) {
+            return;
+        }
+        if !self.seen_this {
+            self.seen_this = true;
+            self.found.push(("CS8885", at, String::new()));
+        }
+    }
+
+    fn assign(&mut self, target: Node, set: Set) -> Set {
+        let target = target.unparen();
+        if target.is(Kind::TupleExpression) {
+            return target.find_all(Kind::Argument).filter_map(Node::expr).fold(set, |s, e| self.assign(e, s));
+        }
+        if target.is(Kind::This) {
+            return set | self.field_mask;
+        }
+        match self.slot(target) {
+            Some(i) => set | Self::bit(i),
+            None => set,
+        }
+    }
+
+    fn each(&mut self, node: Node, set: Set) -> Set {
+        node.named().fold(set, |s, n| self.any(n, s))
+    }
+
+    fn any(&mut self, node: Node, set: Set) -> Set {
+        if node.kind().is_statement() || node.is(Kind::Block) { self.statement(node, set) } else { self.expression(node, set) }
+    }
+
+    fn optional(&mut self, node: Option<Node>, set: Set) -> Set {
+        node.map_or(set, |n| self.any(n, set))
+    }
+
+    fn looped(&mut self, run: impl FnOnce(&mut Self) -> Set) -> Set {
+        let outer = (std::mem::replace(&mut self.breaks, NEVER), std::mem::replace(&mut self.continues, NEVER));
+        let end = run(self);
+        let end = end & self.breaks;
+        (self.breaks, self.continues) = outer;
+        end
+    }
+
+    fn statement(&mut self, node: Node, set: Set) -> Set {
+        match node.kind() {
+            Kind::IfStatement => {
+                let Some(c) = node.condition() else { return set };
+                let (yes, no) = self.condition(c, set);
+                let then = self.optional(node.child(Field::Consequence), yes);
+                let other = self.optional(node.child(Field::Alternative), no);
+                then & other
+            }
+            Kind::ElseClause => self.each(node, set),
+            Kind::WhileStatement => self.looped(|w| {
+                let (yes, no) = node.condition().map_or((set, set), |c| w.condition(c, set));
+                w.optional(node.body(), yes);
+                no
+            }),
+            Kind::DoStatement => self.looped(|w| {
+                let end = w.optional(node.body(), set) & w.continues;
+                node.condition().map_or(end, |c| w.condition(c, end).1)
+            }),
+            Kind::ForStatement => self.looped(|w| {
+                let (condition, body) = (node.condition(), node.body());
+                let before = condition.or(body).map_or(0, Node::start);
+                let start = node.named().take_while(|n| n.end() <= before && Some(*n) != condition).fold(set, |s, n| w.any(n, s));
+                let (yes, no) = condition.map_or((start, NEVER), |c| w.condition(c, start));
+                let end = w.optional(body, yes) & w.continues;
+                let steps =
+                    node.named().filter(|n| condition.is_none_or(|c| n.start() >= c.end()) && n.start() >= before && Some(*n) != body && Some(*n) != condition);
+                steps.fold(end, |s, n| w.any(n, s));
+                no
+            }),
+            Kind::ForeachStatement => self.looped(|w| {
+                let start = w.optional(node.expr(), set);
+                w.optional(node.body(), start);
+                start
+            }),
+            Kind::SwitchStatement => {
+                let outer = std::mem::replace(&mut self.breaks, NEVER);
+                let start = self.optional(node.expr(), set);
+                let mut end = NEVER;
+                let mut complete = false;
+                for section in node.walk_same_function().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)) {
+                    complete |= section.children().any(|c| c.text().starts_with("default"));
+                    end &= self.each(section, start);
+                }
+                end &= self.breaks & if complete { NEVER } else { start };
+                self.breaks = outer;
+                end
+            }
+            Kind::TryStatement => {
+                let finally = node.find(Kind::FinallyClause);
+                let outer = if finally.is_some() { self.pending.replace(Vec::new()) } else { None };
+                let mut end = node.body().or_else(|| node.find(Kind::Block)).map_or(set, |b| self.statement(b, set));
+                for c in node.find_all(Kind::CatchClause) {
+                    end &= self.each(c, set);
+                }
+                let Some(f) = finally else { return end };
+                let returns = std::mem::replace(&mut self.pending, outer).unwrap_or_default();
+                let after = self.each(f, set);
+                for (_, s) in returns {
+                    let s = s | after;
+                    if s != NEVER {
+                        self.exits.push(s);
+                    }
+                }
+                end | after
+            }
+            Kind::BreakStatement => {
+                self.breaks &= set;
+                NEVER
+            }
+            Kind::ContinueStatement => {
+                self.continues &= set;
+                NEVER
+            }
+            Kind::ReturnStatement => {
+                let end = self.each(node, set);
+                if end != NEVER {
+                    match &mut self.pending {
+                        Some(p) => p.push((node, end)),
+                        None => self.exits.push(end),
+                    }
+                }
+                NEVER
+            }
+            Kind::ThrowStatement => {
+                self.each(node, set);
+                NEVER
+            }
+            Kind::LocalFunctionStatement => set,
+            _ => self.each(node, set),
+        }
+    }
+
+    fn condition(&mut self, node: Node, set: Set) -> (Set, Set) {
+        let node = node.unparen();
+        if let Some(Const::Bool(b)) = self.model.constant(node) {
+            return if *b { (set, NEVER) } else { (NEVER, set) };
+        }
+        match (node.kind(), node.op()) {
+            (Kind::PrefixUnaryExpression, "!") => {
+                let (yes, no) = node.expr().map_or((set, set), |e| self.condition(e, set));
+                (no, yes)
+            }
+            (Kind::BinaryExpression, op @ ("&&" | "||")) => {
+                let (Some(l), Some(r)) = (node.left(), node.right()) else { return (set, set) };
+                let (yes, no) = self.condition(l, set);
+                if op == "&&" {
+                    let (y, n) = self.condition(r, yes);
+                    (y, no & n)
+                } else {
+                    let (y, n) = self.condition(r, no);
+                    (yes & y, n)
+                }
+            }
+            _ => {
+                let end = self.expression(node, set);
+                (end, end)
+            }
+        }
+    }
+
+    fn expression(&mut self, node: Node, set: Set) -> Set {
+        if node.kind().is_type() && !node.is(Kind::Identifier) || node.kind().is_lambda() {
+            return set;
+        }
+        match node.kind() {
+            Kind::VariableDeclarator => {
+                let value = node.child(Field::Value);
+                let end = self.optional(value, set);
+                if value.is_some() {
+                    if let Some(l) = self.model.declared(node) {
+                        if let Some(i) = self.locals.get(&l).copied() {
+                            return end | Self::bit(i);
+                        }
+                    }
+                }
+                end
+            }
+            Kind::AssignmentExpression => {
+                let (Some(l), Some(r)) = (node.left().map(Node::unparen), node.right()) else { return set };
+                if l.is_any(&[Kind::This, Kind::TupleExpression]) {
+                    let end = self.expression(r, set);
+                    return self.assign(l, end);
+                }
+                if let Some(i) = self.slot(l) {
+                    if node.op() != "=" {
+                        self.read(l, i, set);
+                    }
+                    let end = self.expression(r, set);
+                    return end | Self::bit(i);
+                }
+                let end = self.expression(l, set);
+                self.expression(r, end)
+            }
+            Kind::PrefixUnaryExpression if node.op() == "&" => node.expr().map_or(set, |e| self.assign(e, set)),
+            Kind::PrefixUnaryExpression | Kind::PostfixUnaryExpression if matches!(node.op(), "++" | "--") => {
+                if let Some(e) = node.expr() {
+                    if let Some(i) = self.slot(e) {
+                        self.read(e, i, set);
+                        return set | Self::bit(i);
+                    }
+                    return self.expression(e, set);
+                }
+                set
+            }
+            Kind::BinaryExpression if matches!(node.op(), "&&" | "||") => {
+                let (yes, no) = self.condition(node, set);
+                yes & no
+            }
+            Kind::BinaryExpression if node.op() == "??" => {
+                let start = self.optional(node.left(), set);
+                self.optional(node.right(), start);
+                start
+            }
+            Kind::ConditionalExpression => {
+                let (yes, no) = node.condition().map_or((set, set), |c| self.condition(c, set));
+                let yes = self.optional(node.child(Field::Consequence), yes);
+                yes & self.optional(node.child(Field::Alternative), no)
+            }
+            Kind::ConditionalAccessExpression => {
+                let start = self.optional(node.first_named(), set);
+                node.named().skip(1).fold(start, |s, n| self.any(n, s));
+                start
+            }
+            Kind::SwitchExpression => {
+                let start = self.optional(node.first_named(), set);
+                node.find_all(Kind::SwitchExpressionArm).fold(NEVER, |s, a| s & self.each(a, start))
+            }
+            Kind::ThrowExpression => {
+                self.each(node, set);
+                NEVER
+            }
+            Kind::InvocationExpression if node.expr().is_some_and(|e| e.text() == "nameof") => set,
+            Kind::Argument if node.has_modifier("out") => {
+                let Some(e) = node.expr() else { return set };
+                let e = e.unparen();
+                if let Some(i) = self.slot(e) {
+                    return set | Self::bit(i);
+                }
+                if let Some(l) = self.model.declared(e) {
+                    if let Some(i) = self.locals.get(&l).copied() {
+                        return set | Self::bit(i);
+                    }
+                }
+                if let Some(n) = e.name() {
+                    if let Sym::Local(l) = self.model.sym(n) {
+                        if let Some(i) = self.locals.get(&l).copied() {
+                            return set | Self::bit(i);
+                        }
+                    }
+                }
+                if let Some(d) = e.find(Kind::VariableDeclarator) {
+                    if let Some(l) = self.model.declared(d) {
+                        if let Some(i) = self.locals.get(&l).copied() {
+                            return set | Self::bit(i);
+                        }
+                    }
+                }
+                self.expression(e, set)
+            }
+            Kind::Argument if node.has_modifier("ref") => {
+                let end = self.each(node, set);
+                node.expr().filter(|e| self.slot(*e).is_some()).map_or(end, |e| self.assign(e, end))
+            }
+            Kind::This => {
+                self.use_this(node, set);
+                set
+            }
+            Kind::MemberAccessExpression => {
+                if let Some(i) = self.slot(node) {
+                    self.read(node, i, set);
+                    return set;
+                }
+                let Some(e) = node.expr() else { return set };
+                let receiver = self.slot(e.unparen());
+                let end = self.expression(e, set);
+                if let Some(m) = self.model.member(node).filter(|m| m.is_field() && hidden_struct(self.project, m.ty)) {
+                    if let Some(i) = receiver {
+                        if set & Self::bit(i) == 0 {
+                            match self.slots[i].kind {
+                                SlotKind::Local { out: false, decl_start } if node.start() >= decl_start => {
+                                    self.found.push(("CS8884", node, m.name.to_string()));
+                                }
+                                SlotKind::Local { out: true, .. } => {
+                                    self.found.push(("CS8884", node, m.name.to_string()));
+                                }
+                                SlotKind::Field if self.field_context => {
+                                    self.found.push(("CS9017", node, m.name.to_string()));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                end
+            }
+            Kind::Identifier | Kind::GenericName if node.field() != Field::Name => {
+                if let Some(i) = self.slot(node) {
+                    self.read(node, i, set);
+                    return set;
+                }
+                if !self.field_context {
+                    return set;
+                }
+                let own = |m: MemberRef| {
+                    !m.is_static()
+                        && !matches!(m.kind, MemberKind::Constructor | MemberKind::Field)
+                        && m.decl.is_none_or(|d| !d.is(Kind::LocalFunctionStatement))
+                };
+                let inherited = |m: MemberRef| {
+                    let owner = self.model.enclosing_type(node);
+                    owner.is_some_and(|o| std::ptr::eq(m.container, o)) || !m.container.is_source()
+                };
+                let unused = |m: MemberRef| m.is_field() || m.flags.has(Flags::AUTO);
+                let used = self.model.member(node).filter(|m| own(*m) && inherited(*m) && !unused(*m));
+                let Some(m) = used else { return set };
+                self.use_this(node, set);
+                let owner = self.model.enclosing_type(node);
+                if owner.is_some_and(|o| std::ptr::eq(m.container, o)) { NEVER } else { set }
+            }
+            _ => self.each(node, set),
+        }
     }
 }
 
