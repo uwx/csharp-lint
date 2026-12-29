@@ -24,6 +24,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ASP0017", "ASP0018", "ASP0023"], kinds: &[Kind::ClassDeclaration], run: conflicting_actions },
     Check { ids: &["ASP0026"], kinds: &[Kind::ClassDeclaration, Kind::MethodDeclaration], run: overridden_authorization },
     Check { ids: &["ASP0027"], kinds: &[Kind::ClassDeclaration], run: public_program },
+    Check { ids: &["ResourceItemNotResolved", "ResourceNotResolved"], kinds: &[Kind::InvocationExpression], run: resources },
 ];
 
 const MVC: &str = "Microsoft.AspNetCore.Mvc";
@@ -556,5 +557,31 @@ fn public_program(ctx: &mut Ctx, node: Node) {
     let version = ctx.project.info.target_framework.strip_prefix("net").and_then(|v| v.split('.').next()).and_then(|v| v.parse::<u32>().ok());
     if version.is_some_and(|v| v >= 10) && ctx.project.find_type("Microsoft.AspNetCore.Builder", "WebApplication", 0).is_some() {
         ctx.report_fix("ASP0027", node, "The generated class is public already", Safety::Safe, vec![delete(node.range())]);
+    }
+}
+
+fn resources(ctx: &mut Ctx, node: Node) {
+    let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named("System.ComponentModel", "ComponentResourceManager")) else { return };
+    let key_index = usize::from(m.name == "ApplyResources");
+    let Some(e) = node.args().nth(key_index).and_then(Node::expr).map(Node::unparen).filter(|e| e.is(Kind::StringLiteral)) else { return };
+    let Some(key) = ctx.model.constant(e).and_then(Const::as_str) else { return };
+    let Some(receiver) = node.expr().and_then(Node::expr) else { return };
+    let type_name = receiver
+        .text()
+        .find("typeof(")
+        .and_then(|at| receiver.text()[at + 7..].split(')').next())
+        .map(|n| n.trim().rsplit('.').next().unwrap_or(n).to_string())
+        .or_else(|| ctx.model.enclosing_type(node).map(|t| t.name.to_string()));
+    let Some(type_name) = type_name else { return };
+    let Some(dir) = ctx.file.path.parent() else { return };
+    let path = dir.join(format!("{type_name}.resx"));
+    if !path.is_file() {
+        ctx.report("ResourceNotResolved", e.range(), format!("There is no resource file for `{type_name}`"));
+        return;
+    }
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let quoted = [format!("name=\"{key}\""), format!("name='{key}'")];
+    if !quoted.iter().any(|q| text.contains(q)) {
+        ctx.report("ResourceItemNotResolved", e.range(), format!("The resource file has no item `{key}`"));
     }
 }

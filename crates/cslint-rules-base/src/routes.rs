@@ -9,6 +9,7 @@ pub const CHECKS: &[Check] = &[
     Check {
         ids: &[
             "RouteTemplates.ActionRoutePrefixCanBeExtractedToControllerRoute",
+            "RouteTemplates.AmbiguousMatchingConstraintConstructor",
             "RouteTemplates.ConstraintArgumentCannotBeConverted",
             "RouteTemplates.ControllerRouteParameterIsNotPassedToMethods",
             "RouteTemplates.MatchingConstraintConstructorNotResolved",
@@ -19,6 +20,7 @@ pub const CHECKS: &[Check] = &[
             "RouteTemplates.RouteParameterConstraintNotResolved",
             "RouteTemplates.RouteParameterIsNotPassedToMethod",
             "RouteTemplates.RouteTokenNotResolved",
+            "RouteTemplates.SymbolNotResolved",
             "RouteTemplates.SyntaxError",
         ],
         kinds: &[Kind::ClassDeclaration],
@@ -26,6 +28,7 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         ids: &[
+            "RouteTemplates.AmbiguousMatchingConstraintConstructor",
             "RouteTemplates.ConstraintArgumentCannotBeConverted",
             "RouteTemplates.DuplicatedParameter",
             "RouteTemplates.MatchingConstraintConstructorNotResolved",
@@ -36,16 +39,27 @@ pub const CHECKS: &[Check] = &[
             "RouteTemplates.ParameterTypeCanBeMadeStricter",
             "RouteTemplates.RouteParameterConstraintNotResolved",
             "RouteTemplates.RouteParameterIsNotPassedToMethod",
+            "RouteTemplates.SymbolNotResolved",
             "RouteTemplates.SyntaxError",
         ],
         kinds: &[Kind::InvocationExpression],
         run: endpoints,
     },
     Check {
-        ids: &["Mvc.ActionNotResolved", "Mvc.AreaNotResolved", "Mvc.ControllerNotResolved", "Mvc.PartialViewNotResolved", "Mvc.ViewNotResolved"],
+        ids: &[
+            "Mvc.ActionNotResolved",
+            "Mvc.AreaNotResolved",
+            "Mvc.ControllerNotResolved",
+            "Mvc.InvalidModelType",
+            "Mvc.PartialViewNotResolved",
+            "Mvc.ViewComponentNotResolved",
+            "Mvc.ViewComponentViewNotResolved",
+            "Mvc.ViewNotResolved",
+        ],
         kinds: &[Kind::InvocationExpression],
         run: mvc_names,
     },
+    Check { ids: &["Mvc.TemplateNotResolved"], kinds: &[Kind::Attribute], run: templates_not_resolved },
 ];
 
 pub struct Constraint<'a> {
@@ -264,7 +278,7 @@ fn check(ctx: &mut Ctx, t: &Template, inputs: Option<&[Input]>, minimal: bool) {
                 }
             }
             for c in &p.constraints {
-                constraint(t, c, &mut found);
+                constraint(ctx, t, c, &mut found);
             }
         }
     }
@@ -313,15 +327,45 @@ fn check(ctx: &mut Ctx, t: &Template, inputs: Option<&[Input]>, minimal: bool) {
     }
 }
 
-fn constraint(t: &Template, c: &Constraint, found: &mut Vec<(&'static str, Range<u32>, String)>) {
+fn custom_constraint(ctx: &Ctx, name: &str) -> Option<TypeRef> {
+    let wanted = format!("{name}RouteConstraint");
+    let types = ctx.project.types.get()?.iter().copied();
+    let constraint = |t: &TypeRef| {
+        ctx.project
+            .base_chain(t.self_ty())
+            .any(|b| b.def().is_some_and(|d| d.interfaces().iter().any(|i| i.is_named("Microsoft.AspNetCore.Routing", "IRouteConstraint", 0))))
+    };
+    types.filter(|t| t.name.eq_ignore_ascii_case(&wanted) && constraint(t)).next()
+}
+
+fn constraint(ctx: &Ctx, t: &Template, c: &Constraint, found: &mut Vec<(&'static str, Range<u32>, String)>) {
     if c.range.is_empty() {
         return;
     }
+    let given = c.args.as_deref().unwrap_or(&[]);
     if !is_known(c.name) {
-        found.push(("RouteParameterConstraintNotResolved", t.place(&c.range), format!("There is no constraint `{}`", c.name)));
+        let Some(ty) = custom_constraint(ctx, c.name) else {
+            found.push(("RouteParameterConstraintNotResolved", t.place(&c.range), format!("There is no constraint `{}`", c.name)));
+            return;
+        };
+        let count = ty
+            .members()
+            .all
+            .iter()
+            .filter(|m| {
+                m.kind == cslint_lint::semantic::symbol::MemberKind::Constructor
+                    && !m.is_static()
+                    && m.access == Access::Public
+                    && m.params.len() == given.len()
+            })
+            .count();
+        if count == 0 {
+            found.push(("MatchingConstraintConstructorNotResolved", t.place(&c.range), format!("`{}` does not take {} arguments", c.name, given.len())));
+        } else if count > 1 {
+            found.push(("AmbiguousMatchingConstraintConstructor", t.place(&c.range), format!("More than one constructor of `{}` matches", ty.name)));
+        }
         return;
     }
-    let given = c.args.as_deref().unwrap_or(&[]);
     let fits = match c.name {
         "min" | "max" | "minlength" | "maxlength" => given.len() == 1,
         "length" => matches!(given.len(), 1 | 2),
@@ -379,6 +423,7 @@ fn controllers(ctx: &mut Ctx, node: Node) {
         for r in templates(m.attributes()) {
             check(ctx, &r, Some(&inputs), false);
             tokens(ctx, &r);
+            defaults(ctx, &r, t);
             routes.push((*m, r));
         }
     }
@@ -389,6 +434,7 @@ fn controllers(ctx: &mut Ctx, node: Node) {
     for r in &own {
         check(ctx, r, None, false);
         tokens(ctx, r);
+        defaults(ctx, r, t);
         let lacks = |m: &&MemberRef, p: &Parameter| !m.params.iter().any(|x| x.name.eq_ignore_ascii_case(p.text));
         for p in r.parameters().filter(|p| !p.text.is_empty()) {
             let typed = actions.iter().flat_map(|m| m.params).find(|x| x.name.eq_ignore_ascii_case(p.text)).and_then(|x| constraint_for(x.ty));
@@ -415,6 +461,29 @@ fn controllers(ctx: &mut Ctx, node: Node) {
         }
     }
     common_prefix(ctx, &actions, &routes);
+}
+
+/// Default values of `{controller=...}` and `{action=...}` name existing symbols.
+fn defaults(ctx: &mut Ctx, t: &Template, controller: TypeRef) {
+    for p in t.parameters() {
+        let raw = &t.text[p.range.clone()];
+        let Some(eq) = raw.find('=') else { continue };
+        let value = raw[eq + 1..].trim_end_matches('}').trim_end_matches('?');
+        if value.is_empty() {
+            continue;
+        }
+        let at = t.place(&(p.range.start + eq + 1..p.range.start + eq + 1 + value.len()));
+        if p.text.eq_ignore_ascii_case("controller") {
+            if find_controller(ctx, controller, value).is_empty() {
+                ctx.report("RouteTemplates.SymbolNotResolved", at, format!("There is no controller `{value}`"));
+            }
+        } else if p.text.eq_ignore_ascii_case("action") {
+            let has = actions(controller).iter().any(|a| a.name.eq_ignore_ascii_case(value));
+            if !has {
+                ctx.report("RouteTemplates.SymbolNotResolved", at, format!("There is no action `{value}`"));
+            }
+        }
+    }
 }
 
 /// Literal segments that every action starts with.
@@ -525,6 +594,29 @@ fn mvc_names(ctx: &mut Ctx, node: Node) {
         };
         if !t.is_abstract() && !view_exists(ctx, controller_name, name) {
             found.push((id, at, format!("There is no view `{name}`")));
+        } else if m.name == "View" {
+            if let (Some(e), Some(path)) = (argument(&["model"]), view_path(ctx, controller_name, name)) {
+                if let Some(expected) = model_directive(ctx, &path) {
+                    let given = ctx.model.ty(e).strip_nullable();
+                    if let Some(def) = given.def() {
+                        if def.full_name() != expected.full_name() && !given.has_error() {
+                            found.push(("Mvc.InvalidModelType", e.range(), format!("The view expects `{}`, not `{}`", expected.full_name(), def.full_name())));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if m.name == "ViewComponent" && m.container.is_named("Microsoft.AspNetCore.Mvc", "ControllerBase") {
+        if let Some(e) = argument(&["viewComponentName"]) {
+            if let Some(name) = text(e) {
+                let component = find_view_component(ctx, name);
+                if component.is_none() {
+                    found.push(("Mvc.ViewComponentNotResolved", inside(e), format!("There is no view component `{name}`")));
+                } else if !view_component_view_exists(ctx, controller_name, name) {
+                    found.push(("Mvc.ViewComponentViewNotResolved", inside(e), format!("There is no view for view component `{name}`")));
+                }
+            }
         }
     }
     let helper = matches!(m.name, "RedirectToAction" | "RedirectToActionPermanent" | "RedirectToActionPreserveMethod" | "CreatedAtAction" | "AcceptedAtAction")
@@ -573,18 +665,90 @@ fn mvc_names(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
+fn view_path(ctx: &Ctx, controller: &str, name: &str) -> Option<std::path::PathBuf> {
     let file = if name.ends_with(".cshtml") { name.to_string() } else { format!("{name}.cshtml") };
     let root = &ctx.project.info.dir;
     if let Some(path) = file.strip_prefix("~/").or_else(|| file.strip_prefix('/')) {
-        return root.join(path).is_file();
+        return Some(root.join(path)).filter(|p| p.is_file());
     }
-    let within = |base: std::path::PathBuf| {
+    let within = |base: &std::path::Path| {
         let views = base.join("Views");
-        views.join(controller).join(&file).is_file() || views.join("Shared").join(&file).is_file()
+        [views.join(controller).join(&file), views.join("Shared").join(&file)].into_iter().find(|p| p.is_file())
     };
+    if let Some(p) = within(root) {
+        return Some(p);
+    }
+    let pages = root.join("Pages").join("Shared").join(&file);
+    if pages.is_file() {
+        return Some(pages);
+    }
     let areas = std::fs::read_dir(root.join("Areas")).into_iter().flatten().flatten().map(|e| e.path());
-    within(root.clone()) || root.join("Pages").join("Shared").join(&file).is_file() || areas.into_iter().any(within)
+    areas.into_iter().find_map(|base| within(&base))
+}
+
+fn view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
+    view_path(ctx, controller, name).is_some()
+}
+
+fn find_view_component(ctx: &Ctx, name: &str) -> Option<TypeRef> {
+    let types = ctx.project.types.get()?.iter().copied();
+    types.filter(|t| ctx.project.base_chain(t.self_ty()).skip(1).any(|b| b.is_named("Microsoft.AspNetCore.Mvc", "ViewComponent", 0))).find(|t| {
+        let renamed = t.attribute("ViewComponentAttribute").and_then(|a| a.named_arg("Name")).and_then(|v| match v {
+            cslint_lint::semantic::symbol::AttrValue::Const(c) => c.as_str(),
+            _ => None,
+        });
+        renamed.is_some_and(|n| n.eq_ignore_ascii_case(name)) || t.name.strip_suffix("ViewComponent").is_some_and(|n| n.eq_ignore_ascii_case(name))
+    })
+}
+
+fn view_component_view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
+    let root = &ctx.project.info.dir;
+    let dirs = [
+        root.join("Views").join("Shared").join("Components").join(name).join("Default.cshtml"),
+        root.join("Views").join(controller).join("Components").join(name).join("Default.cshtml"),
+        root.join("Pages").join("Shared").join("Components").join(name).join("Default.cshtml"),
+    ];
+    if dirs.iter().any(|p| p.is_file()) {
+        return true;
+    }
+    std::fs::read_dir(root.join("Areas")).into_iter().flatten().flatten().any(|e| {
+        let views = e.path().join("Views");
+        views.join("Shared").join("Components").join(name).join("Default.cshtml").is_file()
+            || views.join(controller).join("Components").join(name).join("Default.cshtml").is_file()
+    })
+}
+
+fn model_directive(ctx: &Ctx, path: &std::path::Path) -> Option<TypeRef> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let line = text.lines().find_map(|l| l.trim().strip_prefix("@model"))?;
+    let name = line.split_whitespace().next()?;
+    let short = name.rsplit('.').next()?;
+    let mut types = ctx.project.types.get()?.iter().copied();
+    types.find(|t| t.name == short && (name == short || t.namespace == name.rsplit_once('.').map_or("", |(n, _)| n)))
+}
+
+fn templates_not_resolved(ctx: &mut Ctx, node: Node) {
+    if !node.name().and_then(|n| n.text().rsplit('.').next()).is_some_and(|n| n.trim_end_matches("Attribute") == "UIHint") {
+        return;
+    }
+    let Some(e) = node.args().next().and_then(Node::expr).map(Node::unparen) else { return };
+    if !e.is(Kind::StringLiteral) {
+        return;
+    }
+    let Some(name) = ctx.model.constant(e).and_then(Const::as_str) else { return };
+    if name.is_empty() {
+        return;
+    }
+    let file = if name.ends_with(".cshtml") { name.to_string() } else { format!("{name}.cshtml") };
+    let root = &ctx.project.info.dir;
+    let found = std::fs::read_dir(root.join("Views")).into_iter().flatten().flatten().any(|entry| {
+        let dir = entry.path();
+        let dir_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        (dir_name == "editortemplates" || dir_name == "displaytemplates") && dir.join(&file).is_file()
+    });
+    if !found {
+        ctx.report("Mvc.TemplateNotResolved", e.range(), format!("There is no template `{name}`"));
+    }
 }
 
 #[cfg(test)]
