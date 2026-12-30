@@ -16,7 +16,7 @@ fixes under `--fix-suggestions`.
 
 ## Status
 
-**Early.** 1676 of 1708 known rules are implemented. `csharp-lint rules` lists
+**Early.** 1678 of 1708 known rules are implemented. `csharp-lint rules` lists
 all of them and marks the implemented ones; configuring a rule that is not
 implemented prints a warning.
 
