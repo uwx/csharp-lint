@@ -6850,7 +6850,13 @@ fn redundant_caller_expression_arg(ctx: &mut Ctx, node: Node) {
         let Some(target_index) = m.params.iter().position(|p| p.name == target_name.as_str()) else { continue };
         let Some(target_arg) = target_index.checked_sub(offset).and_then(|i| args.get(i)) else { continue };
         let (Some(value), Some(target_expr)) = (arg.expr(), target_arg.expr()) else { continue };
-        if value.is(Kind::StringLiteral) && ctx.model.constant(value) == Some(&cslint_lint::semantic::symbol::Const::Str(target_expr.text().to_string())) {
+        let text = value.text();
+        let same = if value.is(Kind::StringLiteral) {
+            ctx.model.constant(value) == Some(&cslint_lint::semantic::symbol::Const::Str(target_expr.text().to_string()))
+        } else {
+            text.strip_prefix("nameof(").and_then(|s| s.strip_suffix(')')).is_some_and(|s| s.trim() == target_expr.text())
+        };
+        if same {
             ctx.report_fix(
                 "RedundantCallerArgumentExpressionDefaultValue",
                 value,

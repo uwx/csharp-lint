@@ -36,7 +36,14 @@ pub const CHECKS: &[Check] = &[
             "UnusedMemberHierarchy.Global",
             "UnusedMemberHierarchy.Local",
         ],
-        kinds: &[Kind::MethodDeclaration, Kind::PropertyDeclaration, Kind::VariableDeclarator, Kind::ConstructorDeclaration, Kind::EnumMemberDeclaration],
+        kinds: &[
+            Kind::MethodDeclaration,
+            Kind::PropertyDeclaration,
+            Kind::IndexerDeclaration,
+            Kind::VariableDeclarator,
+            Kind::ConstructorDeclaration,
+            Kind::EnumMemberDeclaration,
+        ],
         run: member,
     },
     Check {
@@ -155,6 +162,16 @@ fn hierarchy(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node) {
 }
 
 fn member(ctx: &mut Ctx, node: Node) {
+    if node.is(Kind::IndexerDeclaration) {
+        if let Some(m) = ctx
+            .model
+            .member_at(node)
+            .filter(|m| !m.is_override() && m.explicit_interface.is_none() && m.attributes().is_empty() && ctx.project.implemented(m).is_empty())
+        {
+            init_only(ctx, node, m, suffix(m.access.min(m.container.effective_access())));
+        }
+        return;
+    }
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     // A class nobody derives from is reported as a whole.
     let inherited = ctx.usage.ty(m.container).derived > 0;
@@ -326,7 +343,7 @@ fn member(ctx: &mut Ctx, node: Node) {
 fn init_only(ctx: &mut Ctx, node: Node, m: MemberRef, local: &str) {
     let u = ctx.usage.member(m);
     let bound = ctx.usage.ty(m.container).bound;
-    let blocked = m.is_static() || !m.flags.has(Flags::AUTO) || !ctx.project.info.lang_version.at_least(9);
+    let blocked = m.is_static() || !ctx.project.info.lang_version.at_least(9);
     if blocked || u.late_writes != u.initializer_writes || u.initializer_writes == 0 && !(bound && u.writes == 0) || u.reads == 0 && !bound {
         return;
     }

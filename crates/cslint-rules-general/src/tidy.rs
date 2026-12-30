@@ -430,7 +430,7 @@ fn verbatim_prefix(ctx: &mut Ctx, node: Node) {
     let valid = rest.chars().next().is_some_and(|c| c == '_' || c.is_alphabetic())
         && rest.chars().all(|c| c == '_' || c.is_alphanumeric())
         && Kind::keyword(rest).is_none();
-    if valid && ctx.model.sym(node).is_some() {
+    if valid {
         ctx.report_fix(
             "RedundantVerbatimPrefix",
             node.start()..node.start() + 1,
