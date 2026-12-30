@@ -28,15 +28,15 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// The type is `void (object, EventArgs)`.
-fn is_handler(ctx: &Ctx, ty: Ty) -> bool {
+fn is_handler<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> bool {
     let (Some(d), Some(invoke)) = (ty.def(), ty.def().and_then(|d| d.invoke())) else { return false };
     let [sender, args] = invoke.params else { return false };
-    let args = cslint_lint::semantic::relations::substitute(args.ty, d, ty.args());
-    let sender = cslint_lint::semantic::relations::substitute(sender.ty, d, ty.args());
+    let args = cslint_lint::semantic::relations::substitute(ctx.project.world, args.ty, d, ty.args());
+    let sender = cslint_lint::semantic::relations::substitute(ctx.project.world, sender.ty, d, ty.args());
     invoke.ty.is_void() && sender.is_object() && ctx.project.base_chain(args).any(|b| b.is_named("System", "EventArgs", 0))
 }
 
-fn events(ctx: &mut Ctx, node: Node) {
+fn events<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     if node.is(Kind::DelegateDeclaration) {
         let Some(t) = ctx.model.type_at(node).filter(|t| t.is_externally_visible()) else { return };
@@ -55,7 +55,7 @@ fn events(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn enums(ctx: &mut Ctx, node: Node) {
+fn enums<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node).filter(|t| t.is_externally_visible()), node.name()) else { return };
     let mut values: Vec<i128> = Vec::new();
     let mut reserved = Vec::new();
@@ -83,7 +83,7 @@ fn enums(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn indexer_argument(ctx: &mut Ctx, node: Node) {
+fn indexer_argument<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.is_externally_visible() && !m.is_override() && m.params.len() == 1) else { return };
     let ty = m.params[0].ty;
     let fine = ty.is_type_param()
@@ -120,7 +120,7 @@ fn names_uri(name: &str) -> bool {
     words(name).iter().any(|w| matches!(w.as_str(), "uri" | "url" | "urn"))
 }
 
-fn text_uris(ctx: &mut Ctx, node: Node) {
+fn text_uris<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node).filter(|m| m.is_externally_visible() && !m.is_override()), node.name()) else { return };
     if ctx.project.base_chain(m.container.self_ty()).any(|b| b.is(Special::Attribute)) || !ctx.project.implemented(m).is_empty() {
         return;
@@ -152,7 +152,7 @@ fn text_uris(ctx: &mut Ctx, node: Node) {
 }
 
 /// Adds an overload that takes a `Uri` and forwards to the string version.
-fn uri_overload(ctx: &Ctx, node: Node, m: MemberRef, index: usize) -> Option<Vec<Edit>> {
+fn uri_overload<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, index: usize) -> Option<Vec<Edit>> {
     if !std::ptr::eq(node.file(), ctx.file) || !ctx.project.has_type("System.Uri") {
         return None;
     }
@@ -167,7 +167,7 @@ fn uri_overload(ctx: &Ctx, node: Node, m: MemberRef, index: usize) -> Option<Vec
         return None;
     }
     let list = node.find(Kind::ParameterList)?;
-    let params: Vec<Node> = list.find_all(Kind::Parameter).collect();
+    let params: Vec<Node<'a>> = list.find_all(Kind::Parameter).collect();
     if params.len() != m.params.len() {
         return None;
     }
@@ -207,11 +207,11 @@ fn uri_overload(ctx: &Ctx, node: Node, m: MemberRef, index: usize) -> Option<Vec
     Some(vec![cslint_lint::insert(node.end(), format!("{nl}{indent}{declaration}"))])
 }
 
-fn operator_symmetry(ctx: &mut Ctx, node: Node) {
+fn operator_symmetry<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
-    let ops: Vec<MemberRef> =
+    let ops: Vec<MemberRef<'a>> =
         t.members().all.iter().copied().filter(|m| m.kind == MemberKind::Operator && m.params.len() == 2 && m.ty.special() == Special::Boolean).collect();
-    let name_of = |m: MemberRef| match m.name {
+    let name_of = |m: MemberRef<'a>| match m.name {
         "op_Equality" => "==",
         "op_Inequality" => "!=",
         "op_LessThan" => "<",
@@ -235,7 +235,7 @@ fn operator_symmetry(ctx: &mut Ctx, node: Node) {
                 continue;
             }
             let prefix = ctx.file.slice(decl.start()..keyword.start());
-            let params: Vec<Node> = decl.params().collect();
+            let params: Vec<Node<'a>> = decl.params().collect();
             let Some(a) = params.first().copied().and_then(Node::name).map(Node::text) else { continue };
             let Some(b) = params.get(1).copied().and_then(Node::name).map(Node::text) else { continue };
             let body = match name {
@@ -258,7 +258,7 @@ fn operator_symmetry(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn assembly_attributes(ctx: &mut Ctx, node: Node) {
+fn assembly_attributes<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }
@@ -345,7 +345,7 @@ fn valid_assembly_name(name: &str) -> bool {
     true
 }
 
-fn sealed_protected(ctx: &mut Ctx, node: Node) {
+fn sealed_protected<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.type_at(node).is_some_and(|t| t.is_class() && t.is_sealed()) {
         return;
     }
@@ -360,7 +360,7 @@ fn sealed_protected(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn bases(ctx: &mut Ctx, node: Node) {
+fn bases<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -394,7 +394,7 @@ fn bases(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn dead_conditions(ctx: &mut Ctx, node: Node) {
+fn dead_conditions<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     for c in cslint_lint::values::analyze(ctx.model, node).conditions {
         let equality = c.node.is(Kind::BinaryExpression) && matches!(c.node.op(), "==" | "!=") || c.node.is(Kind::IsPatternExpression);
         if equality && !c.by_contract {
@@ -404,15 +404,15 @@ fn dead_conditions(ctx: &mut Ctx, node: Node) {
 }
 
 /// Only the assembly itself can call the method, and only directly.
-fn is_own(m: MemberRef) -> bool {
+fn is_own<'a>(m: MemberRef<'a>) -> bool {
     !m.is_externally_visible() && !m.is_overridable() && !m.is_override() && !m.is_abstract() && !m.container.is_interface()
 }
 
-fn uses(ctx: &Ctx, sym: Sym, declared: Option<Node>) -> Vec<Node> {
+fn uses<'a>(ctx: &Ctx<'a, '_>, sym: Sym<'a>, declared: Option<Node<'a>>) -> Vec<Node<'a>> {
     ctx.model.nodes().filter(|(n, i)| i.sym == sym && n.is(Kind::Identifier) && Some(*n) != declared).map(|(n, _)| n).collect()
 }
 
-fn read_only_span(ctx: &mut Ctx, node: Node) {
+fn read_only_span<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(local), Some(name)) = (ctx.model.declared(node), node.name()) else { return };
     let span = local.ty.is(Special::Span) || local.ty.is_named("System", "Memory", 1);
     let owner = node.parent().and_then(Node::parent);
@@ -423,7 +423,7 @@ fn read_only_span(ctx: &mut Ctx, node: Node) {
     if !ctx.project.implemented(m).is_empty() {
         return;
     }
-    let reads = |n: &Node| {
+    let reads = |n: &Node<'a>| {
         let whole = n.outer_paren();
         let Some(p) = whole.parent() else { return false };
         match p.kind() {
@@ -453,7 +453,7 @@ fn read_only_span(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn constant_field(ctx: &mut Ctx, node: Node) {
+fn constant_field<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node).filter(|m| m.is_field() && m.is_static() && m.flags.has(Flags::READONLY)), node.name()) else {
         return;
     };
@@ -467,7 +467,7 @@ fn constant_field(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn static_constructor(ctx: &mut Ctx, node: Node) {
+fn static_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.enclosing_type(node).filter(|t| t.is_class() && !t.is_static() && node.has_modifier("static")) else { return };
     let Some(body) = node.body().or_else(|| node.find(Kind::ArrowExpressionClause)) else { return };
     let assigns = body.walk_same_function().any(|n| {
@@ -479,9 +479,9 @@ fn static_constructor(ctx: &mut Ctx, node: Node) {
 }
 
 /// The one type behind all the values, when it is a class that says more than the declared interface.
-fn common_type(ctx: &Ctx, declared: Ty, values: &[Node]) -> Option<Ty> {
-    let mut found: Option<Ty> = None;
-    let mut pending: Vec<Node> = values.to_vec();
+fn common_type<'a>(ctx: &Ctx<'a, '_>, declared: Ty<'a>, values: &[Node<'a>]) -> Option<Ty<'a>> {
+    let mut found: Option<Ty<'a>> = None;
+    let mut pending: Vec<Node<'a>> = values.to_vec();
     while let Some(v) = pending.pop() {
         let v = v.unparen();
         if v.is(Kind::ConditionalExpression) {
@@ -501,7 +501,7 @@ fn common_type(ctx: &Ctx, declared: Ty, values: &[Node]) -> Option<Ty> {
 }
 
 /// A member of the interface itself is called on the value.
-fn calls_interface(ctx: &Ctx, found: &[Node]) -> bool {
+fn calls_interface<'a>(ctx: &Ctx<'a, '_>, found: &[Node<'a>]) -> bool {
     found.iter().any(|n| {
         let whole = access_expression(*n).outer_paren();
         let suppressed = whole.parent().filter(|p| p.is(Kind::PostfixUnaryExpression)).unwrap_or(whole);
@@ -513,7 +513,7 @@ fn calls_interface(ctx: &Ctx, found: &[Node]) -> bool {
     })
 }
 
-fn assigned(found: &[Node]) -> Option<Vec<Node>> {
+fn assigned<'a>(found: &[Node<'a>]) -> Option<Vec<Node<'a>>> {
     let mut values = Vec::new();
     for n in found {
         let whole = access_expression(*n).outer_paren();
@@ -526,7 +526,7 @@ fn assigned(found: &[Node]) -> Option<Vec<Node>> {
     Some(values)
 }
 
-fn concrete_type(ctx: &mut Ctx, node: Node) {
+fn concrete_type<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     let (declared, values, used) = if let Some(l) = ctx.model.declared(node) {
         if l.kind == LocalKind::Parameter {
@@ -565,7 +565,7 @@ fn concrete_type(ctx: &mut Ctx, node: Node) {
             if m.flags.has(Flags::ASYNC) || m.flags.has(Flags::ITERATOR) || node.has_modifier("async") {
                 return;
             }
-            let values: Vec<Node> = if body.is(Kind::Block) {
+            let values: Vec<Node<'a>> = if body.is(Kind::Block) {
                 body.walk_same_function().filter(|n| n.is(Kind::ReturnStatement)).filter_map(Node::expr).collect()
             } else {
                 body.expr().or_else(|| body.first_named()).or(Some(body)).into_iter().collect()
@@ -586,17 +586,17 @@ fn concrete_type(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn report_concrete(ctx: &mut Ctx, name: Node, declared: Ty, values: &[Node]) {
+fn report_concrete<'a>(ctx: &mut Ctx<'a, '_>, name: Node<'a>, declared: Ty<'a>, values: &[Node<'a>]) {
     if !declared.is_interface() {
         return;
     }
     if let Some(ty) = common_type(ctx, declared, values) {
-        ctx.report("CA1859", name, format!("It is always a `{}`; calls on that type are faster", ty.bare().display()));
+        ctx.report("CA1859", name, format!("It is always a `{}`; calls on that type are faster", ty.bare(ctx.project.world).display()));
     }
 }
 
 /// `Match(…).Success`, `Matches(…).Count` and `Parse(…).RootElement` have direct counterparts.
-fn direct_calls(ctx: &mut Ctx, node: Node) {
+fn direct_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(call), Some(name)) = (node.expr().filter(|e| e.is(Kind::InvocationExpression)), node.name()) else { return };
     let Some(m) = ctx.model.call(call).filter(|m| !m.container.is_source()) else { return };
     let Some(access) = call.expr().filter(|e| e.is(Kind::MemberAccessExpression)) else { return };
@@ -632,19 +632,19 @@ fn direct_calls(ctx: &mut Ctx, node: Node) {
     ctx.report_fix(id, node, format!("`{method}` gives the answer directly"), Safety::Safe, edits);
 }
 
-fn is_value_task(ty: Ty) -> bool {
+fn is_value_task<'a>(ty: Ty<'a>) -> bool {
     ty.is(Special::ValueTask) || ty.is(Special::ValueTaskT)
 }
 
 /// A `ValueTask` may only be consumed once, and only when it has finished.
-fn value_tasks(ctx: &mut Ctx, node: Node) {
+fn value_tasks<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !is_value_task(ctx.model.ty(node)) || ctx.model.call(node).is_none() {
         return;
     }
     // `ConfigureAwait` and the like pass the same task on.
     let whole = node.outer_paren();
     let Some(parent) = whole.parent() else { return };
-    let blocked = |access: Node| match access.name().map(Node::text) {
+    let blocked = |access: Node<'a>| match access.name().map(Node::text) {
         Some("Result") => true,
         Some("GetAwaiter") => {
             let result = access.parent().and_then(Node::parent);
@@ -677,8 +677,8 @@ fn value_tasks(ctx: &mut Ctx, node: Node) {
 }
 
 /// Two of the awaits follow each other in one block.
-fn awaited_twice(ctx: &Ctx, sym: Sym, from: Node) -> bool {
-    let awaits: Vec<Node> = uses(ctx, sym, None)
+fn awaited_twice<'a>(ctx: &Ctx<'a, '_>, sym: Sym<'a>, from: Node<'a>) -> bool {
+    let awaits: Vec<Node<'a>> = uses(ctx, sym, None)
         .into_iter()
         .filter(|n| n.start() > from.end())
         .filter(|n| n.outer_paren().parent().is_some_and(|p| p.is(Kind::AwaitExpression)))
@@ -687,15 +687,15 @@ fn awaited_twice(ctx: &Ctx, sym: Sym, from: Node) -> bool {
     awaits.iter().enumerate().any(|(i, a)| awaits[..i].iter().any(|b| a.parent() == b.parent()))
 }
 
-fn unserializable_member(ctx: &mut Ctx, node: Node) {
+fn unserializable_member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let stored = m.is_field() || m.is_property() && m.flags.has(Flags::AUTO);
     if !stored || m.is_static() || m.container.attribute("SerializableAttribute").is_none() || m.attribute("NonSerializedAttribute").is_some() {
         return;
     }
-    let plain = |d: TypeRef| d.is_source() && (d.is_class() || d.is_struct()) && d.attribute("SerializableAttribute").is_none();
+    let plain = |d: TypeRef<'a>| d.is_source() && (d.is_class() || d.is_struct()) && d.attribute("SerializableAttribute").is_none();
     if m.ty.strip_nullable().def().is_some_and(plain) {
-        let message = format!("`{}` is not serializable; mark it, or this member with `[NonSerialized]`", m.ty.bare().display());
+        let message = format!("`{}` is not serializable; mark it, or this member with `[NonSerialized]`", m.ty.bare(ctx.project.world).display());
         let decl = node.parent().and_then(Node::parent).filter(|p| p.is(Kind::FieldDeclaration));
         let edits = decl.map(|d| cslint_rules_base::edits::with_attribute(ctx, d, "System", "NonSerialized")).unwrap_or_default();
         ctx.report_fix("CA2235", name, message, Safety::Suggestion, edits);
@@ -721,13 +721,13 @@ fn is_guid(text: &str) -> bool {
     (shape == [32] || shape == [8, 4, 4, 4, 12]) && parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn attribute_text(ctx: &mut Ctx, node: Node) {
+fn attribute_text<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(owner) = node.parent().and_then(Node::parent) else { return };
     let declared = if owner.is(Kind::FieldDeclaration) { owner.walk().find(|n| n.is(Kind::VariableDeclarator)).unwrap_or(owner) } else { owner };
     let attributes = ctx.model.type_at(declared).map(|t| t.attributes()).or_else(|| ctx.model.member_at(declared).map(|m| m.attributes()));
     let Some(a) = attributes.into_iter().flatten().find(|a| a.decl == Some(node)) else { return };
-    let text = |v: &AttrValue| if let AttrValue::Const(Const::Str(s)) = v { Some(s.clone()) } else { None };
-    let parameters: &[Param] = a.constructor.or_else(|| ctx.model.call(node)).map_or(&[], |c| c.params);
+    let text = |v: &AttrValue<'a>| if let AttrValue::Const(Const::Str(s)) = v { Some(s.clone()) } else { None };
+    let parameters: &[Param<'a>] = a.constructor.or_else(|| ctx.model.call(node)).map_or(&[], |c| c.params);
     let positional = parameters.iter().map(|p| p.name).zip(&a.args);
     let wrong = positional.chain(a.named.iter().map(|(n, v)| (*n, v))).filter_map(|(n, v)| Some((n, text(v)?))).find(|(n, v)| {
         let guid = words(n).iter().any(|w| w == "guid");

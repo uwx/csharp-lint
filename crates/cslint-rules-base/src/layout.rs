@@ -49,7 +49,7 @@ pub const CHECKS: &[Check] = &[
     },
 ];
 
-fn tabs_outside_indent(ctx: &mut Ctx, _: Node) {
+fn tabs_outside_indent<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let text = ctx.file.text.as_str();
     if text.lines().any(|line| line.starts_with('\t')) {
         return;
@@ -67,7 +67,7 @@ fn tabs_outside_indent(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn bad_parens(ctx: &mut Ctx, node: Node) {
+fn bad_parens<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.is_single_line() || !node.parent().is_some_and(|p| p.is(Kind::RecordDeclaration)) {
         return;
     }
@@ -77,12 +77,12 @@ fn bad_parens(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn bad_list(ctx: &mut Ctx, node: Node) {
+fn bad_list<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let enum_list = node.is(Kind::EnumDeclaration);
     if !enum_list && node.is_single_line() {
         return;
     }
-    let commas: Vec<Node> = if enum_list { node.walk().filter(|n| n.is(Kind::Comma)).collect() } else { node.find_all(Kind::Comma).collect() };
+    let commas: Vec<Node<'a>> = if enum_list { node.walk().filter(|n| n.is(Kind::Comma)).collect() } else { node.find_all(Kind::Comma).collect() };
     for comma in commas {
         let Some(next) = comma.next_leaf() else { continue };
         if same_line(ctx, comma, next) {
@@ -92,7 +92,7 @@ fn bad_list(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn bad_linq(ctx: &mut Ctx, node: Node) {
+fn bad_linq<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(into) = node.leaves().find(|l| l.text() == "into") else { return };
     let Some(prev) = into.prev_leaf() else { return };
     if same_line(ctx, prev, into) {
@@ -100,9 +100,9 @@ fn bad_linq(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn multiple_members(ctx: &mut Ctx, node: Node) {
+fn multiple_members<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let body = node.body().unwrap_or(node);
-    let members: Vec<Node> = body.named().filter(|n| n.is_named() && !n.is_any(&[Kind::AttributeList, Kind::Modifier])).collect();
+    let members: Vec<Node<'a>> = body.named().filter(|n| n.is_named() && !n.is_any(&[Kind::AttributeList, Kind::Modifier])).collect();
     for pair in members.windows(2) {
         if pair[0].line() == pair[1].line() {
             ctx.report("MultipleTypeMembersOnOneLine", pair[1].first_leaf().range(), "Put each type member on its own line");
@@ -110,7 +110,7 @@ fn multiple_members(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn complexity_overflow(ctx: &mut Ctx, node: Node) {
+fn complexity_overflow<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(body) = node.body() else { return };
     let branches = body
         .walk()
@@ -133,16 +133,16 @@ fn complexity_overflow(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn covers(ctx: &Ctx, what: &str) -> bool {
+fn covers<'a>(ctx: &Ctx<'a, '_>, what: &str) -> bool {
     ctx.option("csharp_new_line_before_open_brace").is_none_or(|v| v.split(',').map(str::trim).any(|v| v == "all" || v == what))
 }
 
-fn same_line(ctx: &Ctx, a: Node, b: Node) -> bool {
+fn same_line<'a>(ctx: &Ctx<'a, '_>, a: Node<'a>, b: Node<'a>) -> bool {
     !ctx.file.slice(a.end()..b.start()).contains('\n')
 }
 
 /// The space between two tokens, or the start of the second.
-fn gap(ctx: &Ctx, a: Node, b: Node) -> Range<u32> {
+fn gap<'a>(ctx: &Ctx<'a, '_>, a: Node<'a>, b: Node<'a>) -> Range<u32> {
     let space = ctx.file.slice(a.end()..b.start());
     let blank = (space.len() - space.trim_end_matches([' ', '\t']).len()) as u32;
     if blank == 0 { b.start()..b.start() + 1 } else { b.start() - blank..b.start() }
@@ -150,7 +150,7 @@ fn gap(ctx: &Ctx, a: Node, b: Node) -> Range<u32> {
 
 /// Reports a token that should start a line. It is moved there with the indentation of `guide`,
 /// a token that starts its own line already.
-pub fn own_line(ctx: &mut Ctx, id: &'static str, a: Node, b: Node, guide: Option<Node>) {
+pub fn own_line<'a>(ctx: &mut Ctx<'a, '_>, id: &'static str, a: Node<'a>, b: Node<'a>, guide: Option<Node<'a>>) {
     let message = "This belongs on a line of its own";
     let at = gap(ctx, a, b);
     let indent = guide.and_then(|g| {
@@ -167,7 +167,7 @@ pub fn own_line(ctx: &mut Ctx, id: &'static str, a: Node, b: Node, guide: Option
 }
 
 /// `[Long(1)] int a` in a list of parameters that takes several lines.
-fn parameter_attributes(ctx: &mut Ctx, node: Node) {
+fn parameter_attributes<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(last) = node.find_all(Kind::AttributeList).last() else { return };
     let long = last.end() - last.start() > LONGEST_INLINE_ATTRIBUTE;
     if let Some(next) = last.last_leaf().next_leaf().filter(|n| long && same_line(ctx, last.last_leaf(), *n)) {
@@ -178,7 +178,7 @@ fn parameter_attributes(ctx: &mut Ctx, node: Node) {
 }
 
 /// `x = [` with its elements below, and `[a,` or `b]` in a collection of several lines.
-fn brackets(ctx: &mut Ctx, node: Node) {
+fn brackets<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (open, close) = (node.first_leaf(), node.last_leaf());
     if same_line(ctx, open, close) || !close.is(Kind::RBracket) {
         return;
@@ -194,7 +194,7 @@ fn brackets(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn braces(ctx: &mut Ctx, node: Node) {
+fn braces<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(open), Some(close)) = (node.find(Kind::LBrace), node.find(Kind::RBrace)) else { return };
     let Some(owner) = node.parent() else { return };
     let single = same_line(ctx, open, close);
@@ -236,7 +236,7 @@ fn braces(ctx: &mut Ctx, node: Node) {
         return;
     }
     if bodies {
-        let accessors: Vec<Node> = node.named().collect();
+        let accessors: Vec<Node<'a>> = node.named().collect();
         for pair in accessors.windows(2) {
             let (a, b) = (pair[0].last_leaf(), pair[1].first_leaf());
             if same_line(ctx, a, b) {
@@ -270,7 +270,7 @@ impl Lines<'_> {
 }
 
 /// The first line of a node with its documentation. Other comments belong to what is above them.
-fn first_line(ctx: &Ctx, node: Node, lines: &Lines) -> u32 {
+fn first_line<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, lines: &Lines<'a>) -> u32 {
     let mut line = ctx.file.line_col(node.start()).0;
     while line > 0 && lines.text[line as usize - 1].trim_start().starts_with("///") {
         line -= 1;
@@ -278,7 +278,7 @@ fn first_line(ctx: &Ctx, node: Node, lines: &Lines) -> u32 {
     line
 }
 
-fn blank_lines(ctx: &mut Ctx, root: Node) {
+fn blank_lines<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     let lines = Lines { text: ctx.file.text.split('\n').collect() };
     let line_of = |at: u32| ctx.file.line_col(at).0;
     // What stands at the start of a line, for the position of a finding.
@@ -295,7 +295,7 @@ fn blank_lines(ctx: &mut Ctx, root: Node) {
         found.push(("MissingBlankLines", place(line), Edit { range: at..at, text: newline.into() }, "A blank line belongs above this one"));
     };
     for node in root.walk() {
-        let children: Vec<Node> = match node.kind() {
+        let children: Vec<Node<'a>> = match node.kind() {
             Kind::Block | Kind::SwitchSection => node.named().filter(|n| !n.is_any(&[Kind::CaseLabel, Kind::DefaultLabel])).collect(),
             Kind::DeclarationList | Kind::CompilationUnit | Kind::EnumDeclaration | Kind::FileScopedNamespaceDeclaration => {
                 node.named().filter(|n| n.kind().is_member_declaration() || n.kind().is_type_declaration() || is_namespace_part(*n)).collect()
@@ -404,12 +404,12 @@ fn blank_lines(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn is_namespace_part(n: Node) -> bool {
+fn is_namespace_part<'a>(n: Node<'a>) -> bool {
     n.is_any(&[Kind::UsingDirective, Kind::AttributeList, Kind::NamespaceDeclaration, Kind::FileScopedNamespaceDeclaration, Kind::EnumMemberDeclaration])
 }
 
 /// A statement that ends with a block of its own.
-fn is_block_statement(n: Node) -> bool {
+fn is_block_statement<'a>(n: Node<'a>) -> bool {
     let control = [
         Kind::IfStatement,
         Kind::ForStatement,
@@ -437,23 +437,23 @@ fn is_block_statement(n: Node) -> bool {
 }
 
 /// Whether two declarations need a blank line between them.
-fn apart(ctx: &Ctx, a: Node, b: Node, lines: &Lines) -> bool {
-    let using = |n: Node| n.is(Kind::UsingDirective);
+fn apart<'a>(ctx: &Ctx<'a, '_>, a: Node<'a>, b: Node<'a>, lines: &Lines<'a>) -> bool {
+    let using = |n: Node<'a>| n.is(Kind::UsingDirective);
     if using(a) || using(b) {
         return using(a) != using(b);
     }
     if a.is(Kind::AttributeList) && b.is(Kind::AttributeList) {
         return false;
     }
-    let types = |n: Node| n.kind().is_type_declaration() || n.is_any(&[Kind::DelegateDeclaration, Kind::NamespaceDeclaration]);
+    let types = |n: Node<'a>| n.kind().is_type_declaration() || n.is_any(&[Kind::DelegateDeclaration, Kind::NamespaceDeclaration]);
     // Members on one line may be grouped. A comment below a member counts as part of it.
-    let commented = |n: Node| {
+    let commented = |n: Node<'a>| {
         let below = ctx.file.line_col(n.end()).0 as usize + 1;
         lines.text.get(below).is_some_and(|l| {
             l.trim_start().starts_with("//") && !l.trim_start().starts_with("///") || l.trim_start().starts_with("/*") && !l.trim_start().starts_with("/**")
         })
     };
-    let large = |n: Node| types(n) || commented(n) || first_line(ctx, n, lines) != ctx.file.line_col(n.end()).0;
+    let large = |n: Node<'a>| types(n) || commented(n) || first_line(ctx, n, lines) != ctx.file.line_col(n.end()).0;
     let below = lines.text[ctx.file.line_col(a.end()).0 as usize + 1].trim_start();
     if below.starts_with("/**") {
         return true;
@@ -468,7 +468,7 @@ fn apart(ctx: &Ctx, a: Node, b: Node, lines: &Lines) -> bool {
 const LONGEST_INLINE_ATTRIBUTE: u32 = 38;
 
 /// `} while (…);` and attributes of fields stay on the line before.
-fn joined_lines(ctx: &mut Ctx, node: Node) {
+fn joined_lines<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.is(Kind::CompilationUnit) {
         let first = node.first_leaf();
         let start = u32::from(ctx.file.text.starts_with('\u{feff}')) * 3;

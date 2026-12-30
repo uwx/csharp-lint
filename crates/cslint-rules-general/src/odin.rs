@@ -26,7 +26,7 @@ const LAYOUT_ATTRIBUTES: &[(&str, &str)] = &[
     ("ShowIfGroup", "path"),
 ];
 
-fn layout_param(attr: &Attr) -> Option<&'static str> {
+fn layout_param<'a>(attr: &Attr<'a>) -> Option<&'static str> {
     let d = attr.ty.def()?;
     if d.namespace != "Sirenix.OdinInspector" {
         return None;
@@ -35,15 +35,15 @@ fn layout_param(attr: &Attr) -> Option<&'static str> {
     LAYOUT_ATTRIBUTES.iter().find(|(n, _)| *n == name).map(|(_, param)| *param)
 }
 
-fn has_odin(ctx: &Ctx) -> bool {
+fn has_odin<'a>(ctx: &Ctx<'a, '_>) -> bool {
     ctx.project.namespace("Sirenix.OdinInspector").is_some()
         || LAYOUT_ATTRIBUTES.iter().any(|(name, _)| ctx.project.find_type("Sirenix.OdinInspector", &format!("{name}Attribute"), 0).is_some())
 }
 
-fn constructor_param(attr: &Attr, param: &str) -> Option<(usize, bool)> {
+fn constructor_param<'a>(attr: &Attr<'a>, param: &str) -> Option<(usize, bool)> {
     let d = attr.ty.def()?;
     let positional = attr.args.len();
-    let ctors: Vec<MemberRef> = d.members().named(".ctor").to_vec();
+    let ctors: Vec<MemberRef<'a>> = d.members().named(".ctor").to_vec();
     let mut best: Option<(usize, bool)> = None;
     for ctor in ctors {
         let Some(index) = ctor.params.iter().position(|p| p.name == param) else { continue };
@@ -59,7 +59,7 @@ fn constructor_param(attr: &Attr, param: &str) -> Option<(usize, bool)> {
     best
 }
 
-fn attr_string(attr: &Attr, param: &str) -> Option<(String, bool)> {
+fn attr_string<'a>(attr: &Attr<'a>, param: &str) -> Option<(String, bool)> {
     // Returns the string and whether it came from a positional constructor argument.
     if let Some((index, _)) = constructor_param(attr, param) {
         if let Some(value) = attr.args.get(index) {
@@ -75,7 +75,7 @@ fn attr_string(attr: &Attr, param: &str) -> Option<(String, bool)> {
     None
 }
 
-fn base_group_path(attr: &Attr, param: &str) -> Option<String> {
+fn base_group_path<'a>(attr: &Attr<'a>, param: &str) -> Option<String> {
     let d = attr.ty.def()?;
     let name = d.name.strip_suffix("Attribute").unwrap_or(d.name);
     if let Some((value, _)) = attr_string(attr, param) {
@@ -87,7 +87,7 @@ fn base_group_path(attr: &Attr, param: &str) -> Option<String> {
     None
 }
 
-fn major_group_path(attr: &Attr, param: &str) -> Option<String> {
+fn major_group_path<'a>(attr: &Attr<'a>, param: &str) -> Option<String> {
     let base = base_group_path(attr, param)?;
     let d = attr.ty.def()?;
     let name = d.name.strip_suffix("Attribute").unwrap_or(d.name);
@@ -98,9 +98,9 @@ fn major_group_path(attr: &Attr, param: &str) -> Option<String> {
     Some(base)
 }
 
-fn arg_node(attr: &Attr, param: &str, positional: bool) -> Option<Node> {
+fn arg_node<'a>(attr: &Attr<'a>, param: &str, positional: bool) -> Option<Node<'a>> {
     let decl = attr.decl?;
-    let args: Vec<Node> = decl.args().collect();
+    let args: Vec<Node<'a>> = decl.args().collect();
     if positional {
         let index = constructor_param(attr, param)?.0;
         let arg = args.iter().filter(|a| a.name().is_none()).nth(index)?;
@@ -111,23 +111,23 @@ fn arg_node(attr: &Attr, param: &str, positional: bool) -> Option<Node> {
     }
 }
 
-fn attr_value_node(attr: &Attr, param: &str) -> Option<Node> {
+fn attr_value_node<'a>(attr: &Attr<'a>, param: &str) -> Option<Node<'a>> {
     let (_, positional) = attr_string(attr, param)?;
     arg_node(attr, param, positional)
 }
 
-fn attr_name_node(attr: &Attr) -> Option<Node> {
+fn attr_name_node<'a>(attr: &Attr<'a>) -> Option<Node<'a>> {
     let decl = attr.decl?;
     decl.name().or(Some(decl))
 }
 
-struct Member {
-    key: Node,
-    name: Node,
-    attrs: Vec<&'static Attr>,
+struct Member<'a> {
+    key: Node<'a>,
+    name: Node<'a>,
+    attrs: Vec<&'a Attr<'a>>,
 }
 
-fn member_name(node: Node) -> Option<Node> {
+fn member_name<'a>(node: Node<'a>) -> Option<Node<'a>> {
     if let Some(n) = node.name() {
         return Some(n);
     }
@@ -136,7 +136,7 @@ fn member_name(node: Node) -> Option<Node> {
     declarator.name()
 }
 
-fn collect_members(ctx: &Ctx, node: Node) -> Vec<Member> {
+fn collect_members<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Vec<Member<'a>> {
     let Some(body) = node.child(Field::Body) else { return Vec::new() };
     let mut out = Vec::new();
     for member in body.named() {
@@ -150,12 +150,12 @@ fn collect_members(ctx: &Ctx, node: Node) -> Vec<Member> {
             ctx.model.member_at(member)
         };
         let Some(symbol) = symbol else { continue };
-        let attrs: Vec<&'static Attr> = symbol
+        let attrs: Vec<&'a Attr<'a>> = symbol
             .attributes()
             .iter()
             .filter(|a| a.decl.is_some_and(|d| std::ptr::eq(d.file(), node.file()) && d.start() >= member.start() && d.end() <= member.end()))
             .collect();
-        let layout: Vec<&'static Attr> = attrs.into_iter().filter(|a| layout_param(a).is_some()).collect();
+        let layout: Vec<&'a Attr<'a>> = attrs.into_iter().filter(|a| layout_param(a).is_some()).collect();
         if layout.is_empty() {
             continue;
         }
@@ -175,15 +175,15 @@ fn collect_members(ctx: &Ctx, node: Node) -> Vec<Member> {
     out
 }
 
-fn attr_type(attr: &Attr) -> Option<TypeRef> {
+fn attr_type<'a>(attr: &Attr<'a>) -> Option<TypeRef<'a>> {
     attr.ty.def()
 }
 
-fn expected_short_name(t: TypeRef) -> &'static str {
+fn expected_short_name<'a>(t: TypeRef<'a>) -> &'a str {
     t.name.strip_suffix("Attribute").unwrap_or(t.name)
 }
 
-fn groups(ctx: &mut Ctx, node: Node) {
+fn groups<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !has_odin(ctx) {
         return;
     }
@@ -193,9 +193,9 @@ fn groups(ctx: &mut Ctx, node: Node) {
     }
 
     let mut trie: FxHashSet<String> = FxHashSet::default();
-    let mut existing: FxHashMap<String, TypeRef> = FxHashMap::default();
-    let mut origin: FxHashMap<String, Node> = FxHashMap::default();
-    let mut conflicting: FxHashSet<Node> = FxHashSet::default();
+    let mut existing: FxHashMap<String, TypeRef<'a>> = FxHashMap::default();
+    let mut origin: FxHashMap<String, Node<'a>> = FxHashMap::default();
+    let mut conflicting: FxHashSet<Node<'a>> = FxHashSet::default();
 
     for member in &members {
         for attr in &member.attrs {

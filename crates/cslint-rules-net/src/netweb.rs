@@ -36,11 +36,11 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA5368"], kinds: &[Kind::ClassDeclaration], run: pages },
 ];
 
-fn created(e: Option<Node>) -> Option<Node> {
+fn created<'a>(e: Option<Node<'a>>) -> Option<Node<'a>> {
     e.map(Node::unparen).filter(|e| e.is_any(CREATIONS))
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let target = receiver(node);
     match (m.container.namespace, m.container.name, m.name) {
@@ -98,13 +98,13 @@ fn calls(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether the resolver is, or may be, a `SimpleTypeResolver`.
-fn may_resolve_all(ctx: &Ctx, e: Node) -> bool {
-    let simple = |e: Node| ctx.model.ty(e).is_named("System.Web.Script.Serialization", "SimpleTypeResolver", 0);
+fn may_resolve_all<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> bool {
+    let simple = |e: Node<'a>| ctx.model.ty(e).is_named("System.Web.Script.Serialization", "SimpleTypeResolver", 0);
     if simple(e) {
         return true;
     }
     let Some(local) = local_of(ctx, e) else { return false };
-    let assigned = |(n, i): (Node, &cslint_lint::semantic::bind::Info)| {
+    let assigned = |(n, i): (Node<'a>, &cslint_lint::semantic::bind::Info<'a>)| {
         let target = n.parent().filter(|p| i.sym == Sym::Local(local) && p.is(Kind::AssignmentExpression) && p.left() == Some(n));
         target.and_then(Node::right).is_some_and(simple)
     };
@@ -112,14 +112,14 @@ fn may_resolve_all(ctx: &Ctx, e: Node) -> bool {
 }
 
 /// Whether request data reaches the value, through variables, text functions and arguments in this file.
-fn is_input(ctx: &Ctx, e: Node, depth: u8) -> bool {
+fn is_input<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>, depth: u8) -> bool {
     let e = e.unparen();
-    let request = |s: Node| matches!(ctx.model.ty(s).def().map(|d| (d.namespace, d.name)), Some(("System.Web", "HttpRequest" | "HttpRequestBase")));
+    let request = |s: Node<'a>| matches!(ctx.model.ty(s).def().map(|d| (d.namespace, d.name)), Some(("System.Web", "HttpRequest" | "HttpRequestBase")));
     // Numbers and dates carry no markup or commands.
     if depth == 0 || ctx.model.ty(e).is_value_type() {
         return false;
     }
-    let next = |e: Node| is_input(ctx, e, depth - 1);
+    let next = |e: Node<'a>| is_input(ctx, e, depth - 1);
     match e.kind() {
         Kind::MemberAccessExpression | Kind::ElementAccessExpression => {
             let Some(source) = e.expr() else { return false };
@@ -168,7 +168,7 @@ fn is_input(ctx: &Ctx, e: Node, depth: u8) -> bool {
 const DEPTH: u8 = 6;
 
 /// Text or details of an exception.
-fn is_error_text(ctx: &Ctx, e: Node) -> bool {
+fn is_error_text<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> bool {
     let e = e.unparen();
     let source = match e.kind() {
         Kind::MemberAccessExpression if e.name().is_some_and(|n| matches!(n.text(), "Message" | "StackTrace")) => e.expr(),
@@ -183,7 +183,7 @@ const XPATH: &str = "The request can change this query; check the input first";
 const LDAP: &str = "The request can change this directory query; check the input first";
 const SQL: &str = "The request can change this query; use parameters";
 
-fn injections(ctx: &mut Ctx, node: Node) {
+fn injections<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let owner = (m.container.namespace, m.container.name);
     let first = m.params.first().map_or("", |p| p.name);
@@ -217,7 +217,7 @@ fn injections(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn injected_properties(ctx: &mut Ctx, node: Node) {
+fn injected_properties<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     let Some(m) = ctx.model.member(left).filter(|m| m.is_property()) else { return };
     let command = || ctx.project.implements(m.container.self_ty(), "System.Data", "IDbCommand", 0).is_some();
@@ -233,7 +233,7 @@ fn injected_properties(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn storage_signatures(ctx: &mut Ctx, node: Node) {
+fn storage_signatures<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.name == "GetSharedAccessSignature" && m.container.namespace.starts_with("Microsoft.WindowsAzure.Storage"))
     else {
         return;
@@ -253,9 +253,9 @@ fn storage_signatures(ctx: &mut Ctx, node: Node) {
 }
 
 /// ASP.NET Core controllers in a file that knows about antiforgery tokens.
-fn core_actions(ctx: &mut Ctx, node: Node) {
+fn core_actions<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
-    let mvc = |a: &cslint_lint::semantic::symbol::Attr| a.ty.def().filter(|d| d.namespace == "Microsoft.AspNetCore.Mvc").map(|d| d.name);
+    let mvc = |a: &cslint_lint::semantic::symbol::Attr<'a>| a.ty.def().filter(|d| d.namespace == "Microsoft.AspNetCore.Mvc").map(|d| d.name);
     let checks = |n: &str| matches!(n, "ValidateAntiForgeryTokenAttribute" | "AutoValidateAntiforgeryTokenAttribute");
     let Some(controller) =
         ctx.project.base_chain(t.self_ty()).find(|b| b.is_named("Microsoft.AspNetCore.Mvc", "Controller", 0) && !b.def().is_some_and(|d| d.is_source()))
@@ -291,7 +291,7 @@ fn core_actions(ctx: &mut Ctx, node: Node) {
 }
 
 /// XML readers of .NET Framework that follow external references. Later versions are safe by default.
-fn framework_xml(ctx: &mut Ctx, node: Node) {
+fn framework_xml<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let tfm = &ctx.project.info.target_framework;
     if !tfm.starts_with("net4") && !tfm.starts_with("v4") {
         return;
@@ -312,7 +312,7 @@ fn framework_xml(ctx: &mut Ctx, node: Node) {
         ("System.Xml.XPath", _) => m.container.name == "XPathDocument" && node.is_any(CREATIONS),
         ("System.Xml", _) if m.container.name == "XmlTextReader" && node.is_any(CREATIONS) => {
             let local = node.parent().and_then(|p| ctx.model.declared(p));
-            let safe = |property: &str, fits: &dyn Fn(Node) -> bool| match local {
+            let safe = |property: &str, fits: &dyn Fn(Node<'a>) -> bool| match local {
                 Some(l) => stored(ctx, l, property, node.ancestors().last().unwrap_or(node).last_leaf()).last().is_some_and(|v| fits(*v)),
                 None => node
                     .child(Field::Initializer)
@@ -331,7 +331,7 @@ fn framework_xml(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn framework_xml_property(ctx: &mut Ctx, node: Node, message: &str) {
+fn framework_xml_property<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, message: &str) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     let Some(m) = ctx.model.member(left).filter(|m| m.is_property()) else { return };
     let nothing = ctx.model.constant(right) == Some(&Const::Null);
@@ -351,7 +351,7 @@ fn framework_xml_property(ctx: &mut Ctx, node: Node, message: &str) {
 }
 
 /// A document class whose constructor leaves the resolver in place.
-fn framework_documents(ctx: &mut Ctx, node: Node) {
+fn framework_documents<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let tfm = &ctx.project.info.target_framework;
     let Some(name) = node.name().filter(|_| tfm.starts_with("net4") || tfm.starts_with("v4")) else { return };
     let Some(t) = ctx.model.enclosing_type(node) else { return };
@@ -367,22 +367,22 @@ fn framework_documents(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_json(ty: Ty, name: &str) -> bool {
+fn is_json<'a>(ty: Ty<'a>, name: &str) -> bool {
     ty.is_named("Newtonsoft.Json", name, 0)
 }
 
-fn type_names(ctx: &mut Ctx, node: Node) {
+fn type_names<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if is_json(ctx.model.ty(node), "TypeNameHandling") && ctx.model.constant(node).and_then(Const::as_int).is_some_and(|v| v != 0) {
         ctx.report("CA2326", node, "With this the data chooses which types are created");
     }
 }
 
 /// Settings that leave the place where they are made without a binder.
-fn shared_settings(ctx: &mut Ctx, node: Node) {
+fn shared_settings<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !is_json(ctx.model.ty(node), "JsonSerializerSettings") {
         return;
     }
-    let set: Vec<(Node, Node)> =
+    let set: Vec<(Node<'a>, Node<'a>)> =
         node.child(Field::Initializer).into_iter().flat_map(|i| i.find_all(Kind::AssignmentExpression)).filter_map(|a| Some((a.left()?, a.right()?))).collect();
     let open = set.iter().any(|(l, r)| l.text() == "TypeNameHandling" && ctx.model.constant(*r).and_then(Const::as_int).is_some_and(|v| v != 0));
     if !open || set.iter().any(|(l, _)| matches!(l.text(), "Binder" | "SerializationBinder")) {
@@ -399,7 +399,7 @@ fn shared_settings(ctx: &mut Ctx, node: Node) {
     ctx.report("CA2327", at..node.end(), "The data chooses which types are created; set a binder or `TypeNameHandling.None`");
 }
 
-fn assignments(ctx: &mut Ctx, node: Node) {
+fn assignments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     let Some(m) = ctx.model.member(left).filter(|m| m.is_property()) else { return };
     let off = ctx.model.constant(right) == Some(&Const::Bool(false));
@@ -414,7 +414,7 @@ fn assignments(ctx: &mut Ctx, node: Node) {
             "RequireExpirationTime" | "ValidateAudience" | "ValidateIssuer" | "ValidateLifetime",
         ) if off => ctx.report("CA5404", node, "This accepts tokens that were not meant to be valid here"),
         ("Microsoft.IdentityModel.Tokens", "TokenValidationParameters", "AudienceValidator" | "LifetimeValidator") => {
-            let yes = |b: Node| single_result(b).and_then(|e| ctx.model.constant(e)) == Some(&Const::Bool(true));
+            let yes = |b: Node<'a>| single_result(b).and_then(|e| ctx.model.constant(e)) == Some(&Const::Bool(true));
             let body = if right.unparen().kind().is_lambda() {
                 right.unparen().body()
             } else {
@@ -432,7 +432,7 @@ fn assignments(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn pages(ctx: &mut Ctx, node: Node) {
+fn pages<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node)
         || !ctx.project.base_chain(t.self_ty()).any(|b| b.is_named("System.Web.UI", "Page", 0) && b.def() != Some(t))
@@ -449,7 +449,7 @@ fn pages(ctx: &mut Ctx, node: Node) {
 }
 
 /// The `HttpVerbs` an MVC action answers to: GET 1, POST 2, PUT 4, DELETE 8, PATCH 32.
-fn verbs(m: MemberRef) -> Option<i128> {
+fn verbs<'a>(m: MemberRef<'a>) -> Option<i128> {
     let mut found = None;
     for a in m.attributes() {
         let Some(d) = a.ty.def().filter(|d| d.namespace == "System.Web.Mvc") else { continue };
@@ -467,13 +467,13 @@ fn verbs(m: MemberRef) -> Option<i128> {
     found
 }
 
-fn actions(ctx: &mut Ctx, node: Node) {
+fn actions<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let controller = ctx.project.base_chain(m.container.self_ty()).any(|b| b.is_named("System.Web.Mvc", "Controller", 0));
     if !controller || m.access != Access::Public || m.is_static() {
         return;
     }
-    let unchecked = |a: &cslint_lint::semantic::symbol::Attr| {
+    let unchecked = |a: &cslint_lint::semantic::symbol::Attr<'a>| {
         a.ty.def().is_some_and(|d| d.is_named("System.Web.Mvc", "ValidateInputAttribute")) && a.const_arg(0) == Some(&Const::Bool(false))
     };
     if m.attributes().iter().any(unchecked) {

@@ -88,18 +88,18 @@ pub struct Segment<'a> {
 pub struct Template<'a> {
     pub text: &'a str,
     /// The literal in the file, and where its text starts.
-    pub literal: Node,
+    pub literal: Node<'a>,
     pub start: u32,
     pub segments: Vec<Segment<'a>>,
-    pub errors: Vec<(Range<usize>, &'static str)>,
+    pub errors: Vec<(Range<usize>, &'a str)>,
 }
 
-impl Template<'_> {
+impl<'a> Template<'a> {
     pub fn place(&self, r: &Range<usize>) -> Range<u32> {
         self.start + r.start as u32..self.start + r.end as u32
     }
 
-    pub fn parameters(&self) -> impl Iterator<Item = &Parameter<'_>> {
+    pub fn parameters(&self) -> impl Iterator<Item = &Parameter<'a>> {
         self.segments.iter().flat_map(|s| &s.parameters)
     }
 
@@ -108,7 +108,7 @@ impl Template<'_> {
     }
 }
 
-pub fn parse(literal: Node) -> Option<Template<'static>> {
+pub fn parse<'a>(literal: Node<'a>) -> Option<Template<'a>> {
     let source = literal.text();
     let prefix = if source.starts_with("@\"") { 2 } else { 1 };
     // Raw literals start with more quotes; they are rare for routes.
@@ -170,7 +170,7 @@ fn parameter_end(bytes: &[u8], mut i: usize) -> Option<usize> {
     None
 }
 
-fn parameter(text: &'static str, range: Range<usize>, inner: Range<usize>) -> Parameter<'static> {
+fn parameter<'a>(text: &'a str, range: Range<usize>, inner: Range<usize>) -> Parameter<'a> {
     let mut start = inner.start;
     let stars = text[inner.clone()].len() - text[inner.clone()].trim_start_matches('*').len();
     start += stars;
@@ -228,7 +228,7 @@ fn is_known(name: &str) -> bool {
     constraint_type(name).is_some() || matches!(name, "minlength" | "maxlength" | "length" | "alpha" | "regex" | "required" | "file" | "nonfile" | "exists")
 }
 
-fn constraint_for(ty: Ty) -> Option<&'static str> {
+fn constraint_for<'a>(ty: Ty<'a>) -> Option<&'static str> {
     let ty = ty.strip_nullable();
     let d = ty.def().filter(|d| d.namespace == "System")?;
     Some(match d.name {
@@ -245,14 +245,14 @@ fn constraint_for(ty: Ty) -> Option<&'static str> {
 }
 
 /// A parameter of the action or handler.
-struct Input {
-    name: &'static str,
-    ty: Ty,
-    at: Option<Node>,
+struct Input<'a> {
+    name: &'a str,
+    ty: Ty<'a>,
+    at: Option<Node<'a>>,
 }
 
 /// Reports everything that only needs the template, and what it says about the inputs.
-fn check(ctx: &mut Ctx, t: &Template, inputs: Option<&[Input]>, minimal: bool) {
+fn check<'a>(ctx: &mut Ctx<'a, '_>, t: &Template<'a>, inputs: Option<&[Input<'a>]>, minimal: bool) {
     const RT: &str = "RouteTemplates.";
     let mut found: Vec<(&str, Range<u32>, String)> = Vec::new();
     for (r, message) in &t.errors {
@@ -328,10 +328,10 @@ fn check(ctx: &mut Ctx, t: &Template, inputs: Option<&[Input]>, minimal: bool) {
     }
 }
 
-fn custom_constraint(ctx: &Ctx, name: &str) -> Option<TypeRef> {
+fn custom_constraint<'a>(ctx: &Ctx<'a, '_>, name: &str) -> Option<TypeRef<'a>> {
     let wanted = format!("{name}RouteConstraint");
     let mut types = ctx.project.types.get()?.iter().copied();
-    let constraint = |t: &TypeRef| {
+    let constraint = |t: &TypeRef<'a>| {
         ctx.project
             .base_chain(t.self_ty())
             .any(|b| b.def().is_some_and(|d| d.interfaces().iter().any(|i| i.is_named("Microsoft.AspNetCore.Routing", "IRouteConstraint", 0))))
@@ -339,7 +339,7 @@ fn custom_constraint(ctx: &Ctx, name: &str) -> Option<TypeRef> {
     types.find(|t| t.name.eq_ignore_ascii_case(&wanted) && constraint(t))
 }
 
-fn constraint(ctx: &Ctx, t: &Template, c: &Constraint, found: &mut Vec<(&'static str, Range<u32>, String)>) {
+fn constraint<'a>(ctx: &Ctx<'a, '_>, t: &Template<'a>, c: &Constraint<'a>, found: &mut Vec<(&'static str, Range<u32>, String)>) {
     if c.range.is_empty() {
         return;
     }
@@ -389,32 +389,32 @@ fn constraint(ctx: &Ctx, t: &Template, c: &Constraint, found: &mut Vec<(&'static
     }
 }
 
-pub fn is_controller(ctx: &Ctx, t: TypeRef) -> bool {
+pub fn is_controller<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
     ctx.project.base_chain(t.self_ty()).skip(1).any(|b| b.is_named("Microsoft.AspNetCore.Mvc", "ControllerBase", 0))
 }
 
 /// The template literals among the attributes of a declaration.
-fn templates(attributes: &[cslint_lint::semantic::symbol::Attr]) -> Vec<Template<'static>> {
-    let provider = |a: &&cslint_lint::semantic::symbol::Attr| {
+fn templates<'a>(attributes: &[cslint_lint::semantic::symbol::Attr<'a>]) -> Vec<Template<'a>> {
+    let provider = |a: &&cslint_lint::semantic::symbol::Attr<'a>| {
         a.ty.def().is_some_and(|d| {
             d.namespace == "Microsoft.AspNetCore.Mvc" && (d.name == "RouteAttribute" || d.name.starts_with("Http") && d.name != "HttpMethodAttribute")
         })
     };
-    let first = |a: &cslint_lint::semantic::symbol::Attr| a.decl?.args().find(|x| x.name().is_none())?.expr();
+    let first = |a: &cslint_lint::semantic::symbol::Attr<'a>| a.decl?.args().find(|x| x.name().is_none())?.expr();
     attributes.iter().filter(provider).filter_map(first).filter_map(|e| parse(e.unparen())).collect()
 }
 
-fn inputs(m: MemberRef) -> Vec<Input> {
+fn inputs<'a>(m: MemberRef<'a>) -> Vec<Input<'a>> {
     m.params.iter().map(|p| Input { name: p.name, ty: p.ty, at: p.decl }).collect()
 }
 
-fn actions(t: TypeRef) -> Vec<MemberRef> {
+fn actions<'a>(t: TypeRef<'a>) -> Vec<MemberRef<'a>> {
     let action =
-        |m: &MemberRef| m.is_method() && m.access == Access::Public && !m.is_static() && !m.is_override() && m.attribute("NonActionAttribute").is_none();
+        |m: &MemberRef<'a>| m.is_method() && m.access == Access::Public && !m.is_static() && !m.is_override() && m.attribute("NonActionAttribute").is_none();
     t.members().all.iter().map(|m| &**m).filter(action).collect()
 }
 
-fn controllers(ctx: &mut Ctx, node: Node) {
+fn controllers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
     let actions = actions(t);
     let own = templates(t.attributes());
@@ -436,7 +436,7 @@ fn controllers(ctx: &mut Ctx, node: Node) {
         check(ctx, r, None, false);
         tokens(ctx, r);
         defaults(ctx, r, t);
-        let lacks = |m: &&MemberRef, p: &Parameter| !m.params.iter().any(|x| x.name.eq_ignore_ascii_case(p.text));
+        let lacks = |m: &&MemberRef<'a>, p: &Parameter<'a>| !m.params.iter().any(|x| x.name.eq_ignore_ascii_case(p.text));
         for p in r.parameters().filter(|p| !p.text.is_empty()) {
             let typed = actions.iter().flat_map(|m| m.params).find(|x| x.name.eq_ignore_ascii_case(p.text)).and_then(|x| constraint_for(x.ty));
             if let Some(fits) = typed.filter(|_| !p.constraints.iter().any(|c| constraint_type(c.name).is_some())) {
@@ -465,7 +465,7 @@ fn controllers(ctx: &mut Ctx, node: Node) {
 }
 
 /// Default values of `{controller=...}` and `{action=...}` name existing symbols.
-fn defaults(ctx: &mut Ctx, t: &Template, controller: TypeRef) {
+fn defaults<'a>(ctx: &mut Ctx<'a, '_>, t: &Template<'a>, controller: TypeRef<'a>) {
     for p in t.parameters() {
         let raw = &t.text[p.range.clone()];
         let Some(eq) = raw.find('=') else { continue };
@@ -488,13 +488,13 @@ fn defaults(ctx: &mut Ctx, t: &Template, controller: TypeRef) {
 }
 
 /// Literal segments that every action starts with.
-fn common_prefix(ctx: &mut Ctx, actions: &[MemberRef], routes: &[(MemberRef, Template)]) {
-    let relative: Vec<&Template> = routes.iter().map(|(_, r)| r).filter(|r| !r.is_absolute()).collect();
+fn common_prefix<'a>(ctx: &mut Ctx<'a, '_>, actions: &[MemberRef<'a>], routes: &[(MemberRef<'a>, Template<'a>)]) {
+    let relative: Vec<&Template<'a>> = routes.iter().map(|(_, r)| r).filter(|r| !r.is_absolute()).collect();
     let covered = actions.iter().all(|m| routes.iter().any(|(o, _)| o == m));
     if relative.len() < 2 || !covered {
         return;
     }
-    let literal = |r: &Template, i: usize| {
+    let literal = |r: &Template<'a>, i: usize| {
         let s = r.segments.get(i).filter(|s| s.parameters.is_empty())?;
         let text = &r.text[s.range.clone()];
         (!text.is_empty() && !text.contains('[')).then(|| text.to_ascii_lowercase())
@@ -517,7 +517,7 @@ fn common_prefix(ctx: &mut Ctx, actions: &[MemberRef], routes: &[(MemberRef, Tem
 }
 
 /// `[controller]` and the like.
-fn tokens(ctx: &mut Ctx, t: &Template) {
+fn tokens<'a>(ctx: &mut Ctx<'a, '_>, t: &Template<'a>) {
     let mut i = 0;
     while let Some(open) = t.text[i..].find('[').map(|p| i + p) {
         if t.text[open + 1..].starts_with('[') {
@@ -533,13 +533,13 @@ fn tokens(ctx: &mut Ctx, t: &Template) {
     }
 }
 
-fn endpoints(ctx: &mut Ctx, node: Node) {
+fn endpoints<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) =
         ctx.model.call(node).filter(|m| m.name.starts_with("Map") && m.container.is_named("Microsoft.AspNetCore.Builder", "EndpointRouteBuilderExtensions"))
     else {
         return;
     };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).map(Node::unparen).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).map(Node::unparen).collect();
     let Some(template) = args.first().and_then(|a| parse(*a)) else { return };
     // Groups pass their parameters on to the endpoints in them.
     if m.name == "MapGroup" {
@@ -559,13 +559,13 @@ fn endpoints(ctx: &mut Ctx, node: Node) {
 }
 
 /// Another controller by the name used in routes.
-fn find_controller(ctx: &Ctx, from: TypeRef, name: &str) -> Vec<TypeRef> {
+fn find_controller<'a>(ctx: &Ctx<'a, '_>, from: TypeRef<'a>, name: &str) -> Vec<TypeRef<'a>> {
     let wanted = format!("{name}Controller");
     let types = from.assembly.types.get().into_iter().flatten().copied();
     types.filter(|t| t.name.eq_ignore_ascii_case(&wanted) && is_controller(ctx, t)).collect()
 }
 
-fn mvc_names(ctx: &mut Ctx, node: Node) {
+fn mvc_names<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.container.namespace.starts_with("Microsoft.AspNetCore.Mvc")) else { return };
     let Some(t) = ctx.model.enclosing_type(node).filter(|t| is_controller(ctx, t)) else { return };
     let extension = usize::from(m.is_static() && m.is_extension());
@@ -575,8 +575,8 @@ fn mvc_names(ctx: &mut Ctx, node: Node) {
             names.contains(&name).then(|| a.expr()).flatten()
         })
     };
-    let text = |e: Node| ctx.model.constant(e).and_then(Const::as_str).filter(|_| e.unparen().is(Kind::StringLiteral)).filter(|s| !s.is_empty());
-    let inside = |e: Node| e.start() + 1..e.end() - 1;
+    let text = |e: Node<'a>| ctx.model.constant(e).and_then(Const::as_str).filter(|_| e.unparen().is(Kind::StringLiteral)).filter(|s| !s.is_empty());
+    let inside = |e: Node<'a>| e.start() + 1..e.end() - 1;
     let controller_name = t.name.strip_suffix("Controller").unwrap_or(t.name);
     let mut found: Vec<(&str, Range<u32>, String)> = Vec::new();
     if matches!(m.name, "View" | "PartialView") && m.container.is_named("Microsoft.AspNetCore.Mvc", "Controller") {
@@ -636,7 +636,7 @@ fn mvc_names(ctx: &mut Ctx, node: Node) {
             None => vec![t],
         };
         if let Some((e, name)) = argument(&["actionName", "action"]).and_then(|e| Some((e, text(e)?))) {
-            let has = |t: &TypeRef| {
+            let has = |t: &TypeRef<'a>| {
                 ctx.project.base_chain(t.self_ty()).filter_map(Ty::def).filter(|d| d.is_source()).any(|d| {
                     actions(d).iter().any(|a| {
                         let renamed = a.attribute("ActionNameAttribute").and_then(|n| n.const_arg(0)).and_then(Const::as_str);
@@ -666,7 +666,7 @@ fn mvc_names(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn view_path(ctx: &Ctx, controller: &str, name: &str) -> Option<std::path::PathBuf> {
+fn view_path<'a>(ctx: &Ctx<'a, '_>, controller: &str, name: &str) -> Option<std::path::PathBuf> {
     let file = if name.ends_with(".cshtml") { name.to_string() } else { format!("{name}.cshtml") };
     let root = &ctx.project.info.dir;
     if let Some(path) = file.strip_prefix("~/").or_else(|| file.strip_prefix('/')) {
@@ -687,11 +687,11 @@ fn view_path(ctx: &Ctx, controller: &str, name: &str) -> Option<std::path::PathB
     areas.into_iter().find_map(|base| within(&base))
 }
 
-fn view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
+fn view_exists<'a>(ctx: &Ctx<'a, '_>, controller: &str, name: &str) -> bool {
     view_path(ctx, controller, name).is_some()
 }
 
-fn master_path(ctx: &Ctx, controller: Option<&str>, name: &str) -> Option<std::path::PathBuf> {
+fn master_path<'a>(ctx: &Ctx<'a, '_>, controller: Option<&str>, name: &str) -> Option<std::path::PathBuf> {
     let file = if name.to_ascii_lowercase().ends_with(".master") { name.to_string() } else { format!("{name}.master") };
     let root = &ctx.project.info.dir;
     if let Some(path) = file.strip_prefix("~/").or_else(|| file.strip_prefix('/')) {
@@ -710,12 +710,12 @@ fn master_path(ctx: &Ctx, controller: Option<&str>, name: &str) -> Option<std::p
     areas.into_iter().find_map(|base| within(&base))
 }
 
-fn master_exists(ctx: &Ctx, controller: Option<&str>, name: &str) -> bool {
+fn master_exists<'a>(ctx: &Ctx<'a, '_>, controller: Option<&str>, name: &str) -> bool {
     master_path(ctx, controller, name).is_some()
 }
 
 /// Master pages named by `Controller.View(view, master)` and by parameters marked `[AspMvcMaster]`.
-fn masters(ctx: &mut Ctx, node: Node) {
+fn masters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let extension = usize::from(m.is_static() && m.is_extension());
     let known = m.name == "View" && m.container.is_named("System.Web.Mvc", "Controller");
@@ -744,7 +744,7 @@ fn masters(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn find_view_component(ctx: &Ctx, name: &str) -> Option<TypeRef> {
+fn find_view_component<'a>(ctx: &Ctx<'a, '_>, name: &str) -> Option<TypeRef<'a>> {
     let types = ctx.project.types.get()?.iter().copied();
     types.filter(|t| ctx.project.base_chain(t.self_ty()).skip(1).any(|b| b.is_named("Microsoft.AspNetCore.Mvc", "ViewComponent", 0))).find(|t| {
         let renamed = t.attribute("ViewComponentAttribute").and_then(|a| a.named_arg("Name")).and_then(|v| match v {
@@ -755,7 +755,7 @@ fn find_view_component(ctx: &Ctx, name: &str) -> Option<TypeRef> {
     })
 }
 
-fn view_component_view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
+fn view_component_view_exists<'a>(ctx: &Ctx<'a, '_>, controller: &str, name: &str) -> bool {
     let root = &ctx.project.info.dir;
     let dirs = [
         root.join("Views").join("Shared").join("Components").join(name).join("Default.cshtml"),
@@ -772,7 +772,7 @@ fn view_component_view_exists(ctx: &Ctx, controller: &str, name: &str) -> bool {
     })
 }
 
-fn model_directive(ctx: &Ctx, path: &std::path::Path) -> Option<TypeRef> {
+fn model_directive<'a>(ctx: &Ctx<'a, '_>, path: &std::path::Path) -> Option<TypeRef<'a>> {
     let text = std::fs::read_to_string(path).ok()?;
     let line = text.lines().find_map(|l| l.trim().strip_prefix("@model"))?;
     let name = line.split_whitespace().next()?;
@@ -781,7 +781,7 @@ fn model_directive(ctx: &Ctx, path: &std::path::Path) -> Option<TypeRef> {
     types.find(|t| t.name == short && (name == short || t.namespace == name.rsplit_once('.').map_or("", |(n, _)| n)))
 }
 
-fn templates_not_resolved(ctx: &mut Ctx, node: Node) {
+fn templates_not_resolved<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.name().and_then(|n| n.text().rsplit('.').next()).is_some_and(|n| n.trim_end_matches("Attribute") == "UIHint") {
         return;
     }

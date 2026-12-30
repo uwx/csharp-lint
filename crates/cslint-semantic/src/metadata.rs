@@ -1,7 +1,7 @@
 //! ECMA-335 metadata reader. Only tables and heaps are decoded, lazily per type; IL is never read.
 
 use super::symbol::*;
-use super::ty::{Ann, Ty, TyKind, leak};
+use super::ty::{Ann, Ty, TyKind, alloc_slice};
 use super::world::World;
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
@@ -134,17 +134,18 @@ struct TableInfo {
     columns: Vec<(usize, usize)>,
 }
 
-pub struct Module {
-    data: &'static [u8],
+pub struct Module<'a> {
+    data: &'a [u8],
     strings: (usize, usize),
     blobs: (usize, usize),
     tables: Vec<TableInfo>,
-    world: OnceLock<&'static World>,
+    arena: &'a Bump,
+    world: &'a World<'a>,
     /// Type symbols by TypeDef row (1-based; slot 0 unused).
-    types: OnceLock<Vec<Option<TypeRef>>>,
-    refs: OnceLock<Vec<OnceLock<Option<TypeRef>>>>,
+    types: OnceLock<Vec<Option<TypeRef<'a>>>>,
+    refs: OnceLock<Vec<OnceLock<Option<TypeRef<'a>>>>>,
     /// Type parameters by owner token (`TypeOrMethodDef` coded value).
-    params: OnceLock<FxHashMap<u32, Vec<TypeParamRef>>>,
+    params: OnceLock<FxHashMap<u32, Vec<TypeParamRef<'a>>>>,
 }
 
 fn u16_at(d: &[u8], o: usize) -> u32 {
@@ -154,12 +155,12 @@ fn u32_at(d: &[u8], o: usize) -> u32 {
     d.get(o..o + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-struct Reader {
-    data: &'static [u8],
+struct Reader<'a> {
+    data: &'a [u8],
     pos: usize,
 }
 
-impl Reader {
+impl<'a> Reader<'a> {
     fn u8(&mut self) -> u8 {
         let b = self.data.get(self.pos).copied().unwrap_or(0);
         self.pos += 1;
@@ -178,13 +179,13 @@ impl Reader {
             (b & 0x1f) << 24 | u32::from(self.u8()) << 16 | u32::from(self.u8()) << 8 | u32::from(self.u8())
         }
     }
-    fn bytes(&mut self, n: usize) -> &'static [u8] {
+    fn bytes(&mut self, n: usize) -> &'a [u8] {
         let slice = self.data.get(self.pos..self.pos + n).unwrap_or(&[]);
         self.pos += n;
         slice
     }
     /// `SerString`: length-prefixed UTF-8 or 0xFF for null.
-    fn string(&mut self) -> Option<&'static str> {
+    fn string(&mut self) -> Option<&'a str> {
         if self.data.get(self.pos) == Some(&0xff) {
             self.pos += 1;
             return None;
@@ -195,9 +196,9 @@ impl Reader {
 }
 
 /// Reads an assembly from disk. Returns `None` for native images.
-pub fn load(path: &Path) -> Result<&'static Assembly> {
-    let data: &'static [u8] = Box::leak(std::fs::read(path)?.into_boxed_slice());
-    let module = Module::parse(data).with_context(|| format!("{}", path.display()))?;
+pub fn load<'a>(arena: &'a Bump, path: &Path, world: &'a World<'a>) -> Result<&'a Assembly<'a>> {
+    let data: &'a [u8] = arena.alloc_slice_copy(&std::fs::read(path)?);
+    let module = Module::parse(arena, world, data).with_context(|| format!("{}", path.display()))?;
     let row = 1;
     let (name, version) = if module.tables[ASSEMBLY].rows > 0 {
         let v = |c| module.get(ASSEMBLY, row, c) as u16;
@@ -208,24 +209,24 @@ pub fn load(path: &Path) -> Result<&'static Assembly> {
     Ok(Box::leak(Box::new(Assembly { name, version, module: Some(module), friends: OnceLock::new(), types: OnceLock::new(), attributes: OnceLock::new() })))
 }
 
-impl Assembly {
+impl<'a> Assembly<'a> {
     /// Assemblies named by this assembly's AssemblyRef table.
-    pub fn references(&'static self) -> Vec<AssemblyReference> {
+    pub fn references(&'a self) -> Vec<AssemblyReference> {
         self.module.as_ref().map_or_else(Vec::new, |m| m.assembly_references())
     }
 
     /// Full public key of the assembly, empty when it is not strong-named.
-    pub fn public_key(&self) -> &'static [u8] {
+    pub fn public_key(&'a self) -> &'a [u8] {
         self.module.as_ref().map_or(&[], |m| m.public_key())
     }
 
     /// Name of the manifest module, when metadata has one.
-    pub fn module_name(&self) -> Option<&'static str> {
+    pub fn module_name(&self) -> Option<&'a str> {
         self.module.as_ref().and_then(Module::module_name)
     }
 }
 
-impl Module {
+impl<'a> Module<'a> {
     fn assembly_references(&self) -> Vec<AssemblyReference> {
         (1..=self.rows(ASSEMBLY_REF))
             .map(|row| {
@@ -240,14 +241,14 @@ impl Module {
             .collect()
     }
 
-    fn public_key(&self) -> &'static [u8] {
+    fn public_key(&'a self) -> &'a [u8] {
         if self.rows(ASSEMBLY) == 0 {
             return &[];
         }
         self.blob(self.get(ASSEMBLY, 1, 6)).data
     }
 
-    fn module_name(&self) -> Option<&'static str> {
+    fn module_name(&self) -> Option<&'a str> {
         (self.rows(0) > 0).then(|| self.str(0, 1, 1)).filter(|n| !n.is_empty())
     }
 
@@ -260,7 +261,7 @@ impl Module {
         })
     }
 
-    fn parse(data: &'static [u8]) -> Result<Module> {
+    fn parse(arena: &'a Bump, world: &'a World<'a>, data: &'a [u8]) -> Result<Module<'a>> {
         let pe = u32_at(data, 0x3c) as usize;
         if data.get(pe..pe + 4) != Some(b"PE\0\0") {
             bail!("not a PE file");
@@ -337,7 +338,7 @@ impl Module {
             tables[i].row_size = size;
             at += size * rows[i] as usize;
         }
-        Ok(Module { data, strings, blobs, tables, world: OnceLock::new(), types: OnceLock::new(), refs: OnceLock::new(), params: OnceLock::new() })
+        Ok(Module { data, strings, blobs, tables, arena, world, types: OnceLock::new(), refs: OnceLock::new(), params: OnceLock::new() })
     }
 
     /// Column value of a 1-based row.
@@ -351,18 +352,18 @@ impl Module {
         if width == 2 { u16_at(self.data, at) } else { u32_at(self.data, at) }
     }
 
-    fn string_at(&self, offset: u32) -> &'static str {
+    fn string_at(&self, offset: u32) -> &'a str {
         let start = self.strings.0 + offset as usize;
         let rest = self.data.get(start..self.strings.0 + self.strings.1).unwrap_or(&[]);
         let end = rest.iter().position(|&b| b == 0).unwrap_or(0);
         std::str::from_utf8(&rest[..end]).unwrap_or("")
     }
 
-    fn str(&self, table: usize, row: u32, column: usize) -> &'static str {
+    fn str(&self, table: usize, row: u32, column: usize) -> &'a str {
         self.string_at(self.get(table, row, column))
     }
 
-    fn blob(&self, offset: u32) -> Reader {
+    fn blob(&self, offset: u32) -> Reader<'_> {
         let mut r = Reader { data: self.data, pos: self.blobs.0 + offset as usize };
         let len = r.compressed() as usize;
         Reader { data: self.data.get(r.pos..r.pos + len).unwrap_or(&[]), pos: 0 }
@@ -395,14 +396,13 @@ impl Module {
     // ---- symbols ----
 
     /// Creates the type symbols of this module. Members stay lazy.
-    pub(super) fn declare(&'static self, assembly: &'static Assembly, world: &'static World) {
-        let _ = self.world.set(world);
+    pub(super) fn declare(&'a self, assembly: &'a Assembly<'a>, _world: &'a World<'a>) {
         let count = self.rows(TYPE_DEF);
         let mut container = vec![0u32; count as usize + 1];
         for row in 1..=self.rows(NESTED_CLASS) {
             container[self.get(NESTED_CLASS, row, 0) as usize] = self.get(NESTED_CLASS, row, 1);
         }
-        let mut params: FxHashMap<u32, Vec<TypeParamRef>> = FxHashMap::default();
+        let mut params: FxHashMap<u32, Vec<TypeParamRef<'a>>> = FxHashMap::default();
         for row in 1..=self.rows(GENERIC_PARAM) {
             let owner = self.get(GENERIC_PARAM, row, 2);
             let flags = self.get(GENERIC_PARAM, row, 1);
@@ -411,17 +411,17 @@ impl Module {
                 2 => Flags::IN,
                 _ => Flags::default(),
             };
-            params.entry(owner).or_default().push(Box::leak(Box::new(TypeParam {
+            params.entry(owner).or_default().push(self.arena.alloc(TypeParam {
                 name: self.str(GENERIC_PARAM, row, 3),
                 ordinal: self.get(GENERIC_PARAM, row, 0) as usize,
                 of_method: owner & 1 == 1,
                 variance,
                 decl: None,
                 constraints: OnceLock::new(),
-            })));
+            }));
         }
-        let mut types: Vec<Option<TypeRef>> = vec![None; count as usize + 1];
-        let mut nested: Vec<Vec<TypeRef>> = vec![Vec::new(); count as usize + 1];
+        let mut types: Vec<Option<TypeRef<'a>>> = vec![None; count as usize + 1];
+        let mut nested: Vec<Vec<TypeRef<'a>>> = vec![Vec::new(); count as usize + 1];
         let mut top = Vec::new();
         // Containers always precede their nested types in practice; handle any order anyway.
         for row in 1..=count {
@@ -440,15 +440,15 @@ impl Module {
 
     #[allow(clippy::too_many_arguments)]
     fn declare_type(
-        &'static self,
+        &'a self,
         row: u32,
-        assembly: &'static Assembly,
+        assembly: &'a Assembly<'a>,
         container: &[u32],
-        params: &FxHashMap<u32, Vec<TypeParamRef>>,
-        types: &mut Vec<Option<TypeRef>>,
-        nested: &mut Vec<Vec<TypeRef>>,
-        top: &mut Vec<TypeRef>,
-    ) -> Option<TypeRef> {
+        params: &FxHashMap<u32, Vec<TypeParamRef<'a>>>,
+        types: &mut Vec<Option<TypeRef<'a>>>,
+        nested: &mut Vec<Vec<TypeRef<'a>>>,
+        top: &mut Vec<TypeRef<'a>>,
+    ) -> Option<TypeRef<'a>> {
         if let Some(t) = types[row as usize] {
             return Some(t);
         }
@@ -462,7 +462,7 @@ impl Module {
         let namespace = outer.map_or(self.str(TYPE_DEF, row, 2), |o| o.namespace);
         let all_params = params.get(&(row << 1)).map_or(&[][..], Vec::as_slice);
         let inherited = outer.map_or(0, |o| o.all_type_params().len());
-        let own = leak(all_params.get(inherited..).unwrap_or(&[]));
+        let own = alloc_slice(self.arena, all_params.get(inherited..).unwrap_or(&[]));
         let access = match bits & 7 {
             1 | 2 => Access::Public,
             4 => Access::Protected,
@@ -503,7 +503,7 @@ impl Module {
                 _ => {}
             }
         }
-        let symbol: TypeRef = Box::leak(Box::new(TypeSymbol {
+        let symbol: TypeRef<'a> = self.arena.alloc(TypeSymbol {
             name,
             namespace,
             arity: own.len(),
@@ -522,7 +522,7 @@ impl Module {
             nested: OnceLock::new(),
             attributes: OnceLock::new(),
             all_interfaces: OnceLock::new(),
-        }));
+        });
         types[row as usize] = Some(symbol);
         match container[row as usize] {
             0 => top.push(symbol),
@@ -532,7 +532,7 @@ impl Module {
     }
 
     /// Fills in type parameter constraints; requires every module of the world to be declared.
-    pub(super) fn resolve_constraints(&'static self) {
+    pub(super) fn resolve_constraints(&'a self) {
         let Some(params) = self.params.get() else { return };
         let mut seen: FxHashMap<u32, usize> = FxHashMap::default();
         for row in 1..=self.rows(GENERIC_PARAM) {
@@ -584,7 +584,7 @@ impl Module {
         }
     }
 
-    fn context_of(&self, owner: u32) -> SigContext<'_> {
+    fn context_of(&'a self, owner: u32) -> SigContext<'a> {
         let row = owner >> 1;
         if owner & 1 == 0 {
             return SigContext { types: self.type_scope(row), methods: &[] };
@@ -595,10 +595,10 @@ impl Module {
 
     /// Type parameters visible in a type. Metadata repeats the parameters of containing types on
     /// nested ones; the container's own symbols are used so substitution sees a single identity.
-    fn type_scope(&self, row: u32) -> &'static [TypeParamRef] {
+    fn type_scope(&self, row: u32) -> &'a [TypeParamRef<'a>] {
         let symbol = self.types.get().and_then(|t| t.get(row as usize).copied().flatten());
         symbol.map_or(&[], |t| match t.container {
-            Some(_) => leak(&t.all_type_params()),
+            Some(_) => alloc_slice(self.arena, &t.all_type_params()),
             None => t.type_params.get().copied().unwrap_or(&[]),
         })
     }
@@ -613,12 +613,12 @@ impl Module {
         lo - 1
     }
 
-    fn params_of(&self, owner: u32) -> &[TypeParamRef] {
+    fn params_of(&self, owner: u32) -> &[TypeParamRef<'a>] {
         self.params.get().and_then(|p| p.get(&owner)).map_or(&[], Vec::as_slice)
     }
 
     /// Namespace and name behind a `TypeDefOrRef` without resolving it.
-    fn coded_name(&self, coded: u32) -> (&'static str, &'static str) {
+    fn coded_name(&self, coded: u32) -> (&'a str, &'a str) {
         let row = coded >> 2;
         match coded & 3 {
             0 => (self.str(TYPE_DEF, row, 2), self.str(TYPE_DEF, row, 1)),
@@ -627,7 +627,7 @@ impl Module {
         }
     }
 
-    fn resolve_ref(&'static self, row: u32) -> Option<TypeRef> {
+    fn resolve_ref(&'a self, row: u32) -> Option<TypeRef<'a>> {
         *self.refs.get()?.get(row as usize)?.get_or_init(|| {
             let scope = self.get(TYPE_REF, row, 0);
             let raw = self.str(TYPE_REF, row, 1);
@@ -639,14 +639,14 @@ impl Module {
                 }
                 2 => {
                     let assembly = self.str(ASSEMBLY_REF, scope >> 2, 6);
-                    self.world.get()?.resolve(assembly, self.str(TYPE_REF, row, 2), name, arity)
+                    self.world.resolve(assembly, self.str(TYPE_REF, row, 2), name, arity)
                 }
-                _ => self.world.get()?.resolve("", self.str(TYPE_REF, row, 2), name, arity),
+                _ => self.world.resolve("", self.str(TYPE_REF, row, 2), name, arity),
             }
         })
     }
 
-    fn coded_type(&'static self, coded: u32, context: &SigContext) -> Ty {
+    fn coded_type(&'a self, coded: u32, context: &SigContext<'a>) -> Ty<'a> {
         let row = coded >> 2;
         let def = match coded & 3 {
             0 => self.types.get().and_then(|t| t.get(row as usize).copied().flatten()),
@@ -656,14 +656,14 @@ impl Module {
                 return self.sig_type(&mut r, context);
             }
         };
-        def.map_or_else(Ty::error, |d| Ty::named(d, &[]))
+        def.map_or_else(|| Ty::error(self.world), |d| Ty::named(self.world, d, &[]))
     }
 
-    fn special(&self, special: Special) -> Ty {
-        self.world.get().map_or_else(Ty::error, |w| w.special(special))
+    fn special(&self, special: Special) -> Ty<'a> {
+        self.world.special(special)
     }
 
-    fn sig_type(&'static self, r: &mut Reader, context: &SigContext) -> Ty {
+    fn sig_type(&'a self, r: &mut Reader, context: &SigContext<'a>) -> Ty<'a> {
         use Special as S;
         let simple = |s| self.special(s);
         match r.u8() {
@@ -684,7 +684,7 @@ impl Module {
             0x18 => simple(S::IntPtr),
             0x19 => simple(S::UIntPtr),
             0x1c => simple(S::Object),
-            0x0f => Ty::pointer(self.sig_type(r, context)),
+            0x0f => Ty::pointer(self.world, self.sig_type(r, context)),
             0x10 => self.sig_type(r, context),
             0x11 | 0x12 => {
                 let coded = r.compressed();
@@ -692,11 +692,11 @@ impl Module {
             }
             0x13 => {
                 let i = r.compressed() as usize;
-                context.types.get(i).map_or_else(Ty::error, |p| Ty::param(p))
+                context.types.get(i).map_or_else(|| Ty::error(self.world), |p| Ty::param(self.world, p))
             }
             0x1e => {
                 let i = r.compressed() as usize;
-                context.methods.get(i).map_or_else(Ty::error, |p| Ty::param(p))
+                context.methods.get(i).map_or_else(|| Ty::error(self.world), |p| Ty::param(self.world, p))
             }
             0x14 => {
                 let element = self.sig_type(r, context);
@@ -706,20 +706,20 @@ impl Module {
                         r.compressed();
                     }
                 }
-                Ty::array(element, rank as u8)
+                Ty::array(self.world, element, rank as u8)
             }
-            0x1d => Ty::array(self.sig_type(r, context), 1),
+            0x1d => Ty::array(self.world, self.sig_type(r, context), 1),
             0x15 => {
                 r.u8();
                 let coded = r.compressed();
                 let def = self.coded_type(coded, context).def();
                 let count = r.compressed();
-                let args: Vec<Ty> = (0..count).map(|_| self.sig_type(r, context)).collect();
-                def.map_or_else(Ty::error, |d| Ty::named(d, &args))
+                let args: Vec<Ty<'a>> = (0..count).map(|_| self.sig_type(r, context)).collect();
+                def.map_or_else(|| Ty::error(self.world), |d| Ty::named(self.world, d, &args))
             }
             0x1b => {
                 let (_, types) = self.method_sig(r, context);
-                Ty::new(TyKind::FnPointer(leak(&types.iter().map(|t| t.0).collect::<Vec<_>>())), Ann::Oblivious)
+                Ty::new(self.world, TyKind::FnPointer(alloc_slice(self.arena, &types.iter().map(|t| t.0).collect::<Vec<_>>())), Ann::Oblivious)
             }
             // Custom modifiers, pinned, sentinel.
             0x1f | 0x20 => {
@@ -727,12 +727,12 @@ impl Module {
                 self.sig_type(r, context)
             }
             0x41 | 0x45 => self.sig_type(r, context),
-            _ => Ty::error(),
+            _ => Ty::error(self.world),
         }
     }
 
     /// `(type, by_ref, has_in_modifier)` for the return type followed by each parameter.
-    fn method_sig(&'static self, r: &mut Reader, context: &SigContext) -> (bool, Vec<(Ty, bool, bool)>) {
+    fn method_sig(&'a self, r: &mut Reader, context: &SigContext<'a>) -> (bool, Vec<(Ty<'a>, bool, bool)>) {
         let header = r.u8();
         if header & 0x10 != 0 {
             r.compressed();
@@ -761,7 +761,7 @@ impl Module {
         (header & 0x20 != 0, types)
     }
 
-    pub(super) fn base_type(&'static self, _symbol: TypeRef, row: u32) -> Option<Ty> {
+    pub(super) fn base_type(&'a self, _symbol: TypeRef<'a>, row: u32) -> Option<Ty<'a>> {
         let coded = self.get(TYPE_DEF, row, 3);
         if coded >> 2 == 0 {
             return None;
@@ -769,21 +769,21 @@ impl Module {
         Some(self.coded_type(coded, &SigContext { types: self.type_scope(row), methods: &[] }))
     }
 
-    pub(super) fn interfaces(&'static self, _symbol: TypeRef, row: u32) -> &'static [Ty] {
+    pub(super) fn interfaces(&'a self, _symbol: TypeRef<'a>, row: u32) -> &'a [Ty<'a>] {
         let context = SigContext { types: self.type_scope(row), methods: &[] };
-        let list: Vec<Ty> =
+        let list: Vec<Ty<'a>> =
             self.equal_range(INTERFACE_IMPL, 0, row).map(|r| self.coded_type(self.get(INTERFACE_IMPL, r, 1), &context)).filter(|t| !t.is_error()).collect();
-        leak(&list)
+        alloc_slice(self.arena, &list)
     }
 
-    pub(super) fn members(&'static self, owner: TypeRef, row: u32) -> Vec<MemberRef> {
+    pub(super) fn members(&'a self, owner: TypeRef<'a>, row: u32) -> Vec<MemberRef<'a>> {
         let type_params = self.type_scope(row);
         let context = SigContext { types: type_params, methods: &[] };
         let type_ann = self.nullable_context(TYPE_DEF, row);
-        let mut out: Vec<MemberRef> = Vec::new();
+        let mut out: Vec<MemberRef<'a>> = Vec::new();
 
         // Explicit implementations, by method body row.
-        let mut implements: FxHashMap<u32, Ty> = FxHashMap::default();
+        let mut implements: FxHashMap<u32, Ty<'a>> = FxHashMap::default();
         for r in self.equal_range(METHOD_IMPL, 0, row) {
             let (body, declaration) = (self.get(METHOD_IMPL, r, 1), self.get(METHOD_IMPL, r, 2));
             if body & 1 == 0 && declaration & 1 == 1 {
@@ -846,7 +846,7 @@ impl Module {
         properties.clone().for_each(|p| semantics(p << 1 | 1));
         events.clone().for_each(|e| semantics(e << 1));
 
-        let mut accessors: FxHashMap<u32, Vec<(u32, MemberRef)>> = FxHashMap::default();
+        let mut accessors: FxHashMap<u32, Vec<(u32, MemberRef<'a>)>> = FxHashMap::default();
         for m in methods {
             let Some(member) = self.method(owner, m, type_params, type_ann, &implements) else { continue };
             match accessor_of.get(&m) {
@@ -870,10 +870,10 @@ impl Module {
                 let (getter, setter) = (find(2), find(1));
                 let (ty, params) = match (getter, setter) {
                     (Some(g), _) => (g.ty, g.params),
-                    (None, Some(s)) => (s.params.last().map_or_else(Ty::error, |p| p.ty), &s.params[..s.params.len().saturating_sub(1)]),
+                    (None, Some(s)) => (s.params.last().map_or_else(|| Ty::error(self.world), |p| p.ty), &s.params[..s.params.len().saturating_sub(1)]),
                     _ => continue,
                 };
-                let accessor = |m: MemberRef| Accessor {
+                let accessor = |m: MemberRef<'a>| Accessor {
                     access: m.access,
                     init: m.flags.has(Flags::REF_READONLY),
                     readonly: m.flags.has(Flags::READONLY),
@@ -889,7 +889,7 @@ impl Module {
         out
     }
 
-    fn member(&self, owner: TypeRef, name: &'static str, kind: MemberKind, access: Access, flags: Flags, ty: Ty, row: u32) -> MemberRef {
+    fn member(&self, owner: TypeRef<'a>, name: &'a str, kind: MemberKind, access: Access, flags: Flags, ty: Ty<'a>, row: u32) -> MemberRef<'a> {
         let mut flags = flags;
         if kind == MemberKind::Field {
             for a in self.attribute_rows(FIELD, row) {
@@ -900,7 +900,7 @@ impl Module {
                 }
             }
         }
-        Box::leak(Box::new(Member {
+        self.arena.alloc(Member {
             name,
             kind,
             container: owner,
@@ -917,21 +917,21 @@ impl Module {
             row,
             attributes: OnceLock::new(),
             return_attributes: OnceLock::new(),
-        }))
+        })
     }
 
     fn build(
         &self,
-        owner: TypeRef,
-        name: &'static str,
+        owner: TypeRef<'a>,
+        name: &'a str,
         kind: MemberKind,
-        from: MemberRef,
-        ty: Ty,
-        params: &'static [Param],
-        getter: Option<Accessor>,
-        setter: Option<Accessor>,
+        from: MemberRef<'a>,
+        ty: Ty<'a>,
+        params: &'a [Param<'a>],
+        getter: Option<Accessor<'a>>,
+        setter: Option<Accessor<'a>>,
         row: u32,
-    ) -> MemberRef {
+    ) -> MemberRef<'a> {
         let mut flags = Flags(from.flags.0 & !(Flags::SPECIAL_NAME.0 | Flags::REF_READONLY.0 | Flags::READONLY.0));
         if kind == MemberKind::Property {
             for a in self.attribute_rows(PROPERTY, row) {
@@ -940,7 +940,7 @@ impl Module {
                 }
             }
         }
-        Box::leak(Box::new(Member {
+        self.arena.alloc(Member {
             name,
             kind,
             container: owner,
@@ -957,7 +957,7 @@ impl Module {
             row,
             attributes: OnceLock::new(),
             return_attributes: OnceLock::new(),
-        }))
+        })
     }
 
     fn method(&'static self, owner: TypeRef, row: u32, type_params: &[TypeParamRef], type_ann: Ann, implements: &FxHashMap<u32, Ty>) -> Option<MemberRef> {
@@ -969,7 +969,7 @@ impl Module {
             return None;
         }
         let name = if explicit_interface.is_some() { raw.rsplit_once('.').map_or(raw, |(_, n)| n) } else { raw };
-        let own_params = leak(self.params_of(row << 1 | 1));
+        let own_params = alloc_slice(self.arena, self.params_of(row << 1 | 1));
         let context = SigContext { types: type_params, methods: own_params };
         let ann = match self.nullable_context_own(METHOD, row) {
             Some(a) => a,
@@ -1005,7 +1005,7 @@ impl Module {
             }
         }
         let _ = required_ok;
-        let mut params: Vec<Param> = sig[1..]
+        let mut params: Vec<Param<'a>> = sig[1..]
             .iter()
             .map(|(ty, by_ref, _)| Param {
                 name: "",
@@ -1053,10 +1053,10 @@ impl Module {
                     _ => interesting.extend(self.attribute(a)),
                 }
             }
-            param.attributes = leak(&interesting);
+            param.attributes = alloc_slice(self.arena, &interesting);
         }
         if !return_annotated {
-            return_ty = apply_nullable(return_ty, &mut std::iter::repeat(ann_byte(ann)));
+            return_ty = apply_nullable(self.world, return_ty, &mut std::iter::repeat(ann_byte(ann)));
         }
         if sig[0].1 {
             flags |= Flags::REF_RETURN;
@@ -1085,14 +1085,14 @@ impl Module {
             n if n.starts_with("op_") && flags.has(Flags::SPECIAL_NAME) => MemberKind::Operator,
             _ => MemberKind::Method,
         };
-        Some(Box::leak(Box::new(Member {
+        Some(self.arena.alloc(Member {
             name,
             kind,
             container: owner,
             access: if explicit_interface.is_some() { Access::Private } else { access },
             flags,
             ty: return_ty,
-            params: leak(&params),
+            params: alloc_slice(self.arena, &params),
             type_params: own_params,
             getter: None,
             setter: None,
@@ -1102,7 +1102,7 @@ impl Module {
             row,
             attributes: OnceLock::new(),
             return_attributes: OnceLock::new(),
-        })))
+        }))
     }
 
     // ---- constants and attributes ----
@@ -1121,7 +1121,7 @@ impl Module {
         read_primitive(&mut r, kind)
     }
 
-    pub(super) fn field_constant(&self, member: &Member) -> Option<Const> {
+    pub(super) fn field_constant(&self, member: &Member<'a>) -> Option<Const> {
         if !matches!(member.kind, MemberKind::Field | MemberKind::EnumMember) {
             return None;
         }
@@ -1135,7 +1135,7 @@ impl Module {
     }
 
     /// Unqualified attribute class name.
-    fn attribute_name(&self, row: u32) -> &'static str {
+    fn attribute_name(&self, row: u32) -> &'a str {
         let coded = self.get(CUSTOM_ATTRIBUTE, row, 1);
         match coded & 7 {
             2 => self.str(TYPE_DEF, self.owner_of(METHOD, 5, coded >> 3), 1),
@@ -1151,7 +1151,7 @@ impl Module {
         }
     }
 
-    fn attribute(&'static self, row: u32) -> Option<Attr> {
+    fn attribute(&'a self, row: u32) -> Option<Attr<'a>> {
         let coded = self.get(CUSTOM_ATTRIBUTE, row, 1);
         let empty = SigContext { types: &[], methods: &[] };
         let (ty, signature) = match coded & 7 {
@@ -1194,7 +1194,7 @@ impl Module {
         Some(Attr { ty, constructor: None, args, named, decl: None })
     }
 
-    fn attribute_value(&'static self, r: &mut Reader, ty: Ty) -> Option<AttrValue> {
+    fn attribute_value(&'a self, r: &mut Reader<'a>, ty: Ty<'a>) -> Option<AttrValue<'a>> {
         use Special as S;
         if let TyKind::Array(e, _) = ty.kind {
             let count = u32_at(r.bytes(4), 0);
@@ -1232,17 +1232,17 @@ impl Module {
         read_primitive(r, kind).map(AttrValue::Const)
     }
 
-    fn type_value(&self, name: Option<&'static str>) -> AttrValue {
+    fn type_value(&self, name: Option<&'a str>) -> AttrValue<'a> {
         let resolved = name.and_then(|n| {
             let full = n.split(',').next().unwrap_or(n).trim();
             let (ns, name) = full.rsplit_once('.').unwrap_or(("", full));
             let (name, arity) = split_arity(name);
-            self.world.get()?.resolve("", ns, name, arity)
+            self.world.resolve("", ns, name, arity)
         });
-        AttrValue::Type(resolved.map_or_else(Ty::error, |d| Ty::named(d, &[])))
+        AttrValue::Type(resolved.map_or_else(|| Ty::error(self.world), |d| Ty::named(self.world, d, &[])))
     }
 
-    fn tagged_value(&'static self, r: &mut Reader, kind: &FieldType) -> Option<AttrValue> {
+    fn tagged_value(&'a self, r: &mut Reader<'a>, kind: &FieldType<'a>) -> Option<AttrValue<'a>> {
         match kind {
             FieldType::Primitive(0x0e) => Some(AttrValue::Const(r.string().map_or(Const::Null, |s| Const::Str(s.to_string())))),
             FieldType::Primitive(k) => read_primitive(r, *k).map(AttrValue::Const),
@@ -1252,7 +1252,7 @@ impl Module {
                 self.tagged_value(r, &inner)
             }
             FieldType::Enum(name) => {
-                let AttrValue::Type(ty) = self.type_value(Some(name)) else { return None };
+                let AttrValue::Type(ty) = self.type_value(Some(*name)) else { return None };
                 match ty.def() {
                     Some(_) => self.attribute_value(r, ty),
                     None => read_primitive(r, 0x08).map(AttrValue::Const),
@@ -1268,11 +1268,11 @@ impl Module {
         }
     }
 
-    pub(super) fn type_attributes(&'static self, row: u32) -> Vec<Attr> {
+    pub(super) fn type_attributes(&'a self, row: u32) -> Vec<Attr<'a>> {
         self.attribute_rows(TYPE_DEF, row).filter_map(|a| self.attribute(a)).collect()
     }
 
-    pub(super) fn member_attributes(&'static self, member: &Member) -> Vec<Attr> {
+    pub(super) fn member_attributes(&'a self, member: &Member<'a>) -> Vec<Attr<'a>> {
         let table = match member.kind {
             MemberKind::Field | MemberKind::EnumMember => FIELD,
             MemberKind::Property | MemberKind::Indexer => PROPERTY,
@@ -1282,7 +1282,7 @@ impl Module {
         self.attribute_rows(table, member.row).filter_map(|a| self.attribute(a)).collect()
     }
 
-    pub(super) fn return_attributes(&'static self, member: &Member) -> Vec<Attr> {
+    pub(super) fn return_attributes(&'a self, member: &Member<'a>) -> Vec<Attr<'a>> {
         if !member.is_invocable() {
             return Vec::new();
         }
@@ -1293,7 +1293,7 @@ impl Module {
             .collect()
     }
 
-    pub(super) fn assembly_attributes(&'static self) -> Vec<Attr> {
+    pub(super) fn assembly_attributes(&'a self) -> Vec<Attr<'a>> {
         if self.rows(ASSEMBLY) > 0 {
             return self.attribute_rows(ASSEMBLY, 1).filter_map(|a| self.attribute(a)).collect();
         }
@@ -1308,7 +1308,7 @@ impl Module {
     }
 
     /// Names of friend assemblies.
-    pub(super) fn friends(&'static self) -> Vec<String> {
+    pub(super) fn friends(&'a self) -> Vec<String> {
         self.attribute_rows(ASSEMBLY, 1)
             .filter(|a| self.attribute_name(*a) == "InternalsVisibleToAttribute")
             .filter_map(|a| {
@@ -1350,31 +1350,31 @@ impl Module {
         }
     }
 
-    fn annotate(&self, ty: Ty, table: usize, row: u32, context: Ann) -> Ty {
+    fn annotate(&self, ty: Ty<'a>, table: usize, row: u32, context: Ann) -> Ty<'a> {
         let bytes = self.attribute_rows(table, row).find(|a| self.attribute_name(*a) == "NullableAttribute").map(|a| self.nullable_bytes(a));
         match bytes {
-            Some(b) if b.len() == 1 => apply_nullable(ty, &mut std::iter::repeat(b[0])),
-            Some(b) => apply_nullable(ty, &mut b.into_iter()),
+            Some(b) if b.len() == 1 => apply_nullable(self.world, ty, &mut std::iter::repeat(b[0])),
+            Some(b) => apply_nullable(self.world, ty, &mut b.into_iter()),
             None if context == Ann::Oblivious => ty,
-            None => apply_nullable(ty, &mut std::iter::repeat(ann_byte(context))),
+            None => apply_nullable(self.world, ty, &mut std::iter::repeat(ann_byte(context))),
         }
     }
 }
 
 struct SigContext<'a> {
-    types: &'a [TypeParamRef],
-    methods: &'a [TypeParamRef],
+    types: &'a [TypeParamRef<'a>],
+    methods: &'a [TypeParamRef<'a>],
 }
 
-enum FieldType {
+enum FieldType<'a> {
     Primitive(u8),
     Type,
     Boxed,
-    Enum(&'static str),
-    Array(Box<FieldType>),
+    Enum(&'a str),
+    Array(Box<FieldType<'a>>),
 }
 
-fn read_field_type(r: &mut Reader) -> FieldType {
+fn read_field_type<'a>(r: &mut Reader<'a>) -> FieldType<'a> {
     match r.u8() {
         0x50 => FieldType::Type,
         0x51 => FieldType::Boxed,
@@ -1413,7 +1413,7 @@ fn member_access(bits: u32) -> Access {
     }
 }
 
-fn split_arity(raw: &'static str) -> (&'static str, usize) {
+fn split_arity(raw: &str) -> (&str, usize) {
     raw.rsplit_once('`').map_or((raw, 0), |(n, a)| (n, a.parse().unwrap_or(0)))
 }
 
@@ -1430,9 +1430,9 @@ fn ann_byte(a: Ann) -> u8 {
 }
 
 /// Applies `NullableAttribute` bytes in the preorder Roslyn emits them.
-fn apply_nullable(ty: Ty, bytes: &mut dyn Iterator<Item = u8>) -> Ty {
-    let list = |items: &'static [Ty], bytes: &mut dyn Iterator<Item = u8>| -> &'static [Ty] {
-        leak(&items.iter().map(|t| apply_nullable(*t, bytes)).collect::<Vec<_>>())
+fn apply_nullable<'a>(world: &'a World<'a>, ty: Ty<'a>, bytes: &mut dyn Iterator<Item = u8>) -> Ty<'a> {
+    let list = |items: &'a [Ty<'a>], bytes: &mut dyn Iterator<Item = u8>| -> &'a [Ty<'a>] {
+        alloc_slice(world.arena, &items.iter().map(|t| apply_nullable(world, *t, bytes)).collect::<Vec<_>>())
     };
     match ty.kind {
         TyKind::Named(d, args) => {
@@ -1442,17 +1442,17 @@ fn apply_nullable(ty: Ty, bytes: &mut dyn Iterator<Item = u8>) -> Ty {
             }
             let own = byte_ann(bytes.next().unwrap_or(0));
             let ann = if d.is_value_type() { Ann::Oblivious } else { own };
-            Ty::new(TyKind::Named(d, list(args, bytes)), ann)
+            Ty::new(world, TyKind::Named(d, list(args, bytes)), ann)
         }
         TyKind::Array(e, r) => {
             let ann = byte_ann(bytes.next().unwrap_or(0));
-            Ty::new(TyKind::Array(apply_nullable(e, bytes), r), ann)
+            Ty::new(world, TyKind::Array(apply_nullable(world, e, bytes), r), ann)
         }
-        TyKind::Param(_) => ty.with_ann(byte_ann(bytes.next().unwrap_or(0))),
-        TyKind::Pointer(e) => Ty::pointer(apply_nullable(e, bytes)),
+        TyKind::Param(_) => ty.with_ann(world, byte_ann(bytes.next().unwrap_or(0))),
+        TyKind::Pointer(e) => Ty::pointer(world, apply_nullable(world, e, bytes)),
         TyKind::Tuple(e, n) => {
             bytes.next();
-            Ty::new(TyKind::Tuple(list(e, bytes), n), ty.ann)
+            Ty::new(world, TyKind::Tuple(list(e, bytes), n), ty.ann)
         }
         _ => ty,
     }

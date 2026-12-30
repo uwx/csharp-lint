@@ -28,13 +28,13 @@ pub const CHECKS: &[Check] = &[
 const INTEROP: &str = "System.Runtime.InteropServices";
 const MARSHALLING: &str = "System.Runtime.InteropServices.Marshalling";
 
-fn attribute<'a>(attributes: &'a [Attr], namespace: &str, name: &str) -> Option<&'a Attr> {
+fn attribute<'a>(attributes: &'a [Attr<'a>], namespace: &str, name: &str) -> Option<&'a Attr<'a>> {
     attributes.iter().find(|a| a.ty.def().is_some_and(|d| d.is_named(namespace, name)))
 }
 
 /// Declares the generated method at the end of the type and uses it.
-fn generated(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::MemberRef, creates: bool) -> Vec<Edit> {
-    let types: Vec<Node> = node.ancestors().filter(|a| a.kind().is_type_declaration()).collect();
+fn generated<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: cslint_lint::semantic::symbol::MemberRef<'a>, creates: bool) -> Vec<Edit> {
+    let types: Vec<Node<'a>> = node.ancestors().filter(|a| a.kind().is_type_declaration()).collect();
     let Some(owner) = types.first().copied().filter(|_| node.args().all(|a| a.name().is_none())) else { return vec![] };
     let (mut settings, mut rest) = (Vec::new(), Vec::new());
     for (i, a) in node.args().enumerate() {
@@ -66,7 +66,7 @@ fn generated(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::MemberRef,
     edits
 }
 
-fn generated_regex(ctx: &mut Ctx, node: Node) {
+fn generated_regex<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let expressions = "System.Text.RegularExpressions";
     let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named(expressions, "Regex")) else { return };
     let creates = !node.is(Kind::InvocationExpression);
@@ -95,8 +95,8 @@ fn generated_regex(ctx: &mut Ctx, node: Node) {
 }
 
 /// The generated code handles numbers and pointers like the runtime does; everything else needs more attributes.
-fn library_import(ctx: &Ctx, node: Node, native: Node, m: MemberRef) -> Vec<Edit> {
-    let number = |t: Ty| {
+fn library_import<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, native: Node<'a>, m: MemberRef<'a>) -> Vec<Edit> {
+    let number = |t: Ty<'a>| {
         use cslint_lint::semantic::symbol::Special as S;
         let known = [S::SByte, S::Byte, S::Int16, S::UInt16, S::Int32, S::UInt32, S::Int64, S::UInt64, S::Single, S::Double, S::IntPtr, S::UIntPtr];
         t.is_pointer() || t.is_enum() || known.iter().any(|s| t.is(*s))
@@ -119,7 +119,7 @@ fn library_import(ctx: &Ctx, node: Node, native: Node, m: MemberRef) -> Vec<Edit
     edits
 }
 
-fn native_method(ctx: &mut Ctx, node: Node) {
+fn native_method<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if attribute(m.attributes(), INTEROP, "LibraryImportAttribute").is_some() {
         for p in m.params.iter().filter(|p| p.ty.element().is_some() && !p.ty.is_pointer() && !p.by_ref()) {
@@ -146,10 +146,10 @@ fn native_method(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn marshallers(ctx: &mut Ctx, node: Node) {
-    let null = |a: Node| a.expr().is_some_and(|e| e.is(Kind::NullLiteral));
-    let args: Vec<Node> = node.args().collect();
-    let named = |a: Node| a.expr().filter(|e| e.is(Kind::TypeofExpression)).and_then(|e| e.ty().or_else(|| e.first_named()));
+fn marshallers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let null = |a: Node<'a>| a.expr().is_some_and(|e| e.is(Kind::NullLiteral));
+    let args: Vec<Node<'a>> = node.args().collect();
+    let named = |a: Node<'a>| a.expr().filter(|e| e.is(Kind::TypeofExpression)).and_then(|e| e.ty().or_else(|| e.first_named()));
     if attribute_is(node, "NativeMarshalling") {
         let Some(first) = args.first() else { return };
         if null(*first) {
@@ -191,7 +191,7 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
     }
     let out = matches!(mode, "Default" | "ManagedToUnmanagedIn" | "UnmanagedToManagedOut" | "ManagedToUnmanagedRef" | "UnmanagedToManagedRef");
     let back = matches!(mode, "Default" | "ManagedToUnmanagedOut" | "UnmanagedToManagedIn" | "ManagedToUnmanagedRef" | "UnmanagedToManagedRef");
-    let takes = |m: MemberRef| m.params.first().is_some_and(|p| p.ty.same(managed));
+    let takes = |m: MemberRef<'a>| m.params.first().is_some_and(|p| p.ty.same(managed));
     let missing_out = out && !shape.members().named("ConvertToUnmanaged").iter().any(|m| takes(*m));
     let missing_back = back && !["ConvertToManaged", "ConvertToManagedFinally"].iter().any(|n| shape.members().named(n).iter().any(|m| m.ty.same(managed)));
     let same_signature = |name: &str| shape.members().named(name).iter().any(|m| m.params.len() == 1 && m.params[0].ty.same(managed));
@@ -241,8 +241,8 @@ fn marshallers(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether `ty` is an unmanaged type; `None` when a referenced type cannot be inspected.
-fn unmanaged(ty: Ty) -> Option<bool> {
-    fn walk(ty: Ty, seen: &mut Vec<TypeRef>) -> Option<bool> {
+fn unmanaged<'a>(ty: Ty<'a>) -> Option<bool> {
+    fn walk<'a>(ty: Ty<'a>, seen: &mut Vec<TypeRef<'a>>) -> Option<bool> {
         if ty.has_error() {
             return None;
         }
@@ -305,11 +305,11 @@ fn unmanaged(ty: Ty) -> Option<bool> {
 }
 
 /// Signatures of a stateless (static class) marshaller must agree on the native type.
-fn stateless_signatures(ctx: &mut Ctx, shape: TypeRef, managed: Ty, at: Node) {
+fn stateless_signatures<'a>(ctx: &mut Ctx<'a, '_>, shape: TypeRef<'a>, managed: Ty<'a>, at: Node<'a>) {
     let methods = shape.members();
-    let out: Vec<MemberRef> =
+    let out: Vec<MemberRef<'a>> =
         methods.named("ConvertToUnmanaged").iter().copied().filter(|m| m.is_method() && m.params.first().is_some_and(|p| p.ty.same(managed))).collect();
-    let back: Vec<MemberRef> = ["ConvertToManaged", "ConvertToManagedFinally"]
+    let back: Vec<MemberRef<'a>> = ["ConvertToManaged", "ConvertToManagedFinally"]
         .iter()
         .flat_map(|name| methods.named(name).iter().copied())
         .filter(|m| m.is_method() && m.ty.same(managed) && !m.params.is_empty())
@@ -339,11 +339,11 @@ fn stateless_signatures(ctx: &mut Ctx, shape: TypeRef, managed: Ty, at: Node) {
 }
 
 /// Signatures of a stateful (struct) marshaller must agree on the native type.
-fn stateful_signatures(ctx: &mut Ctx, shape: TypeRef, managed: Ty, at: Node) {
+fn stateful_signatures<'a>(ctx: &mut Ctx<'a, '_>, shape: TypeRef<'a>, managed: Ty<'a>, at: Node<'a>) {
     let methods = shape.members();
     let to_unmanaged = methods.named("ToUnmanaged").iter().copied().find(|m| m.is_method() && m.params.is_empty());
-    let from: Vec<MemberRef> = methods.named("FromUnmanaged").iter().copied().filter(|m| m.is_method() && m.params.len() == 1).collect();
-    let to_managed: Vec<MemberRef> = ["ToManaged", "ToManagedFinally"]
+    let from: Vec<MemberRef<'a>> = methods.named("FromUnmanaged").iter().copied().filter(|m| m.is_method() && m.params.len() == 1).collect();
+    let to_managed: Vec<MemberRef<'a>> = ["ToManaged", "ToManagedFinally"]
         .iter()
         .flat_map(|name| methods.named(name).iter().copied())
         .filter(|m| m.is_method() && m.params.len() == 1 && m.ty.same(managed))
@@ -372,11 +372,11 @@ fn stateful_signatures(ctx: &mut Ctx, shape: TypeRef, managed: Ty, at: Node) {
     }
 }
 
-fn is_generated(t: TypeRef) -> bool {
+fn is_generated<'a>(t: TypeRef<'a>) -> bool {
     attribute(t.attributes(), MARSHALLING, "GeneratedComInterfaceAttribute").is_some()
 }
 
-fn com_interface(ctx: &mut Ctx, node: Node) {
+fn com_interface<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     let kind = attribute(t.attributes(), INTEROP, "InterfaceTypeAttribute");
     let unknown = kind.and_then(|k| k.const_arg(0)).and_then(Const::as_int) == Some(1);
@@ -402,7 +402,7 @@ fn com_interface(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn com_class(ctx: &mut Ctx, node: Node) {
+fn com_class<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     let implements = t.interfaces().iter().filter_map(|i| i.def()).any(is_generated);
     if implements && attribute(t.attributes(), MARSHALLING, "GeneratedComClassAttribute").is_none() {
@@ -420,7 +420,7 @@ fn com_class(ctx: &mut Ctx, node: Node) {
 }
 
 /// COM hosting only runs built-in COM, so generated COM types cannot be exposed there.
-fn com_hosting(ctx: &mut Ctx, node: Node) {
+fn com_hosting<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
     let enabled =
         ctx.project.info.properties.get("enablecomhosting").is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "enable" | "yes" | "on"));
@@ -441,14 +441,14 @@ fn com_hosting(ctx: &mut Ctx, node: Node) {
 }
 
 /// The two kinds of COM objects cannot be cast to each other.
-fn mixed_com(ctx: &mut Ctx, node: Node) {
+fn mixed_com<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(mut value) = node.expr().or_else(|| node.left()) else { return };
     // `(I1)(object)value`
     while let Some(inner) = Some(value.unparen()).filter(|v| v.is(Kind::CastExpression) && ctx.model.ty(*v).is_object()).and_then(Node::expr) {
         value = inner;
     }
-    let imported = |t: Ty| t.def().is_some_and(|d| attribute(d.attributes(), INTEROP, "ComImportAttribute").is_some());
-    let generated = |t: Ty| t.def().is_some_and(|d| is_generated(d) || attribute(d.attributes(), MARSHALLING, "GeneratedComClassAttribute").is_some());
+    let imported = |t: Ty<'a>| t.def().is_some_and(|d| attribute(d.attributes(), INTEROP, "ComImportAttribute").is_some());
+    let generated = |t: Ty<'a>| t.def().is_some_and(|d| is_generated(d) || attribute(d.attributes(), MARSHALLING, "GeneratedComClassAttribute").is_some());
     let (from, to) = (ctx.model.ty(value), ctx.model.ty(node));
     if imported(from) && generated(to) || generated(from) && imported(to) {
         ctx.report("SYSLIB1099", node, format!("`{}` is never a `{}`", from.display(), to.display()));

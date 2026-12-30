@@ -16,14 +16,14 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// The node's range widened to its full lines when nothing else shares them.
-pub fn whole_lines(node: Node) -> Range<u32> {
+pub fn whole_lines<'a>(node: Node<'a>) -> Range<u32> {
     let file = node.file();
     let (first, last) = (file.line_range(node.line()), file.line_range(node.end_line()));
     let alone = file.slice(first.start..node.start()).trim().is_empty() && file.slice(node.end()..last.end).trim().is_empty();
     if alone { first.start..last.end } else { node.range() }
 }
 
-fn empty_statement(ctx: &mut Ctx, node: Node) {
+fn empty_statement<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // `while (Step()) ;` is an idiom; the compiler only flags conditionals and block-taking statements.
     let suspicious = match node.parent_kind() {
         Kind::IfStatement => node.parent().is_some_and(|p| p.child(Field::Alternative).is_none()),
@@ -36,7 +36,7 @@ fn empty_statement(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn empty_switch(ctx: &mut Ctx, node: Node) {
+fn empty_switch<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.has(Kind::SwitchSection) {
         if let Some(brace) = node.find(Kind::LBrace) {
             ctx.report("CS1522", brace, "The switch has no sections");
@@ -44,7 +44,7 @@ fn empty_switch(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn rethrow(ctx: &mut Ctx, node: Node) {
+fn rethrow<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().filter(|e| e.is(Kind::Identifier)) else { return };
     let Some(local) = ctx.model.local(e) else { return };
     // Only the innermost catch can be rethrown with a bare `throw`.
@@ -58,10 +58,10 @@ fn rethrow(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn redundant_catch(ctx: &mut Ctx, node: Node) {
-    let clauses: Vec<Node> = node.find_all(Kind::CatchClause).collect();
-    let only_rethrows = |c: &Node| {
-        let statements: Vec<Node> = c.body().into_iter().flat_map(Node::named).collect();
+fn redundant_catch<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let clauses: Vec<Node<'a>> = node.find_all(Kind::CatchClause).collect();
+    let only_rethrows = |c: &Node<'a>| {
+        let statements: Vec<Node<'a>> = c.body().into_iter().flat_map(Node::named).collect();
         c.find(Kind::CatchFilterClause).is_none() && matches!(statements[..], [s] if s.is(Kind::ThrowStatement) && s.expr().is_none())
     };
     if clauses.len() == 1 && !node.has(Kind::FinallyClause) && only_rethrows(&clauses[0]) {
@@ -78,7 +78,7 @@ fn redundant_catch(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn redundant_jump(ctx: &mut Ctx, node: Node) {
+fn redundant_jump<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.expr().is_some() {
         return;
     }
@@ -106,7 +106,7 @@ fn redundant_jump(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn not_awaited(ctx: &mut Ctx, node: Node) {
+fn not_awaited<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(call) = node.expr().filter(|e| e.is(Kind::InvocationExpression)) else { return };
     let ty = ctx.model.ty(call);
     if !matches!(ty.special(), Special::Task | Special::TaskT | Special::ValueTask | Special::ValueTaskT) {
@@ -122,7 +122,7 @@ fn not_awaited(ctx: &mut Ctx, node: Node) {
 }
 
 /// Sets the members in statements after the declaration.
-fn assigned_after(ctx: &Ctx, node: Node, object: Node, init: Node) -> Vec<Edit> {
+fn assigned_after<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, object: Node<'a>, init: Node<'a>) -> Vec<Edit> {
     let name = object.parent().filter(|d| d.is(Kind::VariableDeclarator)).and_then(Node::name);
     let (Some(name), true) = (name, node.is(Kind::LocalDeclarationStatement) && node.parent_kind() == Kind::Block) else { return vec![] };
     let (nl, indent) = (ctx.file.newline(), ctx.file.indent_at(node.start()));
@@ -141,7 +141,7 @@ fn assigned_after(ctx: &Ctx, node: Node, object: Node, init: Node) -> Vec<Edit> 
     vec![Edit { range: start..init.end(), text: arguments.to_string() }, insert(node.end(), after)]
 }
 
-fn using_initializer(ctx: &mut Ctx, node: Node) {
+fn using_initializer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.has(Kind::KwUsing) || node.has(Kind::KwAwait) {
         return;
     }
@@ -160,7 +160,7 @@ fn using_initializer(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn empty_region(ctx: &mut Ctx, node: Node) {
+fn empty_region<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let file = node.file();
     let regions: Vec<_> = file.directives.iter().filter(|d| d.active).collect();
     for pair in regions.windows(2) {

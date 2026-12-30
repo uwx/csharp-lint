@@ -114,7 +114,7 @@ pub const CHECKS: &[Check] = &[
     },
 ];
 
-fn braces(ctx: &mut Ctx, node: Node) {
+fn braces<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let body = if node.is(Kind::IfStatement) { node.child(Field::Consequence) } else { node.body() };
     let Some(body) = body else { return };
     let (id, key) = match node.kind() {
@@ -153,7 +153,7 @@ fn braces(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn redundant_braces(ctx: &mut Ctx, node: Node, body: Node, style: &str) {
+fn redundant_braces<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, body: Node<'a>, style: &str) {
     let mut statements = body.named();
     let (Some(only), None) = (statements.next(), statements.next()) else { return };
     // A declaration needs a block, and an `else` would move to an inner `if`.
@@ -179,7 +179,7 @@ fn redundant_braces(ctx: &mut Ctx, node: Node, body: Node, style: &str) {
     ctx.report_fix("RemoveRedundantBraces", open, "A single statement needs no braces", Safety::Safe, edits);
 }
 
-fn is_void_like(ctx: &Ctx, node: Node) -> bool {
+fn is_void_like<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     if node.is_any(&[Kind::ConstructorDeclaration, Kind::DestructorDeclaration]) {
         return true;
     }
@@ -188,7 +188,7 @@ fn is_void_like(ctx: &Ctx, node: Node) -> bool {
 }
 
 /// `=> e;` as a block.
-fn block_edit(ctx: &Ctx, node: Node, arrow: Node) -> Option<Vec<Edit>> {
+fn block_edit<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, arrow: Node<'a>) -> Option<Vec<Edit>> {
     let e = arrow.expr().or_else(|| arrow.first_named())?;
     let start = arrow.prev_leaf()?.end();
     if ctx.file.has_trivia(start..e.start()) || ctx.file.has_trivia(e.end()..node.end()) {
@@ -199,7 +199,7 @@ fn block_edit(ctx: &Ctx, node: Node, arrow: Node) -> Option<Vec<Edit>> {
     Some(vec![Edit { range: start..node.end(), text: format!("{nl}{indent}{{{nl}{indent}    {statement}{nl}{indent}}}") }])
 }
 
-fn body_style(ctx: &mut Ctx, node: Node) {
+fn body_style<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (id, key) = match node.kind() {
         Kind::LocalFunctionStatement => ("ArrangeLocalFunctionBody", "local_function_body"),
         Kind::ConstructorDeclaration | Kind::DestructorDeclaration => ("ArrangeConstructorOrDestructorBody", "constructor_or_destructor_body"),
@@ -228,7 +228,7 @@ fn body_style(ctx: &mut Ctx, node: Node) {
 }
 
 /// `if (b) a = 1;`, `x => a = x` and `C() => a = 1;`
-fn lone_assignment(ctx: &mut Ctx, node: Node) {
+fn lone_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.is(Kind::AssignmentExpression) && !matches!(node.op(), "++" | "--") {
         return;
     }
@@ -259,7 +259,7 @@ fn lone_assignment(ctx: &mut Ctx, node: Node) {
 }
 
 /// The rule, its option and what ReSharper asks for without one.
-fn argument_style(e: Node) -> (&'static str, &'static str) {
+fn argument_style<'a>(e: Node<'a>) -> (&'static str, &'static str) {
     let e = e.unparen();
     if e.kind().is_string_literal() {
         ("ArgumentsStyleStringLiteral", "arguments_string_literal")
@@ -274,10 +274,10 @@ fn argument_style(e: Node) -> (&'static str, &'static str) {
     }
 }
 
-fn arguments(ctx: &mut Ctx, node: Node) {
+fn arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(call) = node.parent() else { return };
     let Some(m) = called(ctx, call) else { return };
-    let args: Vec<Node> = node.named().filter(|a| a.is_any(&[Kind::Argument, Kind::AttributeArgument])).collect();
+    let args: Vec<Node<'a>> = node.named().filter(|a| a.is_any(&[Kind::Argument, Kind::AttributeArgument])).collect();
     let skipped = ctx.model.receiver_parameters(call, m);
     let expanded = m.params.last().is_some_and(|p| p.is_params()) && {
         let last = args.get(m.params.len() - 1 - skipped).and_then(|a| a.expr());
@@ -316,7 +316,7 @@ fn arguments(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn called(ctx: &Ctx, call: Node) -> Option<MemberRef> {
+fn called<'a>(ctx: &Ctx<'a, '_>, call: Node<'a>) -> Option<MemberRef<'a>> {
     ctx.model.call(call).or_else(|| {
         // An attribute applies one of its constructors.
         let ty = call.is(Kind::Attribute).then(|| ctx.model.ty(call.name()?).def()).flatten()?;
@@ -327,8 +327,8 @@ fn called(ctx: &Ctx, call: Node) -> Option<MemberRef> {
     })
 }
 
-fn accessor_order(ctx: &mut Ctx, node: Node) {
-    let accessors: Vec<Node> = node.find_all(Kind::AccessorDeclaration).collect();
+fn accessor_order<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let accessors: Vec<Node<'a>> = node.find_all(Kind::AccessorDeclaration).collect();
     let [first, second] = accessors[..] else { return };
     let (Some(a), Some(b)) = (first.name(), second.name()) else { return };
     if matches!((a.text(), b.text()), ("set" | "init", "get") | ("remove", "add")) {
@@ -337,8 +337,8 @@ fn accessor_order(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn attributes(ctx: &mut Ctx, node: Node) {
-    let list: Vec<Node> = node.find_all(Kind::Attribute).collect();
+fn attributes<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let list: Vec<Node<'a>> = node.find_all(Kind::Attribute).collect();
     if list.len() < 2 || ctx.option("force_attribute_style").unwrap_or("separate") != "separate" {
         return;
     }
@@ -350,7 +350,7 @@ fn attributes(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("ArrangeAttributes", node, "Give every attribute its own brackets", Safety::Safe, edits);
 }
 
-fn default_value(ctx: &mut Ctx, node: Node) {
+fn default_value<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(ty), Some(parent)) = (node.ty(), node.parent()) else { return };
     let declared = match parent.kind() {
         Kind::Parameter => parent.ty(),
@@ -365,7 +365,7 @@ fn default_value(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn empty_string(ctx: &mut Ctx, node: Node) {
+fn empty_string<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let empty = node.name().is_some_and(|n| n.text() == "Empty") && ctx.model.member(node).is_some_and(|m| m.is("System", "String", "Empty"));
     if empty {
         ctx.report_fix("ArrangeEmptyString", node, "Use `\"\"`", Safety::Safe, vec![replace(node, "\"\"")]);
@@ -373,7 +373,7 @@ fn empty_string(ctx: &mut Ctx, node: Node) {
 }
 
 /// Mixed operators whose order readers tend to look up.
-fn precedence(ctx: &mut Ctx, node: Node) {
+fn precedence<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let unclear = |outer: &str, inner: &str| match outer {
         "||" => inner == "&&",
         "|" => matches!(inner, "&" | "^"),
@@ -389,7 +389,7 @@ fn precedence(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn trailing_comma(ctx: &mut Ctx, node: Node) {
+fn trailing_comma<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let holder = if node.is(Kind::EnumDeclaration) { node.body().unwrap_or(node) } else { node };
     let close = holder.last_leaf();
     let comma = close.prev_leaf().filter(|c| c.is(Kind::Comma) && node.contains(*c) && close.line() == c.line());
@@ -399,17 +399,17 @@ fn trailing_comma(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_transfer(s: Node) -> bool {
+fn is_transfer<'a>(s: Node<'a>) -> bool {
     s.is_any(&[Kind::ReturnStatement, Kind::ThrowStatement, Kind::BreakStatement, Kind::ContinueStatement, Kind::GotoStatement, Kind::YieldStatement])
 }
 
 /// `if (x) return;` on its own.
-fn is_guard(s: Node) -> bool {
+fn is_guard<'a>(s: Node<'a>) -> bool {
     s.is(Kind::IfStatement) && s.child(Field::Alternative).is_none() && s.child(Field::Consequence).is_some_and(is_transfer)
 }
 
-fn control_transfer(ctx: &mut Ctx, node: Node) {
-    let statements: Vec<Node> = node.named().filter(|n| n.kind().is_statement()).collect();
+fn control_transfer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let statements: Vec<Node<'a>> = node.named().filter(|n| n.kind().is_statement()).collect();
     for pair in statements.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         if !(is_transfer(a) || is_guard(a)) || is_transfer(a) && is_transfer(b) || is_guard(a) && is_guard(b) {
@@ -423,7 +423,7 @@ fn control_transfer(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn whitespace(ctx: &mut Ctx, root: Node) {
+fn whitespace<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     let file = ctx.file;
     let literals: Vec<_> = root.leaves().filter(|l| l.text().contains(['\t', '\n']) && !l.text().trim().is_empty()).map(Node::range).collect();
     let in_literal = |at: u32| literals.iter().any(|l| l.start <= at && at < l.end);
@@ -463,7 +463,7 @@ fn whitespace(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn discard(ctx: &mut Ctx, node: Node) {
+fn discard<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(ty) = node.ty().filter(|t| t.text() == "var") else { return };
     let Some(name) = ty.next_leaf().filter(|n| n.text() == "_" && node.contains(*n) && n.end() == node.end()) else { return };
     // `_` alone may be a variable.
@@ -473,12 +473,12 @@ fn discard(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("SuggestDiscardDeclarationVarStyle", ty, "`_` needs no `var`", Safety::Safe, vec![delete(ty.start()..name.start())]);
 }
 
-fn generic_null(ctx: &mut Ctx, node: Node) {
+fn generic_null<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !matches!(node.op(), "==" | "!=") {
         return;
     }
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
-    let null = |e: Node| ctx.model.constant(e) == Some(&Const::Null);
+    let null = |e: Node<'a>| ctx.model.constant(e) == Some(&Const::Null);
     let other = if null(r) { l } else { r };
     let free = matches!(ctx.model.ty(other).kind, TyKind::Param(p) if !p.is_reference_type() && !p.is_value_type() && ctx.model.ty(other).nullable_underlying().is_none());
     if let Some(op) = node.operator().filter(|_| free && (null(l) || null(r))) {
@@ -490,7 +490,7 @@ fn generic_null(ctx: &mut Ctx, node: Node) {
 }
 
 /// The `=>` or `delegate` that stands for the whole function.
-fn lambda_mark(node: Node) -> Option<Node> {
+fn lambda_mark<'a>(node: Node<'a>) -> Option<Node<'a>> {
     match node.kind() {
         Kind::AnonymousMethodExpression => node.find(Kind::KwDelegate),
         Kind::LambdaExpression => node.body().and_then(Node::prev_leaf),
@@ -498,7 +498,7 @@ fn lambda_mark(node: Node) -> Option<Node> {
     }
 }
 
-fn static_lambda(ctx: &mut Ctx, node: Node) {
+fn static_lambda<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.has_modifier("static") || !ctx.project.info.lang_version.at_least(9) || captures(ctx, node) {
         return;
     }
@@ -509,7 +509,7 @@ fn static_lambda(ctx: &mut Ctx, node: Node) {
 }
 
 /// An explicit field for a primary constructor parameter used by members.
-fn capture_field(ctx: &Ctx, l: LocalRef, at: Node) -> Vec<Edit> {
+fn capture_field<'a>(ctx: &Ctx<'a, '_>, l: LocalRef<'a>, at: Node<'a>) -> Vec<Edit> {
     let Some(owner) = l.function().filter(|f| f.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration])) else { return vec![] };
     let Some(t) = ctx.model.type_at(owner) else { return vec![] };
     if t.decls.get().is_none_or(|d| d.len() != 1) || l.decl.modifiers().next().is_some() {
@@ -544,8 +544,8 @@ fn capture_field(ctx: &Ctx, l: LocalRef, at: Node) -> Vec<Edit> {
     edits
 }
 
-fn captured_parameters(ctx: &mut Ctx, _: Node) {
-    let mut found: Vec<LocalRef> = Vec::new();
+fn captured_parameters<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
+    let mut found: Vec<LocalRef<'a>> = Vec::new();
     for (n, i) in ctx.model.nodes() {
         let Sym::Local(l) = i.sym else { continue };
         let owner = l.function().filter(|f| f.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration]) && l.is_parameter());
@@ -567,34 +567,34 @@ fn captured_parameters(ctx: &mut Ctx, _: Node) {
 }
 
 /// `await x.ConfigureAwait(…)` waits for `x`.
-fn awaited(ctx: &Ctx, e: Node) -> Option<Node> {
+fn awaited<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<Node<'a>> {
     let inner = e.unparen().expr().filter(|_| e.unparen().is(Kind::AwaitExpression))?.unparen();
     let configured = ctx.model.call(inner).is_some_and(|m| m.name == "ConfigureAwait" && m.container.namespace == "System.Threading.Tasks");
     if configured { inner.expr().and_then(Node::expr) } else { Some(inner) }
 }
 
-fn forwarded_task(ctx: &mut Ctx, node: Node) {
+fn forwarded_task<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(modifier) = node.modifiers().find(|m| m.text() == "async") else { return };
     let Some(body) = node.body().or_else(|| node.find(Kind::ArrowExpressionClause)) else { return };
     let declared = if node.is(Kind::LambdaExpression) {
         ctx.model.converted(node).def().and_then(|d| d.invoke()).map(|i| {
             let args = ctx.model.converted(node);
             let own = args.def().and_then(|d| d.type_params.get().copied()).unwrap_or_default();
-            i.ty.substitute(&|p| own.iter().position(|q| std::ptr::eq(*q, p)).and_then(|at| args.args().get(at).copied()))
+            i.ty.substitute(ctx.project.world, &|p| own.iter().position(|q| std::ptr::eq(*q, p)).and_then(|at| args.args().get(at).copied()))
         })
     } else {
         ctx.model.member_at(node).map(|m| m.ty)
     };
     let Some(declared) = declared.filter(|t| t.is_known() && !t.has_error()) else { return };
     // Every `await` has to be the last thing its path does.
-    let mut last: Vec<Node> = body.walk().filter(|n| n.is(Kind::ReturnStatement)).filter_map(Node::expr).collect();
+    let mut last: Vec<Node<'a>> = body.walk().filter(|n| n.is(Kind::ReturnStatement)).filter_map(Node::expr).collect();
     if body.is(Kind::Block) {
         last.extend(body.last_named().filter(|s| s.is(Kind::ExpressionStatement)).and_then(Node::expr));
     } else {
         last.push(if body.is(Kind::ArrowExpressionClause) { body.expr().or_else(|| body.first_named()).unwrap_or(body) } else { body });
     }
     let waits = body.walk().filter(|n| n.is(Kind::AwaitExpression)).count();
-    let tasks: Vec<(Node, Node)> = last.iter().filter_map(|e| Some((*e, awaited(ctx, *e)?))).collect();
+    let tasks: Vec<(Node<'a>, Node<'a>)> = last.iter().filter_map(|e| Some((*e, awaited(ctx, *e)?))).collect();
     let holds = body
         .walk()
         .any(|n| n.is_any(&[Kind::UsingStatement, Kind::TryStatement, Kind::YieldStatement]) || n.is(Kind::LocalDeclarationStatement) && n.has(Kind::KwUsing));
@@ -609,7 +609,7 @@ fn forwarded_task(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("ReplaceAsyncWithTaskReturn", modifier, "Return the task itself; nothing happens after waiting for it", Safety::Suggestion, edits);
 }
 
-fn throw_helper(ctx: &mut Ctx, node: Node) {
+fn throw_helper<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(condition) = node.condition().map(Node::unparen).filter(|c| c.is(Kind::InvocationExpression)) else { return };
     let Some(helper) = ctx.model.call(condition).filter(|m| m.container.is_named("System", "String")).and_then(|m| match m.name {
         "IsNullOrEmpty" => Some("ThrowIfNullOrEmpty"),
@@ -638,9 +638,9 @@ fn throw_helper(ctx: &mut Ctx, node: Node) {
 }
 
 /// The names of the parts the type comes apart into.
-fn parts(ty: Ty) -> Vec<&'static str> {
+fn parts<'a>(ty: Ty<'a>) -> Vec<&'a str> {
     if let TyKind::Tuple(elements, names) = ty.kind {
-        let named: Vec<&'static str> = names.iter().copied().flatten().collect();
+        let named: Vec<&'a str> = names.iter().copied().flatten().collect();
         return if named.len() == elements.len() { named } else { Vec::new() };
     }
     let Some(d) = ty.def() else { return Vec::new() };
@@ -651,7 +651,7 @@ fn parts(ty: Ty) -> Vec<&'static str> {
     }
 }
 
-fn property_pattern(ctx: &mut Ctx, node: Node) {
+fn property_pattern<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(clause) = node.find(Kind::PropertyPatternClause) else { return };
     let tested = ctx.model.ty(node);
     let holder = node.parent().filter(|p| p.is(Kind::IsPatternExpression)).and_then(Node::expr);
@@ -673,11 +673,11 @@ fn property_pattern(ctx: &mut Ctx, node: Node) {
         governing.filter(|_| direct).map_or(tested, |g| ctx.model.ty(g))
     };
     let names = parts(matched);
-    let written: Vec<(Node, Node)> = clause.find_all(Kind::Subpattern).filter_map(|s| Some((s.name()?, s.child(Field::Pattern)?))).collect();
+    let written: Vec<(Node<'a>, Node<'a>)> = clause.find_all(Kind::Subpattern).filter_map(|s| Some((s.name()?, s.child(Field::Pattern)?))).collect();
     if names.len() < 2 || written.len() != names.len() {
         return;
     }
-    let ordered: Option<Vec<(Node, Node)>> = names.iter().map(|n| written.iter().find(|(w, _)| w.text().eq_ignore_ascii_case(n)).copied()).collect();
+    let ordered: Option<Vec<(Node<'a>, Node<'a>)>> = names.iter().map(|n| written.iter().find(|(w, _)| w.text().eq_ignore_ascii_case(n)).copied()).collect();
     if let Some(ordered) = ordered {
         let text: Vec<&str> = ordered.iter().map(|(_, p)| p.text()).collect();
         let edits = if clause.has_comments() { vec![] } else { vec![replace(clause, format!("({})", text.join(", ")))] };
@@ -685,9 +685,9 @@ fn property_pattern(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn append(ctx: &mut Ctx, node: Node) {
+fn append<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (local, value) = if node.is(Kind::LocalDeclarationStatement) {
-        let declarators: Vec<Node> = node.walk().filter(|n| n.is(Kind::VariableDeclarator)).collect();
+        let declarators: Vec<Node<'a>> = node.walk().filter(|n| n.is(Kind::VariableDeclarator)).collect();
         let [d] = declarators[..] else { return };
         (ctx.model.declared(d), d.child(Field::Value))
     } else {
@@ -730,7 +730,7 @@ fn append(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("AppendToCollectionExpression", name, "Put the element into the collection expression", Safety::Safe, edits);
 }
 
-fn culture(ctx: &mut Ctx, node: Node) {
+fn culture<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named("System", "String")) else { return };
     let texts = m.params.iter().all(|p| p.ty.is_string());
     let first = m.params.first().is_some_and(|p| p.ty.is_string());
@@ -785,7 +785,7 @@ fn culture(ctx: &mut Ctx, node: Node) {
 }
 
 /// For [`super::solution`]: whether the class could be sealed without touching anything else.
-pub fn can_be_sealed(t: cslint_lint::semantic::symbol::TypeRef) -> bool {
+pub fn can_be_sealed<'a>(t: cslint_lint::semantic::symbol::TypeRef<'a>) -> bool {
     t.kind == TypeKind::Class
         && !t.is_static()
         && !t.is_abstract()

@@ -133,7 +133,7 @@ pub const CHECKS: &[Check] = &[
     },
 ];
 
-fn project_tags(ctx: &Ctx) -> Option<Vec<String>> {
+fn project_tags<'a>(ctx: &Ctx<'a, '_>) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(ctx.project.info.dir.join("ProjectSettings").join("TagManager.asset")).ok()?;
     let mut tags = vec![
         "Untagged".to_string(),
@@ -163,9 +163,9 @@ fn project_tags(ctx: &Ctx) -> Option<Vec<String>> {
     Some(tags)
 }
 
-fn unknown_tag(ctx: &mut Ctx, node: Node) {
+fn unknown_tag<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(tags) = project_tags(ctx) else { return };
-    let check = |ctx: &mut Ctx, at: Node, text: &str| {
+    let check = |ctx: &mut Ctx<'a, '_>, at: Node<'a>, text: &str| {
         if !tags.iter().any(|t| t == text) {
             ctx.report("Unity.UnknownTag", at, format!("No tag `{text}` is defined in Tags & Layers"));
         }
@@ -183,7 +183,7 @@ fn unknown_tag(ctx: &mut Ctx, node: Node) {
         }
         Kind::BinaryExpression if matches!(node.op(), "==" | "!=") => {
             let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
-            let is_tag = |n: Node| {
+            let is_tag = |n: Node<'a>| {
                 n.is(Kind::Identifier) && n.text() == "tag" || n.is(Kind::MemberAccessExpression) && n.name().is_some_and(|name| name.text() == "tag")
             };
             let literal_side = if is_tag(l) {
@@ -215,7 +215,7 @@ fn unknown_tag(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn project_layers(ctx: &Ctx) -> Option<Vec<String>> {
+fn project_layers<'a>(ctx: &Ctx<'a, '_>) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(ctx.project.info.dir.join("ProjectSettings").join("TagManager.asset")).ok()?;
     let mut layers = vec!["Default".to_string(), "TransparentFX".to_string(), "Ignore Raycast".to_string(), "Water".to_string(), "UI".to_string()];
     let mut inside = false;
@@ -240,7 +240,7 @@ fn project_layers(ctx: &Ctx) -> Option<Vec<String>> {
     Some(layers)
 }
 
-fn unknown_layer(ctx: &mut Ctx, node: Node) {
+fn unknown_layer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(layers) = project_layers(ctx) else { return };
     let Some(m) = ctx.model.call(node) else { return };
     if !(m.container.is_named("UnityEngine", "LayerMask") && m.name == "NameToLayer") {
@@ -252,7 +252,7 @@ fn unknown_layer(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn project_axes(ctx: &Ctx) -> Option<Vec<String>> {
+fn project_axes<'a>(ctx: &Ctx<'a, '_>) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(ctx.project.info.dir.join("ProjectSettings").join("InputManager.asset")).ok()?;
     let mut axes = vec![
         "Horizontal".to_string(),
@@ -279,7 +279,7 @@ fn project_axes(ctx: &Ctx) -> Option<Vec<String>> {
     Some(axes)
 }
 
-fn unknown_input_axis(ctx: &mut Ctx, node: Node) {
+fn unknown_input_axis<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(axes) = project_axes(ctx) else { return };
     let Some(m) = ctx.model.call(node) else { return };
     let api = m.container.is_named("UnityEngine", "Input") && matches!(m.name, "GetAxis" | "GetAxisRaw" | "GetButton" | "GetButtonDown" | "GetButtonUp");
@@ -292,7 +292,7 @@ fn unknown_input_axis(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn shared_static(ctx: &mut Ctx, node: Node) {
+fn shared_static<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.call(node).is_some_and(|m| m.container.is_named("Unity.Burst", "SharedStatic")) {
         return;
     }
@@ -303,7 +303,7 @@ fn shared_static(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_managed_type(ty: Ty, depth: u32) -> bool {
+fn is_managed_type<'a>(ty: Ty<'a>, depth: u32) -> bool {
     if ty.is_pointer() || matches!(ty.kind, TyKind::FnPointer(_)) || !ty.is_known() || ty.is_void() {
         return false;
     }
@@ -325,7 +325,7 @@ fn is_managed_type(ty: Ty, depth: u32) -> bool {
             .any(|m| is_managed_type(m.ty, depth + 1))
 }
 
-fn draw_gizmo_parameter(ctx: &mut Ctx, node: Node) {
+fn draw_gizmo_parameter<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node) else { return };
     if !m.attributes().iter().any(|a| a.ty.def().is_some_and(|d| d.namespace == "UnityEditor" && matches!(d.name, "DrawGizmo" | "DrawGizmoAttribute"))) {
         return;
@@ -339,14 +339,14 @@ fn draw_gizmo_parameter(ctx: &mut Ctx, node: Node) {
     ctx.report("Unity.ParameterNotDerivedFromComponent", range, "`DrawGizmo` expects its first parameter to derive from `Component`");
 }
 
-fn literal(ctx: &Ctx, call: Node) -> Option<(Node, &'static str)> {
+fn literal<'a>(ctx: &Ctx<'a, '_>, call: Node<'a>) -> Option<(Node<'a>, &'a str)> {
     let e = call.args().next()?.expr()?.unparen();
     let text = e.kind().is_string_literal().then(|| ctx.model.constant(e).and_then(Const::as_str)).flatten()?;
     Some((e, text))
 }
 
 /// The part of a literal between the quotes.
-fn content(e: Node) -> std::ops::Range<u32> {
+fn content<'a>(e: Node<'a>) -> std::ops::Range<u32> {
     let start = e.start() + e.text().find('"').map_or(0, |i| i as u32 + 1);
     start..e.end() - 1
 }
@@ -356,14 +356,14 @@ fn expected(message: &Message) -> String {
     message.params.iter().map(short).collect::<Vec<_>>().join(", ")
 }
 
-fn event_function(ctx: &mut Ctx, node: Node) {
+fn event_function<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     marked_function(ctx, node, m, name);
     let messages = unity::messages(ctx.project, m.container, m.name);
     if messages.is_empty() || m.is_override() {
         return;
     }
-    let valid = |m: MemberRef| messages.iter().any(|x| unity::fits(x, m));
+    let valid = |m: MemberRef<'a>| messages.iter().any(|x| unity::fits(x, m));
     let overloads = m.container.members().named(m.name);
     if valid(m) {
         if overloads.iter().filter(|o| valid(o)).count() > 1 {
@@ -385,7 +385,7 @@ fn event_function(ctx: &mut Ctx, node: Node) {
 }
 
 /// Points at the part of a signature that Unity does not accept.
-fn signature(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node, is_static: bool, coroutine: bool, message: &Message) {
+fn signature<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, name: Node<'a>, is_static: bool, coroutine: bool, message: &Message) {
     let id = "Unity.IncorrectMethodSignature";
     let result = unity::is_type(m.ty, message.result) || coroutine && m.ty.is_named("System.Collections", "IEnumerator", 0);
     let required = message.params.iter().filter(|p| !p.1).count();
@@ -423,7 +423,7 @@ fn signature(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node, is_static: boo
     }
 }
 
-fn marked_function(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node) {
+fn marked_function<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, name: Node<'a>) {
     let plain = Message { owner: "", name: "", is_static: true, coroutine: false, result: "System.Void", params: vec![] };
     for a in m.attributes() {
         let Some(d) = a.ty.def() else { continue };
@@ -446,7 +446,7 @@ fn marked_function(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node) {
     }
 }
 
-fn instantiation(ctx: &mut Ctx, node: Node) {
+fn instantiation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let Some(d) = ty.def() else { return };
     let named = node.ty().map(|t| t.text()).filter(|_| node.child(Field::Initializer).is_none() && node.args().next().is_none());
@@ -461,12 +461,12 @@ fn instantiation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn late_parent(ctx: &mut Ctx, node: Node) {
-    let declarators: Vec<Node> = node.walk().filter(|n| n.is(Kind::VariableDeclarator)).collect();
+fn late_parent<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let declarators: Vec<Node<'a>> = node.walk().filter(|n| n.is(Kind::VariableDeclarator)).collect();
     let [d] = declarators[..] else { return };
     let (Some(local), Some(call)) = (ctx.model.declared(d), d.child(Field::Value)) else { return };
     let clones = ctx.model.call(call).is_some_and(|m| m.is("UnityEngine", "Object", "Instantiate"));
-    let args: Vec<Node> = call.args().collect();
+    let args: Vec<Node<'a>> = call.args().collect();
     if !clones || args.len() != 1 {
         return;
     }
@@ -474,7 +474,7 @@ fn late_parent(ctx: &mut Ctx, node: Node) {
     let (target, parent, stays) = match e.kind() {
         Kind::AssignmentExpression if e.op() == "=" => (e.left(), e.right(), "true"),
         Kind::InvocationExpression => {
-            let given: Vec<Node> = e.args().filter_map(Node::expr).collect();
+            let given: Vec<Node<'a>> = e.args().filter_map(Node::expr).collect();
             (e.expr(), given.first().copied(), given.get(1).map_or("true", |g| g.text()))
         }
         _ => return,
@@ -494,7 +494,7 @@ fn late_parent(ctx: &mut Ctx, node: Node) {
 }
 
 /// The component or asset class a string names.
-fn type_named(ctx: &Ctx, name: &str) -> Option<TypeRef> {
+fn type_named<'a>(ctx: &Ctx<'a, '_>, name: &str) -> Option<TypeRef<'a>> {
     let (namespace, short) = name.rsplit_once('.').unwrap_or(("", name));
     ctx.project
         .types
@@ -506,7 +506,7 @@ fn type_named(ctx: &Ctx, name: &str) -> Option<TypeRef> {
         .or_else(|| ctx.project.find_type(if namespace.is_empty() { "UnityEngine" } else { namespace }, short, 0))
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let Some(name) = node.expr().map(|e| e.name().unwrap_or(e)) else { return };
     match (m.container.namespace, m.container.name, m.name) {
@@ -541,7 +541,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
         }
         ("UnityEngine", "MonoBehaviour", "StartCoroutine" | "StopCoroutine" | "Invoke" | "InvokeRepeating" | "CancelInvoke" | "IsInvoking") => {
             let (Some((e, text)), Some(t)) = (literal(ctx, node), ctx.model.enclosing_type(node)) else { return };
-            let named: Vec<MemberRef> = t.members().named(text).iter().copied().filter(|x| x.is_method()).collect();
+            let named: Vec<MemberRef<'a>> = t.members().named(text).iter().copied().filter(|x| x.is_method()).collect();
             if !named.is_empty() && !named.iter().any(|x| unity::can_start(m, x)) {
                 let wanted = if m.name.ends_with("Coroutine") { "IEnumerator" } else { "void" };
                 ctx.report("Unity.IncorrectMethodSignatureInStringLiteral", content(e), format!("Unity looks for `{wanted} {text}()`"));
@@ -580,11 +580,11 @@ fn calls(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_system(ctx: &Ctx, t: &TypeRef) -> bool {
+fn is_system<'a>(ctx: &Ctx<'a, '_>, t: &TypeRef<'a>) -> bool {
     t.is_struct() && ctx.project.all_interfaces(t.self_ty()).into_iter().any(|i| i.is_named("Unity.Entities", "ISystem", 0))
 }
 
-fn has_resource(ctx: &Ctx, name: &str) -> bool {
+fn has_resource<'a>(ctx: &Ctx<'a, '_>, name: &str) -> bool {
     fn search(dir: &std::path::Path, name: &str, depth: usize) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else { return false };
         entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).any(|p| {
@@ -601,7 +601,7 @@ fn has_resource(ctx: &Ctx, name: &str) -> bool {
     !assets.is_dir() || search(&assets, name, 0)
 }
 
-fn attributes(ctx: &mut Ctx, node: Node) {
+fn attributes<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(d) = node.name().and_then(|n| ctx.model.ty(n).def()) else { return };
     let Some(owner) = node.parent().and_then(Node::parent) else { return };
     let list = node.parent().filter(|l| l.find_all(Kind::Attribute).count() == 1);
@@ -659,7 +659,7 @@ fn attributes(ctx: &mut Ctx, node: Node) {
     if !owner.is(Kind::FieldDeclaration) {
         return;
     }
-    let declarators: Vec<Node> = owner.walk().filter(|n| n.is(Kind::VariableDeclarator)).collect();
+    let declarators: Vec<Node<'a>> = owner.walk().filter(|n| n.is(Kind::VariableDeclarator)).collect();
     let Some(m) = declarators.first().and_then(|v| ctx.model.member_at(*v)) else { return };
     match (d.namespace, d.name) {
         ("UnityEngine", "SerializeField") if !is_serialized(m) => {
@@ -692,7 +692,7 @@ fn attributes(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn mismatched_asmdef(ctx: &mut Ctx, _: Node) {
+fn mismatched_asmdef<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }
@@ -751,7 +751,7 @@ fn asmdef_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn prefer_guid_reference(ctx: &mut Ctx, _: Node) {
+fn prefer_guid_reference<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }
@@ -793,8 +793,8 @@ fn prefer_guid_reference(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn shortcuts(ctx: &mut Ctx, root: Node) {
-    let mut found: Vec<(&'static str, Node)> = Vec::new();
+fn shortcuts<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
+    let mut found: Vec<(&'a str, Node<'a>)> = Vec::new();
     for a in root.walk().filter(|n| n.is(Kind::Attribute)) {
         let item = a.name().is_some_and(|n| ctx.model.ty(n).is_named("UnityEditor", "MenuItem", 0));
         let Some(path) = a.args().next().and_then(Node::expr).filter(|_| item) else { continue };
@@ -810,11 +810,11 @@ fn shortcuts(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn is_frequent(ctx: &Ctx, node: Node) -> bool {
+fn is_frequent<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     !ctx.unity.frequent.is_empty() && function(node).is_some_and(|f| ctx.unity.frequent.contains(&f))
 }
 
-fn frequent_calls(ctx: &mut Ctx, node: Node) {
+fn frequent_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !is_frequent(ctx, node) {
         return;
     }
@@ -865,17 +865,17 @@ fn frequent_calls(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_vector(ty: Ty) -> bool {
+fn is_vector<'a>(ty: Ty<'a>) -> bool {
     ty.def().is_some_and(|d| d.namespace == "UnityEngine" && matches!(d.name, "Vector2" | "Vector3" | "Vector4" | "Matrix4x4"))
 }
 
-fn explicit_tag_comparison(ctx: &mut Ctx, node: Node) {
+fn explicit_tag_comparison<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let op = node.op();
     if !matches!(op, "==" | "!=") {
         return;
     }
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
-    let tag_side = |e: Node| {
+    let tag_side = |e: Node<'a>| {
         let e = e.unparen();
         if !e.is(Kind::MemberAccessExpression) {
             return None;
@@ -902,7 +902,7 @@ fn explicit_tag_comparison(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("Unity.ExplicitTagComparison", node, "Use `CompareTag` instead of comparing the tag string", Safety::Suggestion, vec![replace(node, text)]);
 }
 
-fn factors(node: Node, out: &mut Vec<Node>) {
+fn factors<'a>(node: Node<'a>, out: &mut Vec<Node<'a>>) {
     if node.is(Kind::BinaryExpression) && node.op() == "*" {
         node.left().into_iter().for_each(|l| factors(l, out));
         out.extend(node.right());
@@ -911,14 +911,14 @@ fn factors(node: Node, out: &mut Vec<Node>) {
     }
 }
 
-fn frequent_operators(ctx: &mut Ctx, node: Node) {
+fn frequent_operators<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let op = node.op();
     if !matches!(op, "==" | "!=" | "*") || !is_frequent(ctx, node) {
         return;
     }
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     if op != "*" {
-        let null = |e: Node| ctx.model.constant(e) == Some(&Const::Null);
+        let null = |e: Node<'a>| ctx.model.constant(e) == Some(&Const::Null);
         let compared = if null(r) { l } else { r };
         if (null(l) || null(r)) && is_object(ctx.project, ctx.model.ty(compared)) {
             if let Some(o) = node.operator() {
@@ -939,7 +939,7 @@ fn frequent_operators(ctx: &mut Ctx, node: Node) {
     }
     let mut parts = Vec::new();
     factors(node, &mut parts);
-    let scalar = |e: &Node| ctx.model.ty(*e).is_numeric();
+    let scalar = |e: &Node<'a>| ctx.model.ty(*e).is_numeric();
     let first = parts.iter().position(|p| is_vector(ctx.model.ty(*p)));
     let Some(first) = first.filter(|_| is_vector(ctx.model.ty(node))) else { return };
     // Every number after the vector costs a multiplication for each of its parts.
@@ -957,7 +957,7 @@ fn frequent_operators(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn coalescing(ctx: &mut Ctx, node: Node) {
+fn coalescing<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if matches!(node.op(), "??" | "??=") && node.left().is_some_and(|l| is_object(ctx.project, ctx.model.ty(l))) {
         if let Some(o) = node.operator() {
             let message = "This does not notice destroyed objects; compare with `== null`";
@@ -978,7 +978,7 @@ fn coalescing(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn propagation(ctx: &mut Ctx, node: Node) {
+fn propagation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if let Some(e) = node.expr().filter(|e| is_object(ctx.project, ctx.model.ty(*e))) {
         if let Some(q) = e.next_sibling().or_else(|| e.last_leaf().next_leaf()) {
             ctx.report("Unity.NoNullPropagation", q.start()..q.start() + 1, "This does not notice destroyed objects; compare with `== null`");
@@ -986,7 +986,7 @@ fn propagation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn null_pattern(ctx: &mut Ctx, node: Node) {
+fn null_pattern<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().or_else(|| node.left()).filter(|e| is_object(ctx.project, ctx.model.ty(*e))) else { return };
     let mut pattern = node.child(Field::Pattern).or_else(|| node.ty());
     while let Some(inner) = pattern.filter(|p| p.is_any(&[Kind::NegatedPattern, Kind::ParenthesizedPattern])) {
@@ -1004,7 +1004,7 @@ fn null_pattern(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn lookups(ctx: &mut Ctx, node: Node) {
+fn lookups<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node).filter(|m| m.is_field() && !m.is_static()), node.name()) else { return };
     let lookup = m.ty.def().is_some_and(|d| d.namespace == "Unity.Entities" && matches!(d.name, "ComponentLookup" | "BufferLookup"));
     if !lookup || !is_system(ctx, &m.container) {
@@ -1035,19 +1035,19 @@ fn lookups(ctx: &mut Ctx, node: Node) {
 }
 
 /// Code that Burst compiles. What an exception needs is left out of release builds.
-fn in_burst(ctx: &Ctx, node: Node) -> bool {
+fn in_burst<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     !ctx.unity.burst.is_empty()
         && function(node).is_some_and(|f| ctx.unity.burst.contains(&f))
         && !node.ancestors().any(|a| a.is_any(&[Kind::ThrowStatement, Kind::ThrowExpression]) || a.kind().is_lambda())
 }
 
-fn burst_creation(ctx: &mut Ctx, node: Node) {
+fn burst_creation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if in_burst(ctx, node) && is_managed(ctx.model.ty(node)) {
         ctx.report("Unity.BurstCreatingManagedType", node, "Burst cannot create objects of a class");
     }
 }
 
-fn burst_string_format(ctx: &mut Ctx, node: Node) {
+fn burst_string_format<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !in_burst(ctx, node) {
         return;
     }
@@ -1055,7 +1055,7 @@ fn burst_string_format(ctx: &mut Ctx, node: Node) {
     if m.name != "Format" || !m.container.is_named("System", "String") {
         return;
     }
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let Some(format) = args.first().copied() else { return };
     let constant = ctx.model.constant(format).and_then(Const::as_str).is_some();
     let interpolated = format.unparen().is(Kind::InterpolatedStringExpression);
@@ -1073,19 +1073,19 @@ fn burst_string_format(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn burst_foreach(ctx: &mut Ctx, node: Node) {
+fn burst_foreach<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if in_burst(ctx, node) {
         ctx.report("Unity.BurstForeachNotSupported", node.find(Kind::KwForeach).unwrap_or(node), "Burst does not support `foreach`");
     }
 }
 
-fn burst_try(ctx: &mut Ctx, node: Node) {
+fn burst_try<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if in_burst(ctx, node) {
         ctx.report("Unity.BurstTryNotSupported", node, "Burst does not support `try`");
     }
 }
 
-fn burst_boxing(ctx: &mut Ctx, node: Node) {
+fn burst_boxing<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !in_burst(ctx, node) {
         return;
     }
@@ -1097,19 +1097,19 @@ fn burst_boxing(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn burst_typeof(ctx: &mut Ctx, node: Node) {
+fn burst_typeof<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if in_burst(ctx, node) {
         ctx.report("Unity.BurstTypeofExpression", node, "Burst does not support `typeof`");
     }
 }
 
-fn burst_indexer(ctx: &mut Ctx, node: Node) {
+fn burst_indexer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if in_burst(ctx, node) && node.expr().is_some_and(|e| is_managed(ctx.model.ty(e))) {
         ctx.report("Unity.BurstAccessingManagedIndexer", node, "Burst cannot use the indexer of a class");
     }
 }
 
-fn burst_string(ctx: &mut Ctx, node: Node) {
+fn burst_string<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let inferred = node.parent().and_then(Node::ty).is_some_and(|t| t.is(Kind::ImplicitType));
     let Some(value) = node.child(Field::Value).filter(|_| inferred && in_burst(ctx, node)) else { return };
     if ctx.model.ty(value).is_string() {
@@ -1125,12 +1125,12 @@ fn burst_string(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn burst_call(ctx: &mut Ctx, node: Node) {
+fn burst_call<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|_| in_burst(ctx, node)) else { return };
     let owner = (m.container.namespace, m.container.name);
     match (owner, m.name) {
         (("UnityEngine", "Debug"), "Log" | "LogWarning" | "LogError") => {
-            let text = |ty: Ty| ty.is_string() || ty.def().is_some_and(|d| d.namespace == "Unity.Collections" && d.name.starts_with("FixedString"));
+            let text = |ty: Ty<'a>| ty.is_string() || ty.def().is_some_and(|d| d.namespace == "Unity.Collections" && d.name.starts_with("FixedString"));
             if let Some(e) = node.args().next().and_then(Node::expr).filter(|e| !text(ctx.model.ty(*e))) {
                 ctx.report("Unity.BurstDebugLogInvalidArgument", e, "In Burst only strings can be logged");
             }
@@ -1163,7 +1163,7 @@ fn burst_call(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn burst_load(ctx: &mut Ctx, node: Node) {
+fn burst_load<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !in_burst(ctx, node) {
         return;
     }
@@ -1196,7 +1196,7 @@ fn burst_load(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_builtin_component_property(ctx: &Ctx, m: MemberRef) -> bool {
+fn is_builtin_component_property<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     if !m.is_property() || m.is_static() || m.container.namespace != "UnityEngine" {
         return false;
     }
@@ -1222,7 +1222,7 @@ fn is_builtin_component_property(ctx: &Ctx, m: MemberRef) -> bool {
         )
 }
 
-fn property_access(ctx: &Ctx, node: Node) -> Option<(MemberRef, Access)> {
+fn property_access<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<(MemberRef<'a>, Access)> {
     if !node.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) {
         return None;
     }
@@ -1236,7 +1236,7 @@ fn property_access(ctx: &Ctx, node: Node) -> Option<(MemberRef, Access)> {
     Some((m, access_of(node)))
 }
 
-fn chain_leaf(ctx: &Ctx, node: Node) -> (Node, MemberRef) {
+fn chain_leaf<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> (Node<'a>, MemberRef<'a>) {
     let mut current = node;
     while let Some(parent) = current.parent().filter(|p| p.is(Kind::MemberAccessExpression) && p.expr() == Some(current)) {
         if ctx.model.member(parent).is_some_and(|m| is_builtin_component_property(ctx, m)) {
@@ -1248,11 +1248,11 @@ fn chain_leaf(ctx: &Ctx, node: Node) -> (Node, MemberRef) {
     (current, ctx.model.member(current).unwrap_or(ctx.model.member(node).unwrap()))
 }
 
-fn simple_write(node: Node) -> bool {
+fn simple_write<'a>(node: Node<'a>) -> bool {
     access_of(node) == Access::Write && node.parent().is_some_and(|p| p.is(Kind::AssignmentExpression) && p.op() == "=" && p.left() == Some(node))
 }
 
-fn canonical_receiver(ctx: &Ctx, node: Node) -> String {
+fn canonical_receiver<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> String {
     if node.is(Kind::Identifier) {
         if ctx.model.local(node).is_some() {
             return node.text().to_string();
@@ -1270,18 +1270,18 @@ fn canonical_receiver(ctx: &Ctx, node: Node) -> String {
     node.text().to_string()
 }
 
-fn access_receiver(ctx: &Ctx, node: Node) -> String {
+fn access_receiver<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> String {
     if node.is(Kind::MemberAccessExpression) { node.expr().map_or_else(|| "this".to_string(), |e| canonical_receiver(ctx, e)) } else { "this".to_string() }
 }
 
-fn inefficient_property_access(ctx: &mut Ctx, node: Node) {
+fn inefficient_property_access<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.is_any(&[Kind::PropertyDeclaration, Kind::IndexerDeclaration]) && node.find(Kind::AccessorList).is_some() {
         return;
     }
     if !unity::is_unity(ctx.project) {
         return;
     }
-    let mut state: HashMap<(String, MemberRef), (bool, bool)> = HashMap::new();
+    let mut state: HashMap<(String, MemberRef<'a>), (bool, bool)> = HashMap::new();
     for access in node.walk_same_function() {
         if access.is_any(&[
             Kind::IfStatement,
@@ -1325,25 +1325,25 @@ fn inefficient_property_access(ctx: &mut Ctx, node: Node) {
 }
 
 /// For [`super::solution`]: functions Unity calls without any code that says so.
-pub fn is_called_by_unity(ctx: &Ctx, m: MemberRef) -> bool {
+pub fn is_called_by_unity<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     m.is_method()
         && unity::is_unity(ctx.project)
         && (ctx.unity.started.contains(&m) || unity::messages(ctx.project, m.container, m.name).iter().any(|x| unity::fits(x, m)))
 }
 
 /// For [`super::solution`]: fields that get their value in the editor.
-pub fn is_filled_by_unity(ctx: &Ctx, m: MemberRef) -> bool {
+pub fn is_filled_by_unity<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     is_serialized(m) && is_object(ctx.project, m.container.self_ty())
 }
 
 /// For [`super::solution`]: scenes, assets and systems name these types, not code.
-pub fn is_known_to_unity(ctx: &Ctx, t: TypeRef) -> bool {
+pub fn is_known_to_unity<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
     is_object(ctx.project, t.self_ty()) || is_generated_from(ctx, t)
 }
 
 /// The source generators of Unity's entities add another part to such a type.
-pub fn is_generated_from(ctx: &Ctx, t: TypeRef) -> bool {
-    let entities = |x: Ty| x.def().is_some_and(|d| d.namespace == "Unity.Entities");
+pub fn is_generated_from<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
+    let entities = |x: Ty<'a>| x.def().is_some_and(|d| d.namespace == "Unity.Entities");
     ctx.project.base_chain(t.self_ty()).skip(1).any(entities) || ctx.project.all_interfaces(t.self_ty()).into_iter().any(entities)
 }
 
@@ -1356,7 +1356,7 @@ pub fn is_descriptive(namespace: &str, name: &str) -> bool {
     }
 }
 
-fn dots_inheritor(ctx: &mut Ctx, node: Node) {
+fn dots_inheritor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !unity::is_unity(ctx.project) || !node.is_any(&[Kind::ClassDeclaration, Kind::StructDeclaration, Kind::RecordDeclaration]) {
         return;
     }
@@ -1427,7 +1427,7 @@ fn dots_inheritor(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn aspect_fields(ctx: &mut Ctx, node: Node) {
+fn aspect_fields<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !unity::is_unity(ctx.project) {
         return;
     }
@@ -1455,11 +1455,11 @@ fn aspect_fields(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_multidimensional(ty: Ty) -> bool {
+fn is_multidimensional<'a>(ty: Ty<'a>) -> bool {
     matches!(ty.kind, TyKind::Array(_, rank) if rank > 1)
 }
 
-fn multidimensional(ctx: &mut Ctx, node: Node) {
+fn multidimensional<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !unity::is_unity(ctx.project) {
         return;
     }
@@ -1470,7 +1470,7 @@ fn multidimensional(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn multidimensional_declaration(ctx: &mut Ctx, node: Node) {
+fn multidimensional_declaration<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(decl) = node.parent().filter(|p| p.is(Kind::VariableDeclaration)) else { return };
     let Some(owner) = decl.parent() else { return };
     let is_field = owner.is(Kind::FieldDeclaration);
@@ -1512,7 +1512,7 @@ fn multidimensional_declaration(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn multidimensional_access(ctx: &mut Ctx, node: Node) {
+fn multidimensional_access<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(qualifier) = node.expr().filter(|q| q.is_any(&[Kind::Identifier, Kind::MemberAccessExpression])) else { return };
     let (ty, decl) = if let Some(l) = ctx.model.local(qualifier) {
         if l.kind != LocalKind::Local {
@@ -1538,7 +1538,7 @@ fn multidimensional_access(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn graphics_params(ctx: &mut Ctx, node: Node) {
+fn graphics_params<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !unity::is_unity(ctx.project) {
         return;
     }
@@ -1582,7 +1582,7 @@ fn graphics_params(ctx: &mut Ctx, node: Node) {
         }
     }
     let Some(index) = found else { return };
-    let args: Vec<Node> = node.args().collect();
+    let args: Vec<Node<'a>> = node.args().collect();
     let arg = if args.iter().any(|a| a.name().is_some()) {
         let Some(param) = m.params.get(index) else { return };
         args.iter().find(|a| a.name().is_some_and(|n| n.text() == param.name)).copied()
@@ -1619,7 +1619,7 @@ thread_local! {
     static ASSET_CACHE: RefCell<HashMap<PathBuf, Rc<UnityAssets>>> = RefCell::new(HashMap::new());
 }
 
-fn unity_assets(ctx: &Ctx) -> Rc<UnityAssets> {
+fn unity_assets<'a>(ctx: &Ctx<'a, '_>) -> Rc<UnityAssets> {
     let dir = &ctx.project.info.dir;
     if let Some(found) = ASSET_CACHE.with(|cache| cache.borrow().get(dir).cloned()) {
         return found;
@@ -1780,13 +1780,13 @@ fn scene_exists(assets: &UnityAssets, name: &str) -> bool {
     assets.scene_shorts.iter().any(|s| s == name) || assets.scenes.iter().any(|p| p == name)
 }
 
-fn named_or_first_arg(node: Node, name: &str) -> Option<Node> {
-    let args: Vec<Node> = node.args().collect();
+fn named_or_first_arg<'a>(node: Node<'a>, name: &str) -> Option<Node<'a>> {
+    let args: Vec<Node<'a>> = node.args().collect();
     let named = args.iter().find(|a| a.name().is_some_and(|n| n.text() == name));
     named.or_else(|| args.iter().find(|a| a.name().is_none())).and_then(|a| a.expr())
 }
 
-fn scene_and_animator(ctx: &mut Ctx, node: Node) {
+fn scene_and_animator<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !unity::is_unity(ctx.project) {
         return;
     }

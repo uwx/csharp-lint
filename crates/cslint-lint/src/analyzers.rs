@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 /// Runs the Roslyn analyzers enabled by the configuration and returns their
 /// diagnostics as ordinary lint findings.
-pub fn run(workspace: &Workspace, config: &Config, native: &[Diagnostic], models: &FxHashMap<usize, Model>) -> Vec<Diagnostic> {
+pub fn run<'a>(workspace: &Workspace<'a>, config: &Config, native: &[Diagnostic<'a>], models: &FxHashMap<usize, Model<'a>>) -> Vec<Diagnostic<'a>> {
     let index: FxHashMap<&Path, usize> = workspace.projects.iter().enumerate().filter_map(|(i, p)| p.info.path.as_deref().map(|path| (path, i))).collect();
     let sdk = if config.project_analyzers { cslint_coreclr::sdk_analyzers() } else { Vec::new() };
     let mut projects = Vec::with_capacity(workspace.projects.len());
@@ -85,7 +85,7 @@ pub fn run(workspace: &Workspace, config: &Config, native: &[Diagnostic], models
         eprintln!("warning: Roslyn analyzer: {warning}");
     }
 
-    let mut files: FxHashMap<PathBuf, (&'static Project, &'static SourceFile)> = FxHashMap::default();
+    let mut files: FxHashMap<PathBuf, (&Project<'a>, &SourceFile)> = FxHashMap::default();
     for project in workspace.selected() {
         for file in &project.files {
             if workspace.includes(file) && !file.generated && !config.ignores(&file.path) {

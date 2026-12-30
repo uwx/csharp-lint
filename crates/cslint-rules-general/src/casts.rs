@@ -11,19 +11,19 @@ use cslint_lint::{Check, Ctx};
 pub const CHECKS: &[Check] = &[Check { ids: &["PossibleInvalidCastException"], kinds: &[Kind::CastExpression], run: cast }];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Subject {
-    Local(LocalRef),
-    Field(MemberRef),
+enum Subject<'a> {
+    Local(LocalRef<'a>),
+    Field(MemberRef<'a>),
 }
 
 /// The value has one of the types, or none of them.
 #[derive(Clone)]
-enum Known {
-    OneOf(Vec<Ty>),
-    Not(Ty),
+enum Known<'a> {
+    OneOf(Vec<Ty<'a>>),
+    Not(Ty<'a>),
 }
 
-fn subject(ctx: &Ctx, e: Node) -> Option<Subject> {
+fn subject<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<Subject<'a>> {
     let e = e.unparen();
     if let Some(l) = ctx.model.local(e) {
         return Some(Subject::Local(l));
@@ -32,7 +32,7 @@ fn subject(ctx: &Ctx, e: Node) -> Option<Subject> {
     ctx.model.member(e).filter(|m| own && m.is_field()).map(Subject::Field)
 }
 
-fn cast(ctx: &mut Ctx, node: Node) {
+fn cast<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(target)) = (node.expr(), node.ty().map(|t| ctx.model.ty(t))) else { return };
     let source = ctx.model.ty(e);
     if !target.is_known() || target.has_error() || target.is_type_param() || !(source.is_reference_type() || source.is_dynamic()) {
@@ -49,14 +49,14 @@ fn cast(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether no value of type `have` can be cast to `want`.
-fn excludes(ctx: &Ctx, have: Ty, want: Ty) -> bool {
+fn excludes<'a>(ctx: &Ctx<'a, '_>, have: Ty<'a>, want: Ty<'a>) -> bool {
     if !have.is_known() || have.has_error() || have.is_type_param() || have.same(want) || have.is_object() {
         return false;
     }
     if have.is_value_type() {
         // Unboxing wants the exact type; enums and their numbers are interchangeable.
         let plain = want.nullable_underlying().unwrap_or(want);
-        let related = |a: Ty, b: Ty| a.is_enum() && (b.is_integral() || b.is_enum());
+        let related = |a: Ty<'a>, b: Ty<'a>| a.is_enum() && (b.is_integral() || b.is_enum());
         return if plain.is_value_type() {
             !(plain.same(have) || related(plain, have) || related(have, plain))
         } else {
@@ -74,7 +74,7 @@ fn excludes(ctx: &Ctx, have: Ty, want: Ty) -> bool {
     if let (Some(a), Some(b)) = (have.element(), want.element()) {
         return a.is_value_type() || b.is_value_type() || excludes(ctx, a, b);
     }
-    let sealed = |t: Ty| t.element().is_some() || t.def().is_some_and(|d| d.is_sealed());
+    let sealed = |t: Ty<'a>| t.element().is_some() || t.def().is_some_and(|d| d.is_sealed());
     match (have.is_interface(), want.is_interface()) {
         (false, false) => true,
         (true, true) => false,
@@ -83,10 +83,10 @@ fn excludes(ctx: &Ctx, have: Ty, want: Ty) -> bool {
     }
 }
 
-fn known(ctx: &Ctx, at: Node, value: Subject) -> Vec<Known> {
+fn known<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, value: Subject<'a>) -> Vec<Known<'a>> {
     let mut out = Vec::new();
     // Types that assignments in earlier branches may have left behind.
-    let mut maybe: Vec<Ty> = Vec::new();
+    let mut maybe: Vec<Ty<'a>> = Vec::new();
     let mut inner = at;
     while let Some(outer) = inner.parent() {
         let condition = |truth: bool| outer.condition().filter(|c| *c != inner).map(|c| tested(ctx, c, value, truth)).unwrap_or_default();
@@ -100,7 +100,7 @@ fn known(ctx: &Ctx, at: Node, value: Subject) -> Vec<Known> {
                 out.extend(outer.left().map(|l| tested(ctx, l, value, outer.op() == "&&")).unwrap_or_default());
             }
             Kind::SwitchSection => {
-                let labels: Vec<Node> = outer.find_all(Kind::CaseLabel).collect();
+                let labels: Vec<Node<'a>> = outer.find_all(Kind::CaseLabel).collect();
                 let governing = outer.parent().and_then(Node::expr);
                 if let ([label], true) = (&labels[..], governing.and_then(|g| subject(ctx, g)) == Some(value)) {
                     let pattern = label.child(Field::Pattern).or_else(|| label.first_named());
@@ -133,7 +133,7 @@ fn known(ctx: &Ctx, at: Node, value: Subject) -> Vec<Known> {
 }
 
 /// Takes in what a preceding statement says; `false` when nothing before it matters any more.
-fn step(ctx: &Ctx, s: Node, value: Subject, out: &mut Vec<Known>, maybe: &mut Vec<Ty>) -> bool {
+fn step<'a>(ctx: &Ctx<'a, '_>, s: Node<'a>, value: Subject<'a>, out: &mut Vec<Known<'a>>, maybe: &mut Vec<Ty<'a>>) -> bool {
     if let Subject::Field(_) = value {
         // Any call could change a field.
         if s.walk().any(|n| n.is_any(&[Kind::InvocationExpression, Kind::AssignmentExpression, Kind::AwaitExpression])) {
@@ -170,7 +170,7 @@ fn step(ctx: &Ctx, s: Node, value: Subject, out: &mut Vec<Known>, maybe: &mut Ve
         out.extend(s.condition().map(|c| tested(ctx, c, value, false)).unwrap_or_default());
     }
     if s.is_any(&[Kind::LocalDeclarationStatement, Kind::ExpressionStatement]) {
-        let certain = |c: &Node| {
+        let certain = |c: &Node<'a>| {
             !c.ancestors().take_while(|a| *a != s).any(|a| a.kind().is_lambda() || a.is(Kind::ConditionalExpression) || matches!(a.op(), "&&" | "||" | "??"))
         };
         for c in s.walk().filter(|n| n.is(Kind::CastExpression) && n.expr().and_then(|e| subject(ctx, e)) == Some(value)).filter(certain) {
@@ -181,7 +181,7 @@ fn step(ctx: &Ctx, s: Node, value: Subject, out: &mut Vec<Known>, maybe: &mut Ve
     true
 }
 
-fn assigns(ctx: &Ctx, n: Node, value: Subject) -> bool {
+fn assigns<'a>(ctx: &Ctx<'a, '_>, n: Node<'a>, value: Subject<'a>) -> bool {
     let target = match n.kind() {
         Kind::AssignmentExpression => n.left(),
         Kind::Argument if n.has_modifier("ref") || n.has_modifier("out") => n.expr(),
@@ -191,7 +191,7 @@ fn assigns(ctx: &Ctx, n: Node, value: Subject) -> bool {
 }
 
 /// The type the value really has, as far as its expression shows.
-fn origin(ctx: &Ctx, e: Node) -> Option<Ty> {
+fn origin<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<Ty<'a>> {
     let e = e.unparen();
     if ctx.model.constant(e) == Some(&Const::Null) || e.is_any(&[Kind::CastExpression, Kind::AsExpression, Kind::ConditionalExpression]) {
         return None;
@@ -200,14 +200,14 @@ fn origin(ctx: &Ctx, e: Node) -> Option<Ty> {
     (ty.is_known() && !ty.has_error() && !ty.is_object() && !ty.is_dynamic() && !ty.is_type_param()).then_some(ty)
 }
 
-fn leaves(s: Node) -> bool {
+fn leaves<'a>(s: Node<'a>) -> bool {
     match s.kind() {
         Kind::Block => s.last_named().is_some_and(leaves),
         k => matches!(k, Kind::ReturnStatement | Kind::ThrowStatement | Kind::ContinueStatement | Kind::BreakStatement),
     }
 }
 
-fn tested(ctx: &Ctx, condition: Node, value: Subject, truth: bool) -> Vec<Known> {
+fn tested<'a>(ctx: &Ctx<'a, '_>, condition: Node<'a>, value: Subject<'a>, truth: bool) -> Vec<Known<'a>> {
     let c = condition.unparen();
     match c.kind() {
         Kind::PrefixUnaryExpression if c.op() == "!" => c.expr().map(|e| tested(ctx, e, value, !truth)).unwrap_or_default(),
@@ -247,14 +247,14 @@ fn tested(ctx: &Ctx, condition: Node, value: Subject, truth: bool) -> Vec<Known>
     }
 }
 
-fn of(ty: Ty, truth: bool) -> Vec<Known> {
+fn of<'a>(ty: Ty<'a>, truth: bool) -> Vec<Known<'a>> {
     if !ty.is_known() || ty.has_error() || matches!(ty.kind, TyKind::Param(_)) {
         return Vec::new();
     }
     vec![if truth { Known::OneOf(vec![ty]) } else { Known::Not(ty) }]
 }
 
-fn matching(ctx: &Ctx, p: Node, truth: bool) -> Vec<Known> {
+fn matching<'a>(ctx: &Ctx<'a, '_>, p: Node<'a>, truth: bool) -> Vec<Known<'a>> {
     match p.kind() {
         Kind::ParenthesizedPattern => p.first_named().map(|i| matching(ctx, i, truth)).unwrap_or_default(),
         Kind::NegatedPattern => p.first_named().map(|i| matching(ctx, i, !truth)).unwrap_or_default(),

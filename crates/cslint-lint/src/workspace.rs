@@ -4,14 +4,14 @@ use crate::project::{self, ProjectInfo};
 use crate::semantic::declare;
 use crate::semantic::world::{Project, World};
 use crate::syntax::SourceFile;
-use anyhow::{Context, Result, bail};
-use rayon::prelude::*;
+use anyhow::{Result, bail};
+use bumpalo::Bump;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 
-pub struct Workspace {
+pub struct Workspace<'a> {
     /// Dependencies come before the projects that reference them.
-    pub projects: Vec<&'static Project>,
+    pub projects: Vec<&'a Project<'a>>,
     /// Projects named by the user; the others were only loaded as references.
     pub roots: FxHashSet<PathBuf>,
     /// Projects of the surrounding solution that reference a root. They are not reported on, but a
@@ -45,8 +45,8 @@ fn owning_project(file: &Path) -> Option<PathBuf> {
     file.ancestors().skip(1).find_map(|d| projects_in(d, "csproj").into_iter().next())
 }
 
-impl Workspace {
-    pub fn load(inputs: &[PathBuf], framework: Option<&str>) -> Result<Workspace> {
+impl<'a> Workspace<'a> {
+    pub fn load(arena: &'a Bump, inputs: &[PathBuf], framework: Option<&str>) -> Result<Workspace<'a>> {
         let mut roots: Vec<PathBuf> = Vec::new();
         let mut loose: Vec<PathBuf> = Vec::new();
         let mut filter = Vec::new();
@@ -97,7 +97,7 @@ impl Workspace {
         while !pending.is_empty() {
             pending.sort();
             pending.dedup();
-            let loaded: Vec<_> = pending.par_iter().map(|p| (p.clone(), project::load(p, framework))).collect();
+            let loaded: Vec<_> = pending.iter().map(|p| (p.clone(), project::load(p, framework))).collect();
             pending.clear();
             for (path, info) in loaded {
                 match info {
@@ -137,14 +137,14 @@ impl Workspace {
         all.extend(ad_hoc.iter().flat_map(|i| i.references.iter().cloned()));
         all.sort();
         all.dedup();
-        let world = World::load(&all);
+        let world = World::load(arena, &all);
 
-        let mut parsed: FxHashMap<PathBuf, Vec<&'static SourceFile>> = infos.par_iter().map(|(path, info)| (path.clone(), parse(info))).collect();
-        let mut declared: FxHashMap<PathBuf, &'static Project> = FxHashMap::default();
+        let mut parsed: FxHashMap<PathBuf, Vec<&'a SourceFile>> = infos.iter().map(|(path, info)| (path.clone(), parse(arena, info))).collect();
+        let mut declared: FxHashMap<PathBuf, &'a Project<'a>> = FxHashMap::default();
         let mut projects = Vec::new();
         for path in order {
             let Some(info) = infos.remove(&path) else { continue };
-            let mut dependencies: Vec<&'static Project> = Vec::new();
+            let mut dependencies: Vec<&'a Project<'a>> = Vec::new();
             for direct in info.project_references.iter().filter_map(|p| declared.get(p)) {
                 for p in direct.projects.iter().copied().chain([*direct]) {
                     if !dependencies.iter().any(|d| std::ptr::eq(*d, p)) {
@@ -157,7 +157,7 @@ impl Workspace {
             projects.push(project);
         }
         if let Some(info) = ad_hoc {
-            let files = parse(&info);
+            let files = parse(arena, &info);
             projects.push(declare::declare(info, files, Vec::new(), world));
         }
         let mut counts: FxHashMap<PathBuf, usize> = FxHashMap::default();
@@ -173,78 +173,17 @@ impl Workspace {
         Ok(Workspace { projects, roots: root_set, dependents, filter, problems })
     }
 
-    /// Reuses unchanged projects and re-declares only projects touched by a fix pass.
-    pub fn reload(&self, changed: &[PathBuf]) -> Result<Workspace> {
-        let changed: FxHashSet<&Path> = changed.iter().map(PathBuf::as_path).collect();
-        if changed.is_empty() {
-            return Ok(Workspace {
-                projects: self.projects.clone(),
-                roots: self.roots.clone(),
-                dependents: self.dependents.clone(),
-                filter: self.filter.clone(),
-                problems: self.problems.clone(),
-            });
-        }
-        let ptr = |p: &Project| p as *const Project as usize;
-        let mut affected: FxHashSet<usize> = FxHashSet::default();
-        for p in &self.projects {
-            if p.files.iter().any(|f| changed.contains(f.path.as_path())) {
-                affected.insert(ptr(p));
-            }
-        }
-        for p in &self.projects {
-            if p.projects.iter().any(|d| affected.contains(&ptr(d))) {
-                affected.insert(ptr(p));
-            }
-        }
-        let mut mapped: FxHashMap<usize, &'static Project> = FxHashMap::default();
-        let mut projects = Vec::with_capacity(self.projects.len());
-        for p in &self.projects {
-            if !affected.contains(&ptr(p)) {
-                mapped.insert(ptr(p), *p);
-                projects.push(*p);
-                continue;
-            }
-            let files = p
-                .files
-                .iter()
-                .map(|f| -> Result<&'static SourceFile> {
-                    if !changed.contains(f.path.as_path()) {
-                        return Ok(*f);
-                    }
-                    let text = std::fs::read_to_string(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
-                    Ok(SourceFile::parse(f.path.clone(), text, &p.info.defines))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let dependencies = p.projects.iter().map(|d| *mapped.get(&ptr(d)).unwrap_or(d)).collect();
-            let project = declare::declare(p.info.clone(), files, dependencies, p.world);
-            mapped.insert(ptr(p), project);
-            projects.push(project);
-        }
-        let mut counts: FxHashMap<PathBuf, usize> = FxHashMap::default();
-        for p in &projects {
-            for f in &p.files {
-                *counts.entry(f.path.clone()).or_default() += 1;
-            }
-        }
-        let shared: FxHashSet<PathBuf> = counts.into_iter().filter(|(_, n)| *n > 1).map(|(p, _)| p).collect();
-        for p in &projects {
-            let _ = p.shared.set(shared.clone());
-        }
-        Ok(Workspace { projects, roots: self.roots.clone(), dependents: self.dependents.clone(), filter: self.filter.clone(), problems: self.problems.clone() })
-    }
-
     /// Projects whose files should be reported.
-    pub fn selected(&self) -> impl Iterator<Item = &'static Project> {
+    pub fn selected(&self) -> impl Iterator<Item = &'a Project<'a>> + '_ {
         self.projects.iter().copied().filter(|p| self.is_selected(p))
     }
 
-    pub fn is_selected(&self, project: &Project) -> bool {
+    pub fn is_selected(&self, project: &Project<'a>) -> bool {
         project.info.path.as_ref().is_none_or(|p| self.roots.contains(p))
     }
 
     /// Selected projects and their dependents.
-    pub fn observed(&self) -> impl Iterator<Item = &'static Project> {
+    pub fn observed(&self) -> impl Iterator<Item = &'a Project<'a>> + '_ {
         self.projects.iter().copied().filter(|p| p.info.path.as_ref().is_none_or(|p| self.roots.contains(p) || self.dependents.contains(p)))
     }
 
@@ -286,8 +225,8 @@ fn visit(path: &PathBuf, infos: &FxHashMap<PathBuf, ProjectInfo>, visited: &mut 
     }
 }
 
-fn parse(info: &ProjectInfo) -> Vec<&'static SourceFile> {
-    info.sources.par_iter().filter_map(|p| Some(SourceFile::parse(p.clone(), std::fs::read_to_string(p).ok()?, &info.defines))).collect()
+fn parse<'a>(arena: &'a Bump, info: &ProjectInfo) -> Vec<&'a SourceFile> {
+    info.sources.iter().filter_map(|p| Some(&*arena.alloc(SourceFile::parse(p.clone(), std::fs::read_to_string(p).ok()?, &info.defines)))).collect()
 }
 
 fn walk(dir: &Path, wanted: &str) -> Vec<PathBuf> {

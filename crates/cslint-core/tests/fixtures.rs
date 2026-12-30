@@ -22,14 +22,14 @@ fn selected(text: &str) -> Vec<usize> {
     names.split_whitespace().map(|n| REGISTRY.index(n).unwrap_or_else(|| panic!("unknown rule {n}"))).collect()
 }
 
-fn lint(path: &Path, rules: &[usize]) -> Vec<Diagnostic> {
+fn lint<'a>(arena: &'a cslint_core::lint::Bump, path: &Path, rules: &[usize]) -> Vec<Diagnostic<'a>> {
     let mut config = Config::default();
     config.command_line = (0..REGISTRY.rules.len()).map(|i| (i, Severity::Off)).collect();
     config.command_line.extend(rules.iter().map(|i| (*i, Severity::Warning)));
     // Web code needs the references of a project next to it.
     let project = path.with_extension("csproj");
     let input = if project.exists() { project } else { path.to_path_buf() };
-    let workspace = Workspace::load(&[input], None).expect("fixture loads");
+    let workspace = Workspace::load(arena, &[input], None).expect("fixture loads");
     run(&workspace, &config)
 }
 
@@ -101,7 +101,8 @@ fn fixed(path: &Path, rules: &[usize], source: &str) -> String {
     let mut text = without_markers(source);
     for _ in 0..50 {
         std::fs::write(&copy, &text).expect("write copy");
-        let found = lint(&copy, rules);
+        let arena = cslint_core::lint::Bump::new();
+        let found = lint(&arena, &copy, rules);
         let (next, count) = fix::apply(&text, &found.iter().collect::<Vec<_>>(), Safety::Suggestion);
         if count == 0 {
             return text;
@@ -281,7 +282,8 @@ fn fixed_code_compiles() {
             let mut settled = false;
             let mut count = 0;
             for _ in 0..50 {
-                let workspace = Workspace::load(&[project.join(format!("{id}.csproj"))], None).expect("project loads");
+                let arena = cslint_core::lint::Bump::new();
+                let workspace = Workspace::load(&arena, &[project.join(format!("{id}.csproj"))], None).expect("project loads");
                 let found = run(&workspace, &Config::default());
                 let own: Vec<&Diagnostic> = found.iter().filter(|d| d.file.path.ends_with("Code.cs")).collect();
                 let text = std::fs::read_to_string(&file).expect("readable source");

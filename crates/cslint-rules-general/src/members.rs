@@ -56,13 +56,13 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// The single field an accessor or expression body returns or assigns.
-fn field_of(ctx: &Ctx, e: Node) -> Option<MemberRef> {
+fn field_of<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<MemberRef<'a>> {
     let e = e.unparen();
     let own = e.is(Kind::Identifier) || e.is(Kind::MemberAccessExpression) && e.expr().is_some_and(|r| r.is(Kind::This));
     ctx.model.member(e).filter(|m| own && m.is_field())
 }
 
-fn only_statement(body: Node) -> Option<Node> {
+fn only_statement<'a>(body: Node<'a>) -> Option<Node<'a>> {
     if !body.is(Kind::Block) {
         return body.expr().or_else(|| body.first_named());
     }
@@ -71,13 +71,13 @@ fn only_statement(body: Node) -> Option<Node> {
     if inner.next().is_some() { None } else { first.expr() }
 }
 
-fn auto_property(ctx: &mut Ctx, node: Node) {
+fn auto_property<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(p), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if p.flags.any(Flags::AUTO | Flags::ABSTRACT) || p.explicit_interface.is_some() || node.child(Field::Value).is_some() {
         return;
     }
-    let accessors: Vec<Node> = node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).collect();
-    let is = |a: &Node, k: Kind| a.name().is_some_and(|n| n.is(k));
+    let accessors: Vec<Node<'a>> = node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).collect();
+    let is = |a: &Node<'a>, k: Kind| a.name().is_some_and(|n| n.is(k));
     let getter =
         if accessors.is_empty() { node.find(Kind::ArrowExpressionClause) } else { accessors.iter().find(|a| is(a, Kind::KwGet)).and_then(|a| a.body()) };
     let Some(field) = getter.and_then(only_statement).and_then(|e| field_of(ctx, e)) else { return };
@@ -136,7 +136,7 @@ fn auto_property(ctx: &mut Ctx, node: Node) {
     ctx.report_fix(id, name, format!("`{}` only wraps `{}`; an auto-property does the same", p.name, field.name), Safety::Suggestion, edits);
 }
 
-fn auto_property_fix(ctx: &Ctx, node: Node, name: Node, field: MemberRef, settable: bool, read_only: bool) -> Option<Vec<Edit>> {
+fn auto_property_fix<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, name: Node<'a>, field: MemberRef<'a>, settable: bool, read_only: bool) -> Option<Vec<Edit>> {
     let declarator = field.decl?;
     let declaration = declarator.parent()?;
     let statement = declaration.parent()?;
@@ -153,7 +153,7 @@ fn auto_property_fix(ctx: &Ctx, node: Node, name: Node, field: MemberRef, settab
     if !single || !same_file || copies || documented || !plain || readonly_member {
         return None;
     }
-    let uses: Vec<Node> =
+    let uses: Vec<Node<'a>> =
         ctx.model.nodes().filter(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Member(field)).map(|(n, _)| n).filter(|n| !node.contains(*n)).collect();
     let hidden = ctx.model.locals().any(|l| l.name == name.text());
     if hidden || uses.iter().any(|u| u.ancestors().any(|a| a.is(Kind::InvocationExpression) && a.expr().is_some_and(|e| e.text() == "nameof"))) {
@@ -173,7 +173,7 @@ fn auto_property_fix(ctx: &Ctx, node: Node, name: Node, field: MemberRef, settab
 }
 
 /// `x = new T(); x.A = 1;` can say `new T { A = 1 }`.
-fn object_initializer(ctx: &mut Ctx, node: Node) {
+fn object_initializer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(parent) = node.parent() else { return };
     let (statement, target) = match parent.kind() {
         Kind::VariableDeclarator => (parent.parent().and_then(Node::parent), parent.name()),
@@ -187,7 +187,7 @@ fn object_initializer(ctx: &mut Ctx, node: Node) {
     if statement.is(Kind::LocalDeclarationStatement) && statement.descendants().filter(|n| n.is(Kind::VariableDeclarator)).count() != 1 {
         return;
     }
-    let mut assigned: Vec<(Node, Node, Node)> = Vec::new();
+    let mut assigned: Vec<(Node<'a>, Node<'a>, Node<'a>)> = Vec::new();
     let mut next = statement.next_named();
     while let Some(s) = next.filter(|s| s.is(Kind::ExpressionStatement)) {
         let Some(a) = s.expr().filter(|a| a.is(Kind::AssignmentExpression) && a.op() == "=") else { break };
@@ -215,16 +215,16 @@ fn object_initializer(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("UseObjectOrCollectionInitializer", keyword, "Set these members in an object initializer", Safety::Suggestion, edits);
 }
 
-fn trailing_comma(ctx: &mut Ctx, node: Node) {
+fn trailing_comma<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let list = if node.is(Kind::EnumDeclaration) { node.body().unwrap_or(node) } else { node };
-    let children: Vec<Node> = list.children().collect();
+    let children: Vec<Node<'a>> = list.children().collect();
     let [.., comma, close] = children[..] else { return };
     if comma.is(Kind::Comma) && close.is_any(&[Kind::RBrace, Kind::RBracket]) && comma.end_line() != close.line() {
         ctx.report_fix("ArrangeTrailingCommaInMultilineLists", comma, "The last item needs no comma", Safety::Safe, vec![delete(comma.range())]);
     }
 }
 
-fn built_in_access(ctx: &mut Ctx, node: Node) {
+fn built_in_access<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().filter(|e| e.is_any(&[Kind::Identifier, Kind::MemberAccessExpression])) else { return };
     let Sym::Type(t) = ctx.model.sym(e) else { return };
     let last = if e.is(Kind::Identifier) { Some(e) } else { e.name() };
@@ -235,7 +235,7 @@ fn built_in_access(ctx: &mut Ctx, node: Node) {
 }
 
 /// The compiler checks comments only when it generates documentation.
-fn doc(ctx: &mut Ctx, compiler_id: &str, at: std::ops::Range<u32>, message: impl Into<String>) {
+fn doc<'a>(ctx: &mut Ctx<'a, '_>, compiler_id: &str, at: std::ops::Range<u32>, message: impl Into<String>) {
     let message = message.into();
     if ctx.project.info.documentation {
         ctx.report(compiler_id, at.clone(), message.clone());
@@ -243,7 +243,7 @@ fn doc(ctx: &mut Ctx, compiler_id: &str, at: std::ops::Range<u32>, message: impl
     ctx.report("InvalidXmlDocComment", at, message);
 }
 
-fn doc_comments(ctx: &mut Ctx, root: Node) {
+fn doc_comments<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     let file = ctx.file;
     let mut comments = file.comments.iter().filter(|c| c.doc).peekable();
     let mut leaf = Some(root.first_leaf());
@@ -294,7 +294,7 @@ fn overloaded_reference(ctx: &mut Ctx, at: u32, text: &str, scope: Option<TypeRe
 }
 
 /// The type that `explicit operator T(U)` converts to.
-fn conversion_reference(ctx: &mut Ctx, at: u32, target: &str, owner: Node) -> bool {
+fn conversion_reference<'a>(ctx: &mut Ctx<'a, '_>, at: u32, target: &str, owner: Node<'a>) -> bool {
     let env = ctx.project.env(owner, ctx.model.type_at(owner).or_else(|| ctx.model.enclosing_type(owner)));
     let (name, arguments) = target.split_once('{').map_or((target, ""), |(n, a)| (n, a.trim_end_matches('}')));
     let count = if arguments.is_empty() { 0 } else { arguments.split(',').count() };
@@ -310,7 +310,7 @@ fn conversion_reference(ctx: &mut Ctx, at: u32, target: &str, owner: Node) -> bo
 }
 
 /// Reports a `cref` whose first name means nothing here.
-fn reference(ctx: &mut Ctx, at: u32, text: &str, owner: Node) {
+fn reference<'a>(ctx: &mut Ctx<'a, '_>, at: u32, text: &str, owner: Node<'a>) {
     if text.contains('(') && !text.ends_with(')') {
         if ctx.project.info.documentation {
             ctx.report("CS1584", at..at + text.len() as u32, format!("`{text}` is not a complete reference"));
@@ -417,13 +417,13 @@ fn reference(ctx: &mut Ctx, at: u32, text: &str, owner: Node) {
 }
 
 /// Checks that tags are balanced and that parameter names exist.
-fn tags(ctx: &mut Ctx, start: u32, end: u32, owner: Node) {
+fn tags<'a>(ctx: &mut Ctx<'a, '_>, start: u32, end: u32, owner: Node<'a>) {
     let text = ctx.file.slice(start..end);
     let mut open: Vec<(&str, u32)> = Vec::new();
     let mut documented: Vec<&str> = Vec::new();
     let mut described: Vec<&str> = Vec::new();
-    let type_parameters: Vec<Node> = owner.child(Field::TypeParameters).into_iter().flat_map(|l| l.named()).filter_map(Node::name).collect();
-    let parameters: Vec<Node> = owner.params().filter_map(Node::name).collect();
+    let type_parameters: Vec<Node<'a>> = owner.child(Field::TypeParameters).into_iter().flat_map(|l| l.named()).filter_map(Node::name).collect();
+    let parameters: Vec<Node<'a>> = owner.params().filter_map(Node::name).collect();
     let mut at = 0;
     while let Some(lt) = text[at..].find('<').map(|i| i + at) {
         let rest = &text[lt..];

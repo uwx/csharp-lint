@@ -7,7 +7,7 @@ use crate::syntax::{Field, Kind, Node};
 use std::cell::RefCell;
 
 /// Value of a string literal token; `None` for UTF-8 literals.
-pub fn string_value(node: Node) -> Option<String> {
+pub fn string_value<'a>(node: Node<'a>) -> Option<String> {
     let text = node.text();
     if text.ends_with("u8") || text.ends_with("U8") {
         return None;
@@ -94,7 +94,7 @@ pub fn unescape(text: &str) -> Option<String> {
 }
 
 /// Value and type of a numeric or character literal.
-pub fn number_value(node: Node) -> Option<(Const, Special)> {
+pub fn number_value<'a>(node: Node<'a>) -> Option<(Const, Special)> {
     let text: String = node.text().chars().filter(|c| *c != '_').collect();
     let lower = text.to_ascii_lowercase();
     match node.kind() {
@@ -264,7 +264,7 @@ pub fn fold(op: &str, left: &Const, right: &Const) -> Option<Const> {
 
 /// Evaluates a constant expression syntactically, resolving names through `env`.
 /// Used for declarations; the binder folds expressions inside bodies itself.
-pub fn evaluate(env: &Env, node: Node) -> Option<Const> {
+pub fn evaluate<'a>(env: &Env<'a, '_>, node: Node<'a>) -> Option<Const> {
     let node = node.unparen();
     match node.kind() {
         Kind::NullLiteral => Some(Const::Null),
@@ -341,7 +341,7 @@ pub fn evaluate(env: &Env, node: Node) -> Option<Const> {
     }
 }
 
-fn find_constant(ty: TypeRef, name: &str) -> Option<MemberRef> {
+fn find_constant<'a>(ty: TypeRef<'a>, name: &str) -> Option<MemberRef<'a>> {
     let mut current = Some(ty);
     let mut depth = 0;
     while let Some(t) = current.filter(|_| depth < 32) {
@@ -354,27 +354,24 @@ fn find_constant(ty: TypeRef, name: &str) -> Option<MemberRef> {
     None
 }
 
-pub fn attribute_value(env: &Env, node: Node) -> AttrValue {
+pub fn attribute_value<'a>(env: &Env<'a, '_>, node: Node<'a>) -> AttrValue<'a> {
     match node.kind() {
-        Kind::TypeofExpression => AttrValue::Type(node.ty().map_or_else(Ty::error, |t| env.ty(t))),
+        Kind::TypeofExpression => AttrValue::Type(node.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t))),
         Kind::ArrayCreationExpression | Kind::ImplicitArrayCreationExpression => {
             AttrValue::Array(node.child(Field::Initializer).into_iter().flat_map(Node::named).map(|e| attribute_value(env, e)).collect())
         }
         Kind::CollectionExpression => AttrValue::Array(node.named().map(|e| attribute_value(env, e)).collect()),
-        _ => evaluate(env, node).map_or_else(|| AttrValue::Type(Ty::error()), AttrValue::Const),
+        _ => evaluate(env, node).map_or_else(|| AttrValue::Type(Ty::error(env.project.world)), AttrValue::Const),
     }
 }
 
 thread_local! {
     /// Members being evaluated, to cut reference cycles.
     static ACTIVE: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
-    /// Project whose constants this thread is evaluating.
-    static CURRENT: RefCell<Option<&'static Project>> = const { RefCell::new(None) };
 }
 
 /// Evaluates all constants of a project; members are visited on demand through [`source_constant`].
-pub(super) fn evaluate_all(project: &'static Project, types: &[TypeRef]) {
-    CURRENT.with_borrow_mut(|p| *p = Some(project));
+pub(super) fn evaluate_all<'a>(project: &'a Project<'a>, types: &[TypeRef<'a>]) {
     for t in types {
         for m in &t.members().all {
             if m.is_const() {
@@ -382,17 +379,14 @@ pub(super) fn evaluate_all(project: &'static Project, types: &[TypeRef]) {
             }
         }
     }
-    CURRENT.with_borrow_mut(|p| *p = None);
 }
 
 /// Called when a source constant is read before `evaluate_all` reached it.
-pub(super) fn on_demand(member: MemberRef) {
-    if let Some(project) = CURRENT.with_borrow(|p| *p) {
-        source_constant(project, member);
-    }
+pub(super) fn on_demand<'a>(project: &'a Project<'a>, member: MemberRef<'a>) {
+    source_constant(project, member);
 }
 
-fn source_constant(project: &'static Project, member: MemberRef) {
+fn source_constant<'a>(project: &'a Project<'a>, member: MemberRef<'a>) {
     if member.constant.get().is_some() {
         return;
     }

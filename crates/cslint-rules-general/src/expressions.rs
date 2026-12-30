@@ -22,7 +22,7 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// Operand text, parenthesized when it binds looser than a unary operator.
-fn negated(node: Node) -> String {
+fn negated<'a>(node: Node<'a>) -> String {
     let inner = node.unparen();
     let tight = inner.kind().is_literal()
         || matches!(
@@ -32,7 +32,7 @@ fn negated(node: Node) -> String {
     if tight { format!("!{}", inner.text()) } else { format!("!({})", inner.text()) }
 }
 
-fn bool_compare(ctx: &mut Ctx, node: Node) {
+fn bool_compare<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     let equal = match node.op() {
         "==" => true,
@@ -58,7 +58,7 @@ fn bool_compare(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn double_negation(ctx: &mut Ctx, node: Node) {
+fn double_negation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(inner) = node.expr().map(Node::unparen) else { return };
     if node.op() != "!" || !inner.is(Kind::PrefixUnaryExpression) || inner.op() != "!" || ctx.model.member(inner).is_some() {
         return;
@@ -69,7 +69,7 @@ fn double_negation(ctx: &mut Ctx, node: Node) {
 }
 
 /// Plain variable or field path that yields the same storage on every evaluation.
-fn is_stable_path(ctx: &Ctx, node: Node) -> bool {
+fn is_stable_path<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     match node.kind() {
         Kind::This | Kind::Base => true,
         Kind::Identifier => ctx.model.local(node).is_some() || ctx.model.member(node).is_some_and(|m| m.is_field() || m.is_property()),
@@ -81,14 +81,14 @@ fn is_stable_path(ctx: &Ctx, node: Node) -> bool {
 }
 
 /// `x` and `this.x` name the same thing.
-fn without_this(node: Node) -> Node {
+fn without_this<'a>(node: Node<'a>) -> Node<'a> {
     match node.expr() {
         Some(e) if node.is(Kind::MemberAccessExpression) && e.is(Kind::This) => node.name().unwrap_or(node),
         _ => node,
     }
 }
 
-fn self_assignment(ctx: &mut Ctx, node: Node) {
+fn self_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     if node.op() != "=" || node.parent_kind() == Kind::InitializerExpression || !is_stable_path(ctx, l) {
         return;
@@ -105,7 +105,7 @@ fn self_assignment(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn self_comparison(ctx: &mut Ctx, node: Node) {
+fn self_comparison<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     if !matches!(node.op(), "==" | "!=" | "<" | ">" | "<=" | ">=") || !is_stable_path(ctx, l) || !without_this(l).same_code(without_this(r)) {
         return;
@@ -125,7 +125,7 @@ fn self_comparison(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn lowercase_l(ctx: &mut Ctx, node: Node) {
+fn lowercase_l<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let text = node.text();
     if text.ends_with('l') && !text.ends_with("ul") && !text.ends_with("Ul") {
         let fixed = format!("{}L", &text[..text.len() - 1]);
@@ -139,7 +139,7 @@ fn trimmed(text: &str, start: u32) -> std::ops::Range<u32> {
     from..from + text.trim().len() as u32
 }
 
-fn compound(ctx: &mut Ctx, node: Node) {
+fn compound<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     let op = r.op();
     if node.op() != "=" || !r.is(Kind::BinaryExpression) || !matches!(op, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>" | ">>>") {
@@ -160,7 +160,7 @@ fn compound(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn creation(ctx: &mut Ctx, node: Node) {
+fn creation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let args = node.child(Field::Arguments);
     let Some(init) = node.child(Field::Initializer) else { return };
     if init.named().next().is_none() {
@@ -181,7 +181,7 @@ fn creation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn nullable_form(ctx: &mut Ctx, node: Node) {
+fn nullable_form<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let qualified = node.parent().filter(|p| p.is(Kind::QualifiedName));
     let whole = qualified.unwrap_or(node);
     // `nameof`, `typeof(Nullable<>)`, crefs and static access keep the long form.
@@ -202,7 +202,7 @@ fn nullable_form(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn count_property(ctx: &mut Ctx, node: Node) {
+fn count_property<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name)) = (callee.expr(), callee.name()) else { return };
     let is_count = ctx.model.call(node).is_some_and(|m| m.is("System.Linq", "Enumerable", "Count") && m.params.len() == 1);
@@ -235,9 +235,9 @@ fn count_property(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn empty_array(ctx: &mut Ctx, node: Node) {
+fn empty_array<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(ty) = node.ty() else { return };
-    let ranks: Vec<Node> = ty.find_all(Kind::ArrayRankSpecifier).collect();
+    let ranks: Vec<Node<'a>> = ty.find_all(Kind::ArrayRankSpecifier).collect();
     let [rank] = ranks[..] else { return };
     let empty = match rank.first_named() {
         Some(size) => ctx.model.constant(size) == Some(&Const::Int(0)),
@@ -252,7 +252,7 @@ fn empty_array(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn name_of(ctx: &mut Ctx, node: Node) {
+fn name_of<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().filter(|e| e.is(Kind::StringLiteral)) else { return };
     let Some(Const::Str(value)) = ctx.model.constant(e) else { return };
     let Some(call) = node.parent().and_then(Node::parent) else { return };

@@ -192,8 +192,8 @@ enum Line {
 }
 
 /// How the whitespace in a file has to change.
-pub fn changes(file: &'static SourceFile, style: &Style) -> Vec<(Range<u32>, String)> {
-    let tokens: Vec<Node> = file.root().leaves().filter(|l| l.start() < l.end() || l.is(Kind::Eof)).collect();
+pub fn changes<'a>(file: &'a SourceFile, style: &Style) -> Vec<(Range<u32>, String)> {
+    let tokens: Vec<Node<'a>> = file.root().leaves().filter(|l| l.start() < l.end() || l.is(Kind::Eof)).collect();
     let mut f = Formatter {
         file,
         style,
@@ -273,7 +273,7 @@ fn joined(file: &SourceFile, changes: Vec<(Range<u32>, String)>) -> Vec<(Range<u
 }
 
 /// What lies between `#pragma warning disable format` and its counterpart.
-fn switched_off(file: &SourceFile, tokens: &[Node]) -> Vec<Range<u32>> {
+fn switched_off<'a>(file: &SourceFile, tokens: &[Node<'a>]) -> Vec<Range<u32>> {
     let mut out: Vec<Range<u32>> = Vec::new();
     let mut open = None;
     for d in file.directives.iter().filter(|d| d.kind == DirectiveKind::Pragma && d.active) {
@@ -297,10 +297,10 @@ fn switched_off(file: &SourceFile, tokens: &[Node]) -> Vec<Range<u32>> {
 }
 
 struct Formatter<'a> {
-    file: &'static SourceFile,
+    file: &'a SourceFile,
     style: &'a Style,
-    newline: &'static str,
-    tokens: Vec<Node>,
+    newline: &'a str,
+    tokens: Vec<Node<'a>>,
     /// Columns before and after formatting, by token.
     old: Vec<i32>,
     new: Vec<i32>,
@@ -312,7 +312,7 @@ struct Formatter<'a> {
     out: Vec<(Range<u32>, String)>,
 }
 
-impl Formatter<'_> {
+impl<'a> Formatter<'a> {
     fn run(&mut self) {
         let mut old = 0;
         let mut new = 0;
@@ -402,7 +402,7 @@ impl Formatter<'_> {
     fn indentation(&self, i: usize, op: Option<Line>) -> i32 {
         let t = self.tokens[i];
         // The parts of an array stay where they are, except for the brace that opens it.
-        let part = |p: Node| is_array(p) && !p.is_single_line() && !(t.is(Kind::LBrace) && t.parent() == Some(p));
+        let part = |p: Node<'a>| is_array(p) && !p.is_single_line() && !(t.is(Kind::LBrace) && t.parent() == Some(p));
         if t.ancestors().any(part) {
             return self.old[i];
         }
@@ -413,12 +413,12 @@ impl Formatter<'_> {
         (self.old[i] + moved).max(0)
     }
 
-    fn position(&self, node: Node) -> usize {
+    fn position(&self, node: Node<'a>) -> usize {
         self.index[node.first_leaf().id() as usize] as usize
     }
 
     /// How far the line that the construct around a token starts on has moved.
-    fn moved(&self, t: Node) -> i32 {
+    fn moved(&self, t: Node<'a>) -> i32 {
         self.anchor(t).map_or(0, |a| {
             let line = self.origin[a];
             self.new[line] - self.old[line]
@@ -426,7 +426,7 @@ impl Formatter<'_> {
     }
 
     /// The token whose movement the parts of a construct follow.
-    fn anchor(&self, t: Node) -> Option<usize> {
+    fn anchor(&self, t: Node<'a>) -> Option<usize> {
         for p in t.ancestors() {
             let k = p.kind();
             let first = match k {
@@ -446,7 +446,7 @@ impl Formatter<'_> {
     }
 
     /// The indentation of the block that a token is in.
-    fn base(&self, t: Node, i: usize) -> i32 {
+    fn base(&self, t: Node<'a>, i: usize) -> i32 {
         let mut child = t;
         let mut steps = 0;
         while let Some(p) = child.parent() {
@@ -465,7 +465,7 @@ impl Formatter<'_> {
     }
 
     /// How much deeper the child of a node is, and the construct to count from.
-    fn step(&self, p: Node, child: Node, t: Node) -> Option<(Option<Node>, i32)> {
+    fn step(&self, p: Node<'a>, child: Node<'a>, t: Node<'a>) -> Option<(Option<Node<'a>>, i32)> {
         let brace = child.is_any(&[Kind::LBrace, Kind::RBrace]) && child == t;
         let style = self.style;
         let inside = i32::from(if brace { style.indent_braces } else { style.indent_contents });
@@ -515,10 +515,10 @@ impl Formatter<'_> {
     }
 
     /// What two tokens say about the line break between them.
-    fn line(&self, a: Node, b: Node) -> Option<Line> {
+    fn line(&self, a: Node<'a>, b: Node<'a>) -> Option<Line> {
         use Line::{Break, Join, Keep};
         let (pa, pb) = (a.parent_kind(), b.parent_kind());
-        let list = |n: Node| n.parent().is_some_and(is_array);
+        let list = |n: Node<'a>| n.parent().is_some_and(is_array);
         if b.is(Kind::LBrace) {
             // Blocks inside of expressions stay where they are once they have their own line.
             let inner =
@@ -543,7 +543,7 @@ impl Formatter<'_> {
         if b.is(Kind::KwWhile) && pb == Kind::DoStatement {
             return Some(if a.is(Kind::RBrace) { Keep } else { Break });
         }
-        let members = |n: Node| match n.parent_kind() {
+        let members = |n: Node<'a>| match n.parent_kind() {
             Kind::InitializerExpression => self.style.initializer_members,
             Kind::AnonymousObjectCreationExpression => self.style.anonymous_members,
             _ => true,
@@ -601,7 +601,7 @@ impl Formatter<'_> {
     }
 
     /// A construct that fits one line may stay on it.
-    fn shares_line(&self, a: Node, b: Node) -> bool {
+    fn shares_line(&self, a: Node<'a>, b: Node<'a>) -> bool {
         let body = b.parent().is_some_and(|p| {
             p.is_any(&[Kind::Block, Kind::AccessorList, Kind::PropertyPatternClause])
                 && p.is_single_line()
@@ -641,7 +641,7 @@ impl Formatter<'_> {
     }
 
     /// Whether a construct is on one line, not counting its attributes. What follows the braces does not matter to them.
-    fn fits(&self, p: Node, b: Node) -> bool {
+    fn fits(&self, p: Node<'a>, b: Node<'a>) -> bool {
         let start = p.children().find(|c| !c.is(Kind::AttributeList)).map_or(p.start(), Node::start);
         let end = if b.is(Kind::LBrace) && !p.is(Kind::Block) { b.parent().map_or(p.end(), |o| if o == p { p.end() } else { o.end() }) } else { p.end() };
         start <= b.start() && !self.file.slice(start..end).contains('\n')
@@ -737,7 +737,7 @@ impl Formatter<'_> {
 }
 
 /// The entry of `csharp_new_line_before_open_brace` that a brace falls under.
-fn brace_option(brace: Node) -> Option<&'static str> {
+fn brace_option<'a>(brace: Node<'a>) -> Option<&'static str> {
     let owner = brace.parent()?;
     let around = owner.parent_kind();
     Some(match owner.kind() {
@@ -759,12 +759,12 @@ fn brace_option(brace: Node) -> Option<&'static str> {
     })
 }
 
-fn opening(braces: Node) -> Option<Node> {
+fn opening<'a>(braces: Node<'a>) -> Option<Node<'a>> {
     braces.find(Kind::LBrace)
 }
 
 /// The statement that `if`, a loop or `using` controls without braces.
-fn embedded(owner: Node, child: Node) -> bool {
+fn embedded<'a>(owner: Node<'a>, child: Node<'a>) -> bool {
     if !child.kind().is_statement() || child.is(Kind::Block) {
         return false;
     }
@@ -779,7 +779,7 @@ fn embedded(owner: Node, child: Node) -> bool {
 }
 
 /// Part of an array that spans lines. Its elements may be lined up by hand.
-fn in_table(n: Node) -> bool {
+fn in_table<'a>(n: Node<'a>) -> bool {
     n.ancestors().any(|p| {
         let from = if p.is(Kind::InitializerExpression) { p.first_leaf().prev_leaf().map_or(p.start(), Node::end) } else { p.start() };
         (is_array(p) || p.is(Kind::CollectionExpression)) && p.file().slice(from..p.end()).contains('\n')
@@ -787,7 +787,7 @@ fn in_table(n: Node) -> bool {
 }
 
 /// `{ 1, 2 }` for an array, whose elements may share lines.
-fn is_array(initializer: Node) -> bool {
+fn is_array<'a>(initializer: Node<'a>) -> bool {
     initializer.is(Kind::InitializerExpression)
         && initializer.parent().is_some_and(|p| {
             let array = [Kind::ArrayCreationExpression, Kind::ImplicitArrayCreationExpression, Kind::StackallocExpression, Kind::VariableDeclarator];
@@ -799,9 +799,9 @@ fn is_array(initializer: Node) -> bool {
 }
 
 /// Inside of an interpolated string.
-fn in_text(a: Node, b: Node) -> bool {
+fn in_text<'a>(a: Node<'a>, b: Node<'a>) -> bool {
     let text = [Kind::StringContent, Kind::InterpolatedStart, Kind::InterpolatedEnd, Kind::InterpolationFormat];
-    let part = |n: Node| n.is_any(&text) || n.parent().is_some_and(|p| p.is(Kind::InterpolationFormat));
+    let part = |n: Node<'a>| n.is_any(&text) || n.parent().is_some_and(|p| p.is(Kind::InterpolationFormat));
     part(a) && !b.is_any(&[Kind::Semi]) && !a.is(Kind::InterpolatedEnd) || part(b) && !b.is(Kind::InterpolatedStart)
 }
 
@@ -815,15 +815,15 @@ fn spaces(n: i32) -> String {
 }
 
 /// The number of spaces between two tokens on one line; `None` leaves them alone.
-fn space(style: &Style, a: Node, b: Node) -> Option<i32> {
+fn space<'a>(style: &Style, a: Node<'a>, b: Node<'a>) -> Option<i32> {
     let bit = |on: bool| Some(i32::from(on));
     let (ka, kb) = (a.kind(), b.kind());
     let (pa, pb) = (a.parent_kind(), b.parent_kind());
-    let word = |n: Node| n.text().starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '"' | '\'' | '$'));
+    let word = |n: Node<'a>| n.text().starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '"' | '\'' | '$'));
     if ka == Kind::Bang && pa == Kind::PostfixUnaryExpression && pb == Kind::WithExpression {
         return None;
     }
-    let declared = |n: Node| n.ancestors().find(|p| p.is(Kind::LocalDeclarationStatement));
+    let declared = |n: Node<'a>| n.ancestors().find(|p| p.is(Kind::LocalDeclarationStatement));
     if style.ignore_declarations && declared(a).is_some_and(|d| d.contains(b)) {
         return None;
     }
@@ -946,7 +946,7 @@ fn space(style: &Style, a: Node, b: Node) -> Option<i32> {
         return Some(0);
     }
     // Binary operators.
-    let operator = |n: Node, p: Kind| matches!(p, Kind::BinaryExpression | Kind::AssignmentExpression) && n.parent().and_then(Node::operator) == Some(n);
+    let operator = |n: Node<'a>, p: Kind| matches!(p, Kind::BinaryExpression | Kind::AssignmentExpression) && n.parent().and_then(Node::operator) == Some(n);
     if operator(a, pa) || operator(b, pb) {
         return match style.binary {
             Binary::Spaces => Some(1),
@@ -957,7 +957,7 @@ fn space(style: &Style, a: Node, b: Node) -> Option<i32> {
     if style.binary == Binary::None && (ka == Kind::RParen || word(a)) && pb == Kind::RelationalPattern && !word(b) {
         return Some(1);
     }
-    let compares = |n: Node, p: Kind| p == Kind::RelationalPattern && !word(n) && n.parent().is_some_and(|p| p.first_leaf() == n);
+    let compares = |n: Node<'a>, p: Kind| p == Kind::RelationalPattern && !word(n) && n.parent().is_some_and(|p| p.first_leaf() == n);
     if style.binary == Binary::None && (compares(a, pa) || compares(b, pb)) {
         return Some(0);
     }

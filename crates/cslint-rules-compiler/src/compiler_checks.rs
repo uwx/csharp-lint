@@ -85,7 +85,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS1762"], kinds: &[Kind::CompilationUnit], run: indirect_embedded },
 ];
 
-fn first_file(ctx: &Ctx) -> bool {
+fn first_file<'a>(ctx: &Ctx<'a, '_>) -> bool {
     ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file))
 }
 
@@ -93,18 +93,18 @@ fn project_property<'a>(ctx: &'a Ctx, name: &str) -> &'a str {
     ctx.project.info.properties.get(&name.to_ascii_lowercase()).map_or("", String::as_str)
 }
 
-fn is_true_property(ctx: &Ctx, name: &str) -> bool {
+fn is_true_property<'a>(ctx: &Ctx<'a, '_>, name: &str) -> bool {
     matches!(project_property(ctx, name).to_ascii_lowercase().as_str(), "true" | "enable" | "yes" | "on")
 }
 
-fn assembly_attributes(file: &'static cslint_lint::syntax::SourceFile) -> impl Iterator<Item = Node> {
+fn assembly_attributes<'a>(file: &'a cslint_lint::syntax::SourceFile) -> impl Iterator<Item = Node<'a>> {
     file.root()
         .find_all(Kind::AttributeList)
         .filter(|l| l.first_leaf().next_leaf().map(Node::text) == Some("assembly"))
         .flat_map(|l| l.find_all(Kind::Attribute))
 }
 
-fn project_options(ctx: &mut Ctx, node: Node) {
+fn project_options<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !first_file(ctx) {
         return;
     }
@@ -137,11 +137,11 @@ fn project_options(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn public_signing_attributes(ctx: &mut Ctx, _: Node) {
+fn public_signing_attributes<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     if !is_true_property(ctx, "publicsign") {
         return;
     }
-    let found: Vec<Node> = assembly_attributes(ctx.file)
+    let found: Vec<Node<'a>> = assembly_attributes(ctx.file)
         .filter(|a| matches!(a.name().map(Node::text), Some("AssemblyKeyFile" | "AssemblyKeyFileAttribute" | "AssemblyKeyName" | "AssemblyKeyNameAttribute")))
         .filter_map(|a| a.name())
         .collect();
@@ -150,7 +150,7 @@ fn public_signing_attributes(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn debug_name_too_long(ctx: &mut Ctx, node: Node) {
+fn debug_name_too_long<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let props = &ctx.project.info.properties;
     let debug_type = props.get("debugtype").map(|v| v.to_ascii_lowercase()).unwrap_or_default();
     if !matches!(debug_type.as_str(), "full" | "pdbonly") || props.get("debugsymbols").is_some_and(|v| v.eq_ignore_ascii_case("false")) {
@@ -169,7 +169,7 @@ fn debug_name_too_long(ctx: &mut Ctx, node: Node) {
     ctx.report("CS0811", at, "A fully qualified debug name is too long for PDB information");
 }
 
-fn define_constants(ctx: &mut Ctx, node: Node) {
+fn define_constants<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }
@@ -184,7 +184,7 @@ fn define_constants(ctx: &mut Ctx, node: Node) {
 }
 
 /// The code of `#pragma` directives, with positions.
-fn pragmas(ctx: &mut Ctx, _: Node) {
+fn pragmas<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let mut checksums: Vec<(String, String, String)> = Vec::new();
     let file = ctx.file;
     for d in file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Line) {
@@ -273,7 +273,7 @@ fn pragmas(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn type_names(ctx: &mut Ctx, root: Node) {
+fn type_names<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     for n in root.walk() {
         let named = n.is_any(TYPES) || n.is(Kind::TypeParameter) || n.is(Kind::UsingDirective);
         let Some(name) = named.then(|| n.name()).flatten() else { continue };
@@ -286,28 +286,28 @@ fn type_names(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn split_struct(ctx: &mut Ctx, node: Node) {
+fn split_struct<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     let Some(decls) = t.decls.get().filter(|d| d.len() > 1 && d.first() == Some(&node)) else { return };
-    let stored = |m: &&MemberRef| !m.is_static() && !m.is_const() && (m.is_field() || m.is_property() && m.flags.has(Flags::AUTO));
+    let stored = |m: &&MemberRef<'a>| !m.is_static() && !m.is_const() && (m.is_field() || m.is_property() && m.flags.has(Flags::AUTO));
     let holders = decls.iter().filter(|d| t.members().all.iter().filter(stored).any(|m| m.decl.is_some_and(|f| d.contains(f)))).count();
     if holders > 1 {
         ctx.report("CS0282", name, format!("The parts of `{}` leave the order of its fields open", t.name));
     }
 }
 
-fn negative_index(ctx: &mut Ctx, node: Node) {
+fn negative_index<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.expr().is_some_and(|e| matches!(ctx.model.ty(e).kind, TyKind::Array(_, 1))) {
         return;
     }
-    let indices: Vec<Node> = node.args().filter_map(Node::expr).filter(|e| ctx.model.constant(*e).and_then(Const::as_int).is_some_and(|i| i < 0)).collect();
+    let indices: Vec<Node<'a>> = node.args().filter_map(Node::expr).filter(|e| ctx.model.constant(*e).and_then(Const::as_int).is_some_and(|i| i < 0)).collect();
     for i in indices {
         ctx.report("CS0251", i, "Array indices start at zero");
     }
 }
 
 /// `null`, or a nullable value type without a value.
-fn is_null(ctx: &Ctx, node: Node) -> bool {
+fn is_null<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let node = node.unparen();
     if ctx.model.constant(node) == Some(&Const::Null) {
         return true;
@@ -317,7 +317,7 @@ fn is_null(ctx: &Ctx, node: Node) -> bool {
 }
 
 /// Bits that a sign extension may have set without anyone asking for it.
-fn extended_bits(ctx: &Ctx, node: Node) -> u64 {
+fn extended_bits<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> u64 {
     let node = node.unparen();
     if ctx.model.constant(node).is_some() || !node.is(Kind::CastExpression) {
         return 0;
@@ -325,7 +325,7 @@ fn extended_bits(ctx: &Ctx, node: Node) -> u64 {
     node.expr().map_or(0, |e| widened_bits(extended_bits(ctx, e), ctx.model.ty(e), ctx.model.ty(node)))
 }
 
-fn width(ty: Ty) -> Option<(u32, bool)> {
+fn width<'a>(ty: Ty<'a>) -> Option<(u32, bool)> {
     Some(match ty.strip_nullable().special() {
         Special::SByte => (8, true),
         Special::Byte => (8, false),
@@ -339,13 +339,13 @@ fn width(ty: Ty) -> Option<(u32, bool)> {
     })
 }
 
-fn widened_bits(bits: u64, from: Ty, to: Ty) -> u64 {
+fn widened_bits<'a>(bits: u64, from: Ty<'a>, to: Ty<'a>) -> u64 {
     let (Some((from, signed)), Some((to, _))) = (width(from), width(to)) else { return 0 };
     let mask = |w: u32| if w == 64 { u64::MAX } else { (1 << w) - 1 };
     if to <= from { bits & mask(to) } else { bits | if signed { mask(to) & !mask(from) } else { 0 } }
 }
 
-fn operators(ctx: &mut Ctx, node: Node) {
+fn operators<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if ctx.model.member(node).is_some_and(|m| m.container.is_source() && !node.is(Kind::AssignmentExpression))
         && !matches!(node.op(), "==" | "!=" | "<" | ">" | "<=" | ">=")
     {
@@ -393,8 +393,8 @@ fn operators(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn catches(ctx: &mut Ctx, node: Node) {
-    let clauses: Vec<Node> = node.find_all(Kind::CatchClause).collect();
+fn catches<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let clauses: Vec<Node<'a>> = node.find_all(Kind::CatchClause).collect();
     let mut everything = false;
     for c in &clauses {
         let declared = c.find(Kind::CatchDeclaration);
@@ -416,7 +416,7 @@ fn catches(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_dynamic(ctx: &mut Ctx, node: Node) {
+fn is_dynamic<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let tested = node.ty().or_else(|| node.child(Field::Pattern));
     if tested.is_some_and(|t| t.text() == "dynamic") {
         ctx.report("CS1981", node, "`is dynamic` means the same as `is object`");
@@ -438,7 +438,7 @@ enum Sample {
 }
 
 /// Collects the constants patterns compare with.
-fn mentioned(ctx: &Ctx, patterns: &[Node]) -> Vec<Const> {
+fn mentioned<'a>(ctx: &Ctx<'a, '_>, patterns: &[Node<'a>]) -> Vec<Const> {
     let mut found: Vec<Const> = Vec::new();
     for p in patterns.iter().flat_map(|p| p.walk()).filter(|n| n.is_any(&[Kind::ConstantPattern, Kind::RelationalPattern])) {
         if let Some(c) = p.expr().or_else(|| p.last_named()).and_then(|e| ctx.model.constant(e)) {
@@ -450,7 +450,7 @@ fn mentioned(ctx: &Ctx, patterns: &[Node]) -> Vec<Const> {
     found
 }
 
-fn samples(ty: Ty, constants: &[Const], annotated: bool) -> Vec<Sample> {
+fn samples<'a>(ty: Ty<'a>, constants: &[Const], annotated: bool) -> Vec<Sample> {
     if let Some(inner) = ty.nullable_underlying() {
         let mut all = samples(inner, constants, annotated);
         all.push(Sample::Null);
@@ -507,8 +507,8 @@ fn samples(ty: Ty, constants: &[Const], annotated: bool) -> Vec<Sample> {
 }
 
 /// Whether the pattern matches, unless that depends on more than the sample.
-fn matches_sample(ctx: &Ctx, pattern: Node, value: &Sample, ty: Ty) -> Option<bool> {
-    let of_type = |t: Node| {
+fn matches_sample<'a>(ctx: &Ctx<'a, '_>, pattern: Node<'a>, value: &Sample, ty: Ty<'a>) -> Option<bool> {
+    let of_type = |t: Node<'a>| {
         let tested = ctx.model.ty(t);
         let own = ty.strip_nullable();
         if *value == Sample::Null {
@@ -577,7 +577,7 @@ fn matches_sample(ctx: &Ctx, pattern: Node, value: &Sample, ty: Ty) -> Option<bo
             }
             let Some(parts) = pattern.find(Kind::PositionalPatternClause) else { return Some(true) };
             let (Sample::Tuple(values), Some(types)) = (value, ty.tuple_elements()) else { return None };
-            let patterns: Vec<Node> = parts.named().filter_map(|s| if s.is(Kind::Subpattern) { s.child(Field::Pattern) } else { Some(s) }).collect();
+            let patterns: Vec<Node<'a>> = parts.named().filter_map(|s| if s.is(Kind::Subpattern) { s.child(Field::Pattern) } else { Some(s) }).collect();
             if patterns.len() != values.len() {
                 return None;
             }
@@ -588,7 +588,7 @@ fn matches_sample(ctx: &Ctx, pattern: Node, value: &Sample, ty: Ty) -> Option<bo
     }
 }
 
-fn certain_pattern(ctx: &mut Ctx, node: Node) {
+fn certain_pattern<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(pattern)) =
         (node.expr(), node.child(Field::Pattern).map(|p| if p.is(Kind::ParenthesizedPattern) { p.first_named().unwrap_or(p) } else { p }))
     else {
@@ -621,15 +621,15 @@ fn certain_pattern(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn exhaustive(ctx: &mut Ctx, node: Node) {
+fn exhaustive<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(keyword)) = (node.expr(), node.children().find(|c| c.text() == "switch")) else { return };
     let ty = ctx.model.ty(e);
-    let arms: Vec<(Node, bool)> =
+    let arms: Vec<(Node<'a>, bool)> =
         node.find_all(Kind::SwitchExpressionArm).filter_map(|a| a.child(Field::Pattern).map(|p| (p, a.has(Kind::WhenClause)))).collect();
     if !ty.is_known() || ty.has_error() || arms.is_empty() {
         return;
     }
-    let patterns: Vec<Node> = arms.iter().map(|(p, _)| *p).collect();
+    let patterns: Vec<Node<'a>> = arms.iter().map(|(p, _)| *p).collect();
     let nullable = ctx.model.nullable_at(node).warnings;
     let constants = mentioned(ctx, &patterns);
     // A pattern that looks for `null` shows that it may arrive after all.
@@ -670,18 +670,18 @@ fn exhaustive(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn alignment(ctx: &mut Ctx, node: Node) {
+fn alignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr() else { return };
     if ctx.model.constant(e).and_then(Const::as_int).is_some_and(|n| n.unsigned_abs() > 32767) {
         ctx.report("CS8094", e, "This alignment produces a very long string");
     }
 }
 
-fn tuple_names(ctx: &mut Ctx, node: Node) {
+fn tuple_names<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let TyKind::Tuple(..) = ctx.model.converted(node).kind else { return };
     let target = ctx.model.converted(node);
     let names = tuple_element_names(target);
-    let ignored: Vec<Node> = node
+    let ignored: Vec<Node<'a>> = node
         .args()
         .chain(node.find_all(Kind::Argument))
         .enumerate()
@@ -694,14 +694,14 @@ fn tuple_names(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn tuple_element_names(ty: Ty) -> Vec<Option<&'static str>> {
+fn tuple_element_names<'a>(ty: Ty<'a>) -> Vec<Option<&'a str>> {
     match ty.kind {
         TyKind::Tuple(elements, names) => (0..elements.len()).map(|i| names.get(i).copied().flatten()).collect(),
         _ => vec![],
     }
 }
 
-fn goto_case(ctx: &mut Ctx, node: Node) {
+fn goto_case<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(value) = node.expr().filter(|_| node.has(Kind::KwCase)) else { return };
     let governing = node.ancestor(Kind::SwitchStatement).and_then(|s| s.condition().or_else(|| s.expr()));
     let (Some(target), Some(c)) = (governing.map(|g| ctx.model.ty(g).strip_nullable()), ctx.model.constant(value)) else { return };
@@ -711,7 +711,7 @@ fn goto_case(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn enumerator_cancellation(ctx: &mut Ctx, node: Node) {
+fn enumerator_cancellation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.name().is_some_and(|n| matches!(n.text().rsplit('.').next(), Some("EnumeratorCancellation" | "EnumeratorCancellationAttribute"))) {
         return;
     }
@@ -725,9 +725,9 @@ fn enumerator_cancellation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn converted_lock(ctx: &mut Ctx, _: Node) {
-    let is_lock = |t: Ty| t.is_named("System.Threading", "Lock", 0);
-    let mut found: Vec<Node> = ctx
+fn converted_lock<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
+    let is_lock = |t: Ty<'a>| t.is_named("System.Threading", "Lock", 0);
+    let mut found: Vec<Node<'a>> = ctx
         .model
         .nodes()
         .filter(|(n, i)| is_lock(i.ty) && n.kind().is_expression() && !ctx.model.is_type_name(*n) && !n.parent().is_some_and(|p| p.name() == Some(*n)))
@@ -746,7 +746,7 @@ fn converted_lock(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn dynamic_conditional(ctx: &mut Ctx, node: Node) {
+fn dynamic_conditional<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.args().any(|a| a.expr().is_some_and(|e| ctx.model.ty(e).is_dynamic())) {
         return;
     }
@@ -761,7 +761,7 @@ fn dynamic_conditional(ctx: &mut Ctx, node: Node) {
     };
     let Some(owner) = owner.filter(|t| t.is_known() && !t.is_dynamic()) else { return };
     let count = node.args().count();
-    let applicable = |m: MemberRef| {
+    let applicable = |m: MemberRef<'a>| {
         m.is_method()
             && m.params.iter().filter(|p| !p.is_optional() && !p.is_params()).count() <= count
             && (count <= m.params.len() || m.params.last().is_some_and(Param::is_params))
@@ -772,7 +772,7 @@ fn dynamic_conditional(ctx: &mut Ctx, node: Node) {
 }
 
 /// The garbage collector has to know about values of the type.
-fn null_value_type(ctx: &mut Ctx, node: Node) {
+fn null_value_type<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !matches!(node.op(), "==" | "!=") {
         return;
     }
@@ -790,7 +790,7 @@ fn null_value_type(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_managed(ty: Ty, depth: u32) -> bool {
+fn is_managed<'a>(ty: Ty<'a>, depth: u32) -> bool {
     if ty.is_pointer() || matches!(ty.kind, TyKind::FnPointer(_)) || !ty.is_known() || ty.is_void() {
         return false;
     }
@@ -812,8 +812,8 @@ fn is_managed(ty: Ty, depth: u32) -> bool {
             .any(|m| is_managed(m.ty, depth + 1))
 }
 
-fn pointers(ctx: &mut Ctx, node: Node) {
-    let managed = |ty: Ty| (is_managed(ty, 0)).then(|| format!("`{}` holds references the garbage collector may move", ty.display()));
+fn pointers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let managed = |ty: Ty<'a>| (is_managed(ty, 0)).then(|| format!("`{}` holds references the garbage collector may move", ty.display()));
     match node.kind() {
         Kind::PointerType | Kind::SizeofExpression => {
             if let Some(message) = node.ty().or_else(|| node.first_named()).and_then(|t| managed(ctx.model.ty(t))) {
@@ -825,7 +825,7 @@ fn pointers(ctx: &mut Ctx, node: Node) {
             let pointee = node.find(Kind::VariableDeclaration).and_then(Node::ty).map(|t| ctx.model.ty(t));
             let element = pointee.and_then(|p| if let TyKind::Pointer(e) = p.kind { Some(e) } else { None });
             if let Some(message) = element.and_then(managed) {
-                let declarators: Vec<Node> = node.find(Kind::VariableDeclaration).into_iter().flat_map(|d| d.find_all(Kind::VariableDeclarator)).collect();
+                let declarators: Vec<Node<'a>> = node.find(Kind::VariableDeclaration).into_iter().flat_map(|d| d.find_all(Kind::VariableDeclarator)).collect();
                 for v in declarators.into_iter().filter_map(|d| d.child(Field::Value)) {
                     ctx.report("CS8500", v, message.clone());
                 }
@@ -846,12 +846,12 @@ fn pointers(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn primary_parameters(ctx: &mut Ctx, node: Node) {
-    let parameters: Vec<Node> = node.params().collect();
+fn primary_parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let parameters: Vec<Node<'a>> = node.params().collect();
     let base = node.find(Kind::BaseList).and_then(|b| b.find(Kind::PrimaryConstructorBaseType));
     for p in parameters {
         let (Some(local), Some(name)) = (ctx.model.declared(p), p.name()) else { continue };
-        let mut uses: Vec<Node> =
+        let mut uses: Vec<Node<'a>> =
             ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && *n != name).map(|(n, _)| n).collect();
         // Inside members an inherited member of that name comes first.
         let inherited = ctx
@@ -860,13 +860,13 @@ fn primary_parameters(ctx: &mut Ctx, node: Node) {
             .and_then(|t| ctx.project.base_of(t.self_ty()))
             .is_some_and(|b| ctx.project.lookup(b, local.name).first().is_some_and(|f| f.member.access != cslint_lint::semantic::symbol::Access::Private));
         if inherited {
-            let (inside, outside): (Vec<Node>, Vec<Node>) = uses.into_iter().partition(|u| {
+            let (inside, outside): (Vec<Node<'a>>, Vec<Node<'a>>) = uses.into_iter().partition(|u| {
                 !u.ancestors()
                     .take_while(|a| *a != node)
                     .any(|a| a.is_any(&[Kind::BaseList, Kind::FieldDeclaration]) || a.child(Field::Value).is_some_and(|v| v.contains(*u)))
             });
             // The binder may already have chosen the inherited member.
-            let bound_to_member: Vec<Node> = ctx
+            let bound_to_member: Vec<Node<'a>> = ctx
                 .model
                 .nodes()
                 .filter(|(n, _)| {
@@ -909,7 +909,7 @@ fn primary_parameters(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn ignored_default(ctx: &mut Ctx, node: Node) {
+fn ignored_default<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let explicit = node.is_any(&[Kind::OperatorDeclaration, Kind::ConversionOperatorDeclaration])
         || ctx.model.member_at(node).is_some_and(|m| m.explicit_interface.is_some())
         // Without an argument there is no indexing.
@@ -921,15 +921,15 @@ fn ignored_default(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn extern_constructor(ctx: &mut Ctx, node: Node) {
+fn extern_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if let Some(name) = node.name().filter(|_| node.has_modifier("extern")) {
         ctx.report("CS0824", name, "The compiler cannot check an external constructor");
     }
 }
 
-fn record_equality(ctx: &mut Ctx, node: Node) {
+fn record_equality<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
-    let declared = |m: &&MemberRef| m.decl.is_some_and(|d| d.is(Kind::MethodDeclaration));
+    let declared = |m: &&MemberRef<'a>| m.decl.is_some_and(|d| d.is(Kind::MethodDeclaration));
     let equals = t.members().named("Equals").iter().filter(declared).find(|m| m.params.len() == 1 && m.params[0].ty.def() == Some(t));
     let hashes = t.members().named("GetHashCode").iter().filter(declared).any(|m| m.params.is_empty());
     if let Some(name) = equals.filter(|_| !hashes).and_then(|m| m.decl).filter(|d| node.contains(*d)).and_then(Node::name) {
@@ -937,17 +937,17 @@ fn record_equality(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn defensive_copy(ctx: &mut Ctx, node: Node) {
+fn defensive_copy<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.enclosing_type(node).filter(|t| t.is_struct()) else { return };
     if t.flags.has(Flags::READONLY) || node.has_modifier("static") {
         return;
     }
-    let bodies: Vec<Node> = if node.has_modifier("readonly") {
+    let bodies: Vec<Node<'a>> = if node.has_modifier("readonly") {
         vec![node]
     } else {
         node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).filter(|a| a.has_modifier("readonly")).collect()
     };
-    let changing = |m: MemberRef, read: bool| {
+    let changing = |m: MemberRef<'a>, read: bool| {
         let own = m.container == t && !m.is_static() && !m.flags.has(Flags::READONLY);
         let getter = m.getter.as_ref().is_some_and(|g| !g.readonly && g.decl.is_none_or(|d| !d.has_modifier("readonly")));
         let modified = m.decl.is_some_and(|d| d.has_modifier("readonly"));
@@ -974,7 +974,7 @@ fn defensive_copy(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn reference_arguments(ctx: &mut Ctx, node: Node) {
+fn reference_arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(call) = node.parent().and_then(Node::parent) else { return };
     let (Some(m), Some(e)) = (ctx.model.call(call), node.expr()) else { return };
     let Some(index) = call.args().position(|a| a == node) else { return };
@@ -1009,8 +1009,8 @@ fn reference_arguments(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn lambda_parameters(ctx: &mut Ctx, node: Node) {
-    let own: Vec<Node> = node.params().collect();
+fn lambda_parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let own: Vec<Node<'a>> = node.params().collect();
     if !own.iter().any(|p| p.has(Kind::Eq) || p.has_modifier("params")) {
         return;
     }
@@ -1032,7 +1032,7 @@ fn lambda_parameters(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn field_keyword(ctx: &mut Ctx, node: Node) {
+fn field_keyword<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.text() != "field" || !ctx.model.local(node).is_some_and(|l| l.kind == LocalKind::BackingField) {
         return;
     }
@@ -1041,14 +1041,14 @@ fn field_keyword(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn inline_array(ctx: &mut Ctx, node: Node) {
+fn inline_array<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if ctx.model.type_at(node).is_none_or(|t| t.attribute("InlineArrayAttribute").is_none()) {
         return;
     }
-    let members: Vec<Node> =
+    let members: Vec<Node<'a>> =
         node.children().flat_map(|c| if c.is_any(&[Kind::IndexerDeclaration, Kind::MethodDeclaration]) { vec![c] } else { c.named().collect() }).collect();
     for m in members {
-        let types: Vec<Ty> = m.params().filter_map(Node::ty).map(|t| ctx.model.ty(t)).collect();
+        let types: Vec<Ty<'a>> = m.params().filter_map(Node::ty).map(|t| ctx.model.ty(t)).collect();
         if m.is(Kind::IndexerDeclaration) {
             let replaced = types.len() == 1 && (types[0].is(Special::Int32) || types[0].is(Special::Index) || types[0].is(Special::Range));
             if let Some(this) = m.children().find(|c| c.is(Kind::This)).filter(|_| replaced) {
@@ -1063,7 +1063,7 @@ fn inline_array(ctx: &mut Ctx, node: Node) {
 }
 
 /// `[target: Attribute]` with a target that does not exist here.
-fn attribute_target(ctx: &mut Ctx, node: Node) {
+fn attribute_target<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(first) = node.first_leaf().next_leaf().filter(|t| t.next_leaf().is_some_and(|c| c.text() == ":")) else { return };
     let Some(owner) = node.parent() else { return };
     let accessors = owner.child(Field::Accessors);
@@ -1108,7 +1108,7 @@ fn attribute_target(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn source_namespaces(ctx: &Ctx) -> rustc_hash::FxHashSet<String> {
+fn source_namespaces<'a>(ctx: &Ctx<'a, '_>) -> rustc_hash::FxHashSet<String> {
     let mut out = rustc_hash::FxHashSet::default();
     for file in &ctx.project.files {
         for scope in ctx.project.scopes_of(file) {
@@ -1120,7 +1120,7 @@ fn source_namespaces(ctx: &Ctx) -> rustc_hash::FxHashSet<String> {
     out
 }
 
-fn has_metadata_namespace(ctx: &Ctx, full: &str) -> bool {
+fn has_metadata_namespace<'a>(ctx: &Ctx<'a, '_>, full: &str) -> bool {
     let Some(map) = ctx.project.namespaces.get() else { return false };
     if !map.contains_key(full) {
         return false;
@@ -1131,9 +1131,9 @@ fn has_metadata_namespace(ctx: &Ctx, full: &str) -> bool {
 }
 
 /// A namespace or type declared here that shares its full name with a library symbol.
-fn conflicting_names(ctx: &mut Ctx, _: Node) {
+fn conflicting_names<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let mut source_ns: Option<rustc_hash::FxHashSet<String>> = None;
-    let mut found: Vec<(&'static str, Node, String)> = Vec::new();
+    let mut found: Vec<(&'static str, Node<'a>, String)> = Vec::new();
     for (n, info) in ctx.model.nodes() {
         let Sym::Type(t) = info.sym else { continue };
         if t.container.is_some() || !n.is_any(&[Kind::Identifier, Kind::GenericName]) {
@@ -1173,8 +1173,8 @@ fn conflicting_names(ctx: &mut Ctx, _: Node) {
 }
 
 /// `extern alias X;` without any `X::` use.
-fn unused_extern_aliases(ctx: &mut Ctx, root: Node) {
-    let aliases: Vec<(Node, &str)> = root.walk().filter(|n| n.is(Kind::ExternAlias)).filter_map(|n| n.name().map(|name| (n, name.text()))).collect();
+fn unused_extern_aliases<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
+    let aliases: Vec<(Node<'a>, &str)> = root.walk().filter(|n| n.is(Kind::ExternAlias)).filter_map(|n| n.name().map(|name| (n, name.text()))).collect();
     for (node, alias) in aliases {
         let used = root.walk().any(|n| n.is(Kind::AliasQualifiedName) && n.child(Field::Alias).is_some_and(|a| a.text() == alias))
             || ctx.file.comments.iter().any(|c| ctx.file.slice(c.start..c.end).contains(&format!("{alias}::")));
@@ -1185,7 +1185,7 @@ fn unused_extern_aliases(ctx: &mut Ctx, root: Node) {
 }
 
 /// `#include` of a documentation file that is not well-formed XML.
-fn include_xml(ctx: &mut Ctx, _: Node) {
+fn include_xml<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     if !ctx.project.info.documentation {
         return;
     }
@@ -1355,14 +1355,14 @@ fn xml_well_formed(text: &str) -> bool {
 }
 
 /// A base type implements an interface with different nullability.
-fn base_interface_nullability(ctx: &mut Ctx, node: Node) {
+fn base_interface_nullability<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
     let Some(base) = ctx.project.base_of(t.self_ty()).filter(|b| !b.is_interface() && !b.is_object()) else { return };
     let base_ifaces = ctx.project.all_interfaces(base);
     if base_ifaces.is_empty() {
         return;
     }
-    let base_members: Vec<MemberRef> = ctx.project.base_chain(base).filter_map(Ty::def).flat_map(|d| d.members().all.iter().copied()).collect();
+    let base_members: Vec<MemberRef<'a>> = ctx.project.base_chain(base).filter_map(Ty::def).flat_map(|d| d.members().all.iter().copied()).collect();
     let Some(list) = node.find(Kind::BaseList) else { return };
     for entry in list.named() {
         let listed = ctx.model.ty(entry);
@@ -1389,18 +1389,18 @@ fn base_interface_nullability(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn by_reference(l: LocalRef) -> bool {
+fn by_reference<'a>(l: LocalRef<'a>) -> bool {
     l.flags.any(Flags::REF | Flags::OUT | Flags::IN)
 }
 
-fn unscoped_parameter(l: LocalRef) -> bool {
+fn unscoped_parameter<'a>(l: LocalRef<'a>) -> bool {
     by_reference(l)
         && !l.decl.has_modifier("scoped")
         && !l.decl.find_all(Kind::AttributeList).flat_map(|a| a.find_all(Kind::Attribute)).any(|a| attribute_is(a, "UnscopedRef"))
 }
 
 /// The parameter at the root of an expression such as `p` or `p.field`.
-fn root_parameter(ctx: &Ctx, e: Node) -> Option<LocalRef> {
+fn root_parameter<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<LocalRef<'a>> {
     let mut e = e.unparen();
     loop {
         if let Some(l) = ctx.model.local(e) {
@@ -1415,7 +1415,7 @@ fn root_parameter(ctx: &Ctx, e: Node) -> Option<LocalRef> {
 }
 
 /// Passing a return-only ref parameter through another ref parameter in a call.
-fn ref_argument_return(ctx: &mut Ctx, node: Node) {
+fn ref_argument_return<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "=" || !in_unsafe(node) {
         return;
     }
@@ -1465,13 +1465,13 @@ fn ref_argument_return(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn referenced(e: Node) -> Option<Node> {
+fn referenced<'a>(e: Node<'a>) -> Option<Node<'a>> {
     let e = e.unparen();
     if e.is(Kind::RefExpression) { e.expr().or_else(|| e.first_named()).map(Node::unparen) } else { None }
 }
 
 /// Whether the value of a ref-like expression cannot leave the current method.
-fn narrow_value(ctx: &Ctx, e: Node, depth: u8) -> Option<bool> {
+fn narrow_value<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>, depth: u8) -> Option<bool> {
     if depth > 8 {
         return None;
     }
@@ -1503,7 +1503,7 @@ fn narrow_value(ctx: &Ctx, e: Node, depth: u8) -> Option<bool> {
 }
 
 /// Ref-assigning a wider value escape scope to a narrower ref local.
-fn ref_assign_escape(ctx: &mut Ctx, node: Node) {
+fn ref_assign_escape<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "=" || !in_unsafe(node) {
         return;
     }
@@ -1520,7 +1520,7 @@ fn ref_assign_escape(ctx: &mut Ctx, node: Node) {
 }
 
 /// Collection expression of a span type that has to allocate an array.
-fn collection_span(ctx: &mut Ctx, node: Node) {
+fn collection_span<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let target = ctx.model.converted(node);
     let readonly = target.is_named("System", "ReadOnlySpan", 1);
     if !readonly && !target.is_named("System", "Span", 1) {
@@ -1532,7 +1532,7 @@ fn collection_span(ctx: &mut Ctx, node: Node) {
     if ctx.project.find_type("System.Runtime.CompilerServices", "InlineArrayAttribute", 0).is_some() {
         return;
     }
-    let element = target.args().first().copied().unwrap_or_else(Ty::error);
+    let element = target.args().first().copied().unwrap_or_else(|| Ty::error(ctx.project.world));
     let primitive = matches!(
         element.strip_nullable().special(),
         Special::Boolean
@@ -1554,7 +1554,7 @@ fn collection_span(ctx: &mut Ctx, node: Node) {
     ctx.report("CS9208", node, "This collection expression may allocate an array on the heap");
 }
 
-pub(crate) fn supports_updated_escape_rules(ctx: &Ctx) -> bool {
+pub(crate) fn supports_updated_escape_rules<'a>(ctx: &Ctx<'a, '_>) -> bool {
     if ctx.project.info.lang_version.at_least(11) {
         return true;
     }
@@ -1562,7 +1562,7 @@ pub(crate) fn supports_updated_escape_rules(ctx: &Ctx) -> bool {
     tfm.strip_prefix("net").filter(|v| v.contains('.')).and_then(|v| v.split(['.', '-']).next()).and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 7)
 }
 
-fn unscoped_ref(ctx: &mut Ctx, node: Node) {
+fn unscoped_ref<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !attribute_is(node, "UnscopedRef") || supports_updated_escape_rules(ctx) {
         return;
     }
@@ -1571,11 +1571,11 @@ fn unscoped_ref(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn intercepts_location(ctx: &mut Ctx, node: Node) {
+fn intercepts_location<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !attribute_is(node, "InterceptsLocation") {
         return;
     }
-    let args: Vec<Node> = node.args().filter(|a| a.name().is_none()).filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter(|a| a.name().is_none()).filter_map(Node::expr).collect();
     if args.len() == 3
         && ctx.model.constant(args[0]).and_then(Const::as_str).is_some()
         && args[1..].iter().all(|a| ctx.model.constant(*a).and_then(Const::as_int).is_some())
@@ -1584,11 +1584,11 @@ fn intercepts_location(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn interceptor_signature(ctx: &mut Ctx, node: Node) {
+fn interceptor_signature<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !attribute_is(node, "InterceptsLocation") {
         return;
     }
-    let args: Vec<Node> = node.args().filter(|a| a.name().is_none()).filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter(|a| a.name().is_none()).filter_map(Node::expr).collect();
     if args.len() != 2 || ctx.model.constant(args[0]).and_then(Const::as_int) != Some(1) {
         return;
     }
@@ -1625,7 +1625,7 @@ fn interceptor_signature(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn nullability_loses(project: &cslint_lint::semantic::world::Project, from: Ty, to: Ty) -> bool {
+fn nullability_loses<'a>(project: &'a cslint_lint::semantic::world::Project<'a>, from: Ty<'a>, to: Ty<'a>) -> bool {
     cslint_rules_base::nullable_types::loses(from, to) || cslint_rules_base::nullable_types::disagree(project, from, to)
 }
 
@@ -1676,14 +1676,14 @@ fn decode_base64(text: &str) -> Option<Vec<u8>> {
 }
 
 /// Finds the intercepted invocation and the file that holds it.
-fn find_intercepted(
-    project: &'static cslint_lint::semantic::world::Project,
-    current: &'static cslint_lint::syntax::SourceFile,
+fn find_intercepted<'a>(
+    project: &'a cslint_lint::semantic::world::Project<'a>,
+    current: &'a cslint_lint::syntax::SourceFile,
     file_name: &str,
     position: usize,
-) -> Option<(&'static cslint_lint::syntax::SourceFile, Node)> {
+) -> Option<(&'a cslint_lint::syntax::SourceFile, Node<'a>)> {
     let matches_name =
-        |file: &'static cslint_lint::syntax::SourceFile| file.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(file_name));
+        |file: &cslint_lint::syntax::SourceFile| file.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(file_name));
     let file = if matches_name(current) {
         current
     } else {
@@ -1712,7 +1712,7 @@ fn utf16_to_byte(text: &str, position: usize) -> Option<u32> {
     (units == position).then_some(text.len() as u32)
 }
 
-fn invocation_name_start(invocation: Node) -> Option<u32> {
+fn invocation_name_start<'a>(invocation: Node<'a>) -> Option<u32> {
     let expr = invocation.expr()?;
     let name = match expr.kind() {
         Kind::Identifier | Kind::GenericName => expr,
@@ -1723,16 +1723,16 @@ fn invocation_name_start(invocation: Node) -> Option<u32> {
 }
 
 /// Return and parameter types of an interceptor compared with the intercepted method.
-type InterceptorParam = (Ty, Ty, &'static str);
+type InterceptorParam<'a> = (Ty<'a>, Ty<'a>, &'a str);
 
 /// Compares an interceptor with the intercepted method.
 /// `Some((strict, params))` when the signatures are runtime-equivalent; `strict` is false when they
 /// differ only in ways the runtime cannot tell apart (the warning case).
-fn compare_interceptor(target: MemberRef, interceptor: MemberRef) -> Option<(bool, Vec<InterceptorParam>)> {
+fn compare_interceptor<'a>(target: MemberRef<'a>, interceptor: MemberRef<'a>) -> Option<(bool, Vec<InterceptorParam<'a>>)> {
     if !interceptor.is_static() || target.is_extension() {
         return None;
     }
-    let expected: Vec<(Ty, u8)> = if target.is_static() {
+    let expected: Vec<(Ty<'a>, u8)> = if target.is_static() {
         if interceptor.is_extension() {
             return None;
         }
@@ -1746,7 +1746,7 @@ fn compare_interceptor(target: MemberRef, interceptor: MemberRef) -> Option<(boo
         params.extend(target.params.iter().map(|p| (p.ty, ref_kind(p))));
         params
     };
-    let actual: Vec<(Ty, u8, &'static str)> = interceptor.params.iter().map(|p| (p.ty, ref_kind(p), p.name)).collect();
+    let actual: Vec<(Ty<'a>, u8, &'a str)> = interceptor.params.iter().map(|p| (p.ty, ref_kind(p), p.name)).collect();
     if expected.len() != actual.len()
         || target.type_params.len() != interceptor.type_params.len()
         || expected.iter().zip(&actual).any(|(e, a)| e.1 != a.1)
@@ -1754,12 +1754,12 @@ fn compare_interceptor(target: MemberRef, interceptor: MemberRef) -> Option<(boo
     {
         return None;
     }
-    let same = |a: Ty, b: Ty, strict: bool| type_matches(a, b, target, interceptor, strict);
+    let same = |a: Ty<'a>, b: Ty<'a>, strict: bool| type_matches(a, b, target, interceptor, strict);
     if !same(target.ty, interceptor.ty, false) || expected.iter().zip(&actual).any(|(e, a)| !same(e.0, a.0, false)) {
         return None;
     }
     let strict = same(target.ty, interceptor.ty, true) && expected.iter().zip(&actual).all(|(e, a)| same(e.0, a.0, true));
-    let params: Vec<(Ty, Ty, &'static str)> = expected
+    let params: Vec<(Ty<'a>, Ty<'a>, &'a str)> = expected
         .iter()
         .zip(&actual)
         .enumerate()
@@ -1777,7 +1777,7 @@ fn compare_interceptor(target: MemberRef, interceptor: MemberRef) -> Option<(boo
     Some((strict, params))
 }
 
-fn ref_kind(param: &Param) -> u8 {
+fn ref_kind<'a>(param: &Param<'a>) -> u8 {
     if param.flags.has(Flags::OUT) {
         1
     } else if param.flags.has(Flags::IN) {
@@ -1791,7 +1791,7 @@ fn ref_kind(param: &Param) -> u8 {
     }
 }
 
-fn type_matches(a: Ty, b: Ty, target: MemberRef, interceptor: MemberRef, strict: bool) -> bool {
+fn type_matches<'a>(a: Ty<'a>, b: Ty<'a>, target: MemberRef<'a>, interceptor: MemberRef<'a>, strict: bool) -> bool {
     use TyKind as K;
     if !strict && is_object_or_dynamic(a) && is_object_or_dynamic(b) {
         return true;
@@ -1812,15 +1812,15 @@ fn type_matches(a: Ty, b: Ty, target: MemberRef, interceptor: MemberRef, strict:
     }
 }
 
-fn is_object_or_dynamic(ty: Ty) -> bool {
+fn is_object_or_dynamic<'a>(ty: Ty<'a>) -> bool {
     ty.kind == TyKind::Dynamic || ty.is(Special::Object)
 }
 
-fn param_matches(
-    a: cslint_lint::semantic::symbol::TypeParamRef,
-    b: cslint_lint::semantic::symbol::TypeParamRef,
-    target: MemberRef,
-    interceptor: MemberRef,
+fn param_matches<'a>(
+    a: cslint_lint::semantic::symbol::TypeParamRef<'a>,
+    b: cslint_lint::semantic::symbol::TypeParamRef<'a>,
+    target: MemberRef<'a>,
+    interceptor: MemberRef<'a>,
 ) -> bool {
     match (a.of_method, b.of_method) {
         (true, true) => a.ordinal == b.ordinal && target.type_params.len() == interceptor.type_params.len(),
@@ -1831,7 +1831,7 @@ fn param_matches(
 }
 
 /// Whether a field of a struct loaded from metadata is ignored by the compiler's older analysis.
-fn imported_field(project: &'static cslint_lint::semantic::world::Project, m: MemberRef) -> bool {
+fn imported_field<'a>(project: &cslint_lint::semantic::world::Project<'a>, m: MemberRef<'a>) -> bool {
     if std::ptr::eq(m.container.assembly, project.assembly) {
         return false;
     }
@@ -1842,7 +1842,7 @@ fn imported_field(project: &'static cslint_lint::semantic::world::Project, m: Me
     !ty.is_value_type() && !ty.is_type_param() && !ty.has_error()
 }
 
-fn accessible_in(m: MemberRef, assembly: &'static Assembly) -> bool {
+fn accessible_in<'a>(m: MemberRef<'a>, assembly: &'a Assembly<'a>) -> bool {
     if m.access == Access::Private {
         return false;
     }
@@ -1865,11 +1865,11 @@ fn accessible_in(m: MemberRef, assembly: &'static Assembly) -> bool {
     true
 }
 
-fn struct_fields(def: TypeRef) -> impl Iterator<Item = MemberRef> {
+fn struct_fields<'a>(def: TypeRef<'a>) -> impl Iterator<Item = MemberRef<'a>> {
     def.members().all.iter().copied().filter(|m| m.is_field() && !m.is_static() && !m.is_const() && !m.flags.has(Flags::FIXED))
 }
 
-fn compat_empty(project: &'static cslint_lint::semantic::world::Project, def: TypeRef, visiting: &mut Vec<TypeRef>) -> bool {
+fn compat_empty<'a>(project: &cslint_lint::semantic::world::Project<'a>, def: TypeRef<'a>, visiting: &mut Vec<TypeRef<'a>>) -> bool {
     if !def.is_struct() || def.special != Special::None || visiting.contains(&def) {
         return false;
     }
@@ -1884,7 +1884,7 @@ fn compat_empty(project: &'static cslint_lint::semantic::world::Project, def: Ty
     empty
 }
 
-fn strict_empty(def: TypeRef, visiting: &mut Vec<TypeRef>) -> bool {
+fn strict_empty<'a>(def: TypeRef<'a>, visiting: &mut Vec<TypeRef<'a>>) -> bool {
     if !def.is_struct() || def.special != Special::None || visiting.contains(&def) {
         return false;
     }
@@ -1896,7 +1896,7 @@ fn strict_empty(def: TypeRef, visiting: &mut Vec<TypeRef>) -> bool {
 
 /// A struct from an imported assembly whose reference fields are all inaccessible: the old analysis
 /// treated it as empty, while the newer one tracks its hidden fields.
-fn hidden_struct(project: &'static cslint_lint::semantic::world::Project, ty: Ty) -> bool {
+fn hidden_struct<'a>(project: &cslint_lint::semantic::world::Project<'a>, ty: Ty<'a>) -> bool {
     let Some(def) = ty.def() else { return false };
     if !def.is_struct() || def.special != Special::None || std::ptr::eq(def.assembly, project.assembly) {
         return false;
@@ -1914,32 +1914,32 @@ enum SlotKind {
 }
 
 #[derive(Clone, Copy)]
-struct HiddenSlot {
+struct HiddenSlot<'a> {
     kind: SlotKind,
-    name: &'static str,
+    name: &'a str,
     hidden: bool,
     property: bool,
 }
 
-struct HiddenWalk<'a> {
-    model: &'a Model,
-    project: &'static cslint_lint::semantic::world::Project,
-    slots: Vec<HiddenSlot>,
-    locals: rustc_hash::FxHashMap<LocalRef, usize>,
-    fields: Vec<(MemberRef, usize)>,
+struct HiddenWalk<'a, 'm> {
+    model: &'m Model<'a>,
+    project: &'m cslint_lint::semantic::world::Project<'a>,
+    slots: Vec<HiddenSlot<'a>>,
+    locals: rustc_hash::FxHashMap<LocalRef<'a>, usize>,
+    fields: Vec<(MemberRef<'a>, usize)>,
     out_slots: Vec<usize>,
     field_context: bool,
     field_mask: Set,
     captures_this: bool,
     breaks: Set,
     continues: Set,
-    pending: Option<Vec<(Node, Set)>>,
+    pending: Option<Vec<(Node<'a>, Set)>>,
     exits: Vec<Set>,
     seen_this: bool,
-    found: Vec<(&'static str, Node, String)>,
+    found: Vec<(&'a str, Node<'a>, String)>,
 }
 
-fn hidden_struct_assignment(ctx: &mut Ctx, node: Node) {
+fn hidden_struct_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let body = if node.is(Kind::ConstructorDeclaration) { node.body().or_else(|| node.find(Kind::ArrowExpressionClause)) } else { node.body() };
     let Some(body) = body else { return };
     if node.has_modifier("extern") {
@@ -1957,7 +1957,7 @@ fn hidden_struct_assignment(ctx: &mut Ctx, node: Node) {
     let pre11 = !project.info.lang_version.at_least(11);
     let field_context = node.is(Kind::ConstructorDeclaration) && pre11 && !node.has_modifier("static") && owner.is_some_and(|t| t.is_struct());
 
-    let mut captured: FxHashSet<LocalRef> = FxHashSet::default();
+    let mut captured: FxHashSet<LocalRef<'a>> = FxHashSet::default();
     let mut captures_this = false;
     for nested in body.walk().filter(|n| n.is_any(&[Kind::LambdaExpression, Kind::AnonymousMethodExpression, Kind::LocalFunctionStatement])) {
         for n in nested.walk() {
@@ -2094,8 +2094,8 @@ fn hidden_struct_assignment(ctx: &mut Ctx, node: Node) {
     }
 }
 
-impl HiddenWalk<'_> {
-    fn slot(&self, node: Node) -> Option<usize> {
+impl<'a, 'm> HiddenWalk<'a, 'm> {
+    fn slot(&self, node: Node<'a>) -> Option<usize> {
         let node = node.unparen();
         match node.kind() {
             Kind::Identifier | Kind::GenericName if node.field() != Field::Name => {
@@ -2121,7 +2121,7 @@ impl HiddenWalk<'_> {
         1 << i
     }
 
-    fn read(&mut self, at: Node, i: usize, set: Set) {
+    fn read(&mut self, at: Node<'a>, i: usize, set: Set) {
         if set & Self::bit(i) != 0 {
             return;
         }
@@ -2142,7 +2142,7 @@ impl HiddenWalk<'_> {
         }
     }
 
-    fn use_this(&mut self, at: Node, set: Set) {
+    fn use_this(&mut self, at: Node<'a>, set: Set) {
         if !self.field_context || self.captures_this {
             return;
         }
@@ -2156,7 +2156,7 @@ impl HiddenWalk<'_> {
         }
     }
 
-    fn assign(&mut self, target: Node, set: Set) -> Set {
+    fn assign(&mut self, target: Node<'a>, set: Set) -> Set {
         let target = target.unparen();
         if target.is(Kind::TupleExpression) {
             return target.find_all(Kind::Argument).filter_map(Node::expr).fold(set, |s, e| self.assign(e, s));
@@ -2170,15 +2170,15 @@ impl HiddenWalk<'_> {
         }
     }
 
-    fn each(&mut self, node: Node, set: Set) -> Set {
+    fn each(&mut self, node: Node<'a>, set: Set) -> Set {
         node.named().fold(set, |s, n| self.any(n, s))
     }
 
-    fn any(&mut self, node: Node, set: Set) -> Set {
+    fn any(&mut self, node: Node<'a>, set: Set) -> Set {
         if node.kind().is_statement() || node.is(Kind::Block) { self.statement(node, set) } else { self.expression(node, set) }
     }
 
-    fn optional(&mut self, node: Option<Node>, set: Set) -> Set {
+    fn optional(&mut self, node: Option<Node<'a>>, set: Set) -> Set {
         node.map_or(set, |n| self.any(n, set))
     }
 
@@ -2190,7 +2190,7 @@ impl HiddenWalk<'_> {
         end
     }
 
-    fn statement(&mut self, node: Node, set: Set) -> Set {
+    fn statement(&mut self, node: Node<'a>, set: Set) -> Set {
         match node.kind() {
             Kind::IfStatement => {
                 let Some(c) = node.condition() else { return set };
@@ -2283,7 +2283,7 @@ impl HiddenWalk<'_> {
         }
     }
 
-    fn condition(&mut self, node: Node, set: Set) -> (Set, Set) {
+    fn condition(&mut self, node: Node<'a>, set: Set) -> (Set, Set) {
         let node = node.unparen();
         if let Some(Const::Bool(b)) = self.model.constant(node) {
             return if *b { (set, NEVER) } else { (NEVER, set) };
@@ -2311,7 +2311,7 @@ impl HiddenWalk<'_> {
         }
     }
 
-    fn expression(&mut self, node: Node, set: Set) -> Set {
+    fn expression(&mut self, node: Node<'a>, set: Set) -> Set {
         if node.kind().is_type() && !node.is(Kind::Identifier) || node.kind().is_lambda() {
             return set;
         }
@@ -2457,16 +2457,16 @@ impl HiddenWalk<'_> {
                 if !self.field_context {
                     return set;
                 }
-                let own = |m: MemberRef| {
+                let own = |m: MemberRef<'a>| {
                     !m.is_static()
                         && !matches!(m.kind, MemberKind::Constructor | MemberKind::Field)
                         && m.decl.is_none_or(|d| !d.is(Kind::LocalFunctionStatement))
                 };
-                let inherited = |m: MemberRef| {
+                let inherited = |m: MemberRef<'a>| {
                     let owner = self.model.enclosing_type(node);
                     owner.is_some_and(|o| std::ptr::eq(m.container, o)) || !m.container.is_source()
                 };
-                let unused = |m: MemberRef| m.is_field() || m.flags.has(Flags::AUTO);
+                let unused = |m: MemberRef<'a>| m.is_field() || m.flags.has(Flags::AUTO);
                 let used = self.model.member(node).filter(|m| own(*m) && inherited(*m) && !unused(*m));
                 let Some(m) = used else { return set };
                 self.use_this(node, set);
@@ -2479,7 +2479,7 @@ impl HiddenWalk<'_> {
 }
 
 /// `cref` parameters that name a nested type of a generic type without qualifying it.
-fn doc_crefs(ctx: &mut Ctx, root: Node) {
+fn doc_crefs<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     if !ctx.project.info.documentation {
         return;
     }
@@ -2520,7 +2520,7 @@ fn doc_crefs(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn cref_parameters(ctx: &mut Ctx, owner: Node, at: u32, text: &str) {
+fn cref_parameters<'a>(ctx: &mut Ctx<'a, '_>, owner: Node<'a>, at: u32, text: &str) {
     let Some(open) = text.find('(') else { return };
     let Some(close) = text.rfind(')').filter(|c| *c > open) else { return };
     let before = &text[..open];
@@ -2536,7 +2536,7 @@ fn cref_parameters(ctx: &mut Ctx, owner: Node, at: u32, text: &str) {
     };
     let Some(owner_ty) = owner_ty else { return };
     let member = member.split('{').next().unwrap_or(member);
-    let candidates: Vec<MemberRef> = owner_ty.members().named(member).iter().copied().filter(|m| m.is_method()).collect();
+    let candidates: Vec<MemberRef<'a>> = owner_ty.members().named(member).iter().copied().filter(|m| m.is_method()).collect();
     if candidates.is_empty() {
         return;
     }
@@ -2578,7 +2578,7 @@ fn cref_parameters(ctx: &mut Ctx, owner: Node, at: u32, text: &str) {
         m.params.len() == types.len()
             && m.params.iter().zip(&types).all(|(p, t)| {
                 let expected = Found { member: m, owner: owner_ty.self_ty() }.map(p.ty);
-                t.is_some_and(|t| t.bare().same(expected.bare()))
+                t.is_some_and(|t| t.bare(ctx.project.world).same(expected.bare(ctx.project.world)))
             })
     });
     if !resolves || explicit_generic {
@@ -2587,7 +2587,7 @@ fn cref_parameters(ctx: &mut Ctx, owner: Node, at: u32, text: &str) {
     }
 }
 
-fn resolve_cref_type(ctx: &Ctx, env: cslint_lint::semantic::world::Env<'_>, text: &str) -> Option<Ty> {
+fn resolve_cref_type<'a>(ctx: &Ctx<'a, '_>, env: cslint_lint::semantic::world::Env<'a, '_>, text: &str) -> Option<Ty<'a>> {
     let mut text = text.trim();
     loop {
         if let Some(rest) = text.strip_suffix("[]") {
@@ -2628,7 +2628,7 @@ fn resolve_cref_type(ctx: &Ctx, env: cslint_lint::semantic::world::Env<'_>, text
     let (name, arity) = parse(parts[0]);
     let mut ty = match env.simple(ctx.file, name, arity) {
         Some(cslint_lint::semantic::world::Named::Type(t)) => t,
-        Some(cslint_lint::semantic::world::Named::Param(p)) => return Some(Ty::param(p)),
+        Some(cslint_lint::semantic::world::Named::Param(p)) => return Some(Ty::param(ctx.project.world, p)),
         _ => return None,
     };
     for part in &parts[1..] {
@@ -2638,7 +2638,7 @@ fn resolve_cref_type(ctx: &Ctx, env: cslint_lint::semantic::world::Env<'_>, text
     Some(ty.self_ty())
 }
 
-fn contains_unqualified_nested(ctx: &Ctx, env: cslint_lint::semantic::world::Env<'_>, text: &str) -> bool {
+fn contains_unqualified_nested<'a>(ctx: &Ctx<'a, '_>, env: cslint_lint::semantic::world::Env<'a, '_>, text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
     let mut qualified = false;
@@ -2684,7 +2684,7 @@ fn contains_unqualified_nested(ctx: &Ctx, env: cslint_lint::semantic::world::Env
 }
 
 /// Local names that the Windows PDB cannot store.
-fn long_local_names(ctx: &mut Ctx, _: Node) {
+fn long_local_names<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let properties = &ctx.project.info.properties;
     let debug_type = properties.get("debugtype").map_or("", String::as_str).to_ascii_lowercase();
     if !matches!(debug_type.as_str(), "full" | "pdbonly") {
@@ -2758,7 +2758,7 @@ fn const_text(value: &Const) -> String {
     }
 }
 
-fn attr_value_text(value: &AttrValue) -> String {
+fn attr_value_text<'a>(value: &AttrValue<'a>) -> String {
     match value {
         AttrValue::Const(c) => const_text(c),
         AttrValue::Array(items) => format!("[{}]", items.iter().map(attr_value_text).collect::<Vec<_>>().join(",")),
@@ -2767,7 +2767,7 @@ fn attr_value_text(value: &AttrValue) -> String {
 }
 
 /// Assembly attributes in source: simple name and normalized arguments.
-fn source_assembly_attributes(ctx: &Ctx) -> Vec<(String, String)> {
+fn source_assembly_attributes<'a>(ctx: &Ctx<'a, '_>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for attr in ctx.project.files.iter().flat_map(|f| assembly_attributes(f)) {
         let Some(name) = attr.name() else { continue };
@@ -2788,11 +2788,11 @@ fn source_assembly_attributes(ctx: &Ctx) -> Vec<(String, String)> {
     out
 }
 
-fn module_attribute_name(attr: &cslint_lint::semantic::symbol::Attr) -> String {
+fn module_attribute_name<'a>(attr: &cslint_lint::semantic::symbol::Attr<'a>) -> String {
     attr.ty.def().map_or_else(String::new, |d| simple_attribute_name(d.name).to_string())
 }
 
-fn added_modules(ctx: &mut Ctx, node: Node) {
+fn added_modules<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !first_file(ctx) || ctx.project.info.add_modules.is_empty() {
         return;
     }
@@ -2878,9 +2878,9 @@ const PREDEFINED_TYPES: &[(&str, &str, usize)] = &[
     ("System.Runtime.InteropServices", "StructLayoutAttribute", 0),
 ];
 
-fn global_reference_assemblies(ctx: &Ctx) -> Vec<&'static Assembly> {
+fn global_reference_assemblies<'a>(ctx: &Ctx<'a, '_>) -> Vec<&'a Assembly<'a>> {
     let info = &ctx.project.info;
-    let mut out: Vec<&'static Assembly> = Vec::new();
+    let mut out: Vec<&'a Assembly<'a>> = Vec::new();
     for path in &info.references {
         if info.aliased_references.contains(path) {
             continue;
@@ -2899,13 +2899,13 @@ fn assembly_defines(a: &Assembly, ns: &str, name: &str, arity: usize) -> bool {
     })
 }
 
-fn duplicate_predefined(ctx: &mut Ctx, node: Node) {
+fn duplicate_predefined<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !first_file(ctx) {
         return;
     }
     let assemblies = global_reference_assemblies(ctx);
     for (ns, name, arity) in PREDEFINED_TYPES {
-        let found: Vec<&'static Assembly> = assemblies.iter().copied().filter(|a| assembly_defines(a, ns, name, *arity)).collect();
+        let found: Vec<&'a Assembly<'a>> = assemblies.iter().copied().filter(|a| assembly_defines(a, ns, name, *arity)).collect();
         if found.len() > 1 {
             ctx.report(
                 "CS1685",
@@ -2916,7 +2916,7 @@ fn duplicate_predefined(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn assembly_used_in_source(ctx: &Ctx, a: &Assembly) -> bool {
+fn assembly_used_in_source<'a>(ctx: &Ctx<'a, '_>, a: &Assembly) -> bool {
     let Some(types) = a.types.get() else { return false };
     let names: Vec<&str> = types.iter().filter(|t| t.access == Access::Public && t.container.is_none()).map(|t| t.name).collect();
     if names.is_empty() {
@@ -2970,7 +2970,7 @@ fn sha1(data: &[u8]) -> [u8; 20] {
     out
 }
 
-fn strong_keys_match(definition: &Assembly, reference: &AssemblyReference) -> bool {
+fn strong_keys_match<'a>(definition: &'a Assembly<'a>, reference: &AssemblyReference) -> bool {
     let key = definition.public_key();
     if key.is_empty() || reference.key.is_empty() {
         return false;
@@ -2981,12 +2981,12 @@ fn strong_keys_match(definition: &Assembly, reference: &AssemblyReference) -> bo
     reference.key.len() == 8 && reference.key.iter().copied().eq(sha1(key)[12..20].iter().rev().copied())
 }
 
-fn unified_references(ctx: &mut Ctx, node: Node) {
+fn unified_references<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !first_file(ctx) {
         return;
     }
     let info = &ctx.project.info;
-    let definitions: Vec<&'static Assembly> = info.references.iter().filter_map(|p| ctx.project.world.assembly_at(p)).collect();
+    let definitions: Vec<&'a Assembly<'a>> = info.references.iter().filter_map(|p| ctx.project.world.assembly_at(p)).collect();
     let mut reported: Vec<(&'static str, String, String)> = Vec::new();
     for path in &info.references {
         let Some(dependent) = ctx.project.world.assembly_at(path) else { continue };
@@ -3021,12 +3021,12 @@ fn unified_references(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn indirect_embedded(ctx: &mut Ctx, node: Node) {
+fn indirect_embedded<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !first_file(ctx) {
         return;
     }
     let info = &ctx.project.info;
-    let linked: Vec<&'static Assembly> = info
+    let linked: Vec<&'a Assembly<'a>> = info
         .references
         .iter()
         .filter(|p| info.embed_interop_references.contains(*p))

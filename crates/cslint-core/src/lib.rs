@@ -11,7 +11,7 @@ pub mod lint {
     pub use cslint_lint::*;
 
     /// Lints the workspace with every rule crate.
-    pub fn run(workspace: &cslint_lint::workspace::Workspace, config: &cslint_lint::config::Config) -> Vec<cslint_lint::Diagnostic> {
+    pub fn run<'a>(workspace: &cslint_lint::workspace::Workspace<'a>, config: &cslint_lint::config::Config) -> Vec<cslint_lint::Diagnostic<'a>> {
         cslint_lint::run_with(workspace, config, &crate::rules::CHECKS)
     }
 }

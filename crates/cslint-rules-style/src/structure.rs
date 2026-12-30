@@ -22,7 +22,7 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// Binding strength of an expression; higher binds tighter.
-pub fn strength(node: Node) -> u8 {
+pub fn strength<'a>(node: Node<'a>) -> u8 {
     match node.kind() {
         Kind::AssignmentExpression
         | Kind::LambdaExpression
@@ -51,7 +51,7 @@ pub fn strength(node: Node) -> u8 {
     }
 }
 
-fn parentheses(ctx: &mut Ctx, node: Node) {
+fn parentheses<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(inner), Some(parent), Some(open), Some(close)) = (node.expr(), node.parent(), node.find(Kind::LParen), node.find(Kind::RParen)) else { return };
     let redundant = match parent.kind() {
         Kind::ParenthesizedExpression
@@ -102,7 +102,7 @@ fn parentheses(ctx: &mut Ctx, node: Node) {
         let glued = open.prev_leaf().is_some_and(|p| p.end() == open.start() && p.text().ends_with(|c: char| c.is_alphanumeric()));
         let first = if glued && !parent.is_any(&[Kind::IfStatement, Kind::WhileStatement]) { replace(open, " ") } else { delete(open.start()..inner.start()) };
         // The SDK keeps parentheses that show the order of operators with different precedence.
-        let operator = |n: Node| super::codestyle::precedence(n).map(|(p, _)| p);
+        let operator = |n: Node<'a>| super::codestyle::precedence(n).map(|(p, _)| p);
         let clarifying = operator(inner).is_some_and(|own| parent.is(Kind::ConditionalExpression) || operator(parent).is_some_and(|outer| outer != own));
         for id in ["ArrangeRedundantParentheses", "IDE0047"].into_iter().take(if clarifying { 1 } else { 2 }) {
             ctx.report_fix(id, open, "These parentheses do not change the meaning", Safety::Safe, vec![first.clone(), delete(inner.end()..close.end())]);
@@ -110,7 +110,7 @@ fn parentheses(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn use_symbol_alias(ctx: &mut Ctx, node: Node) -> bool {
+fn use_symbol_alias<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) -> bool {
     if node.ancestor(Kind::UsingDirective).is_some() {
         return false;
     }
@@ -139,7 +139,7 @@ fn use_symbol_alias(ctx: &mut Ctx, node: Node) -> bool {
     false
 }
 
-fn name_qualifier(ctx: &mut Ctx, node: Node) {
+fn name_qualifier<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     if use_symbol_alias(ctx, node) {
         return;
@@ -208,7 +208,7 @@ fn name_qualifier(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn redundant_base(ctx: &mut Ctx, node: Node, name: Node) {
+fn redundant_base<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, name: Node<'a>) {
     let Some(t) = ctx.model.enclosing_type(node) else { return };
     // Declaring the member here makes `base.` meaningful: it names the inherited one.
     if !t.members().named(name.text()).is_empty() {
@@ -223,7 +223,7 @@ fn redundant_base(ctx: &mut Ctx, node: Node, name: Node) {
     ctx.report_fix("RedundantBaseQualifier", range.clone(), "The member resolves without `base.`", Safety::Suggestion, vec![delete(range)]);
 }
 
-fn check_namespace(ctx: &mut Ctx, node: Node) {
+fn check_namespace<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let info = &ctx.project.info;
     let Ok(relative) = ctx.file.path.strip_prefix(&info.dir) else { return };
     if info.path.is_none() {
@@ -248,7 +248,7 @@ fn check_namespace(ctx: &mut Ctx, node: Node) {
     let message = format!("The file location suggests the namespace `{expected}`");
     let valid = !expected.is_empty()
         && expected.split('.').all(|p| p.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && p.chars().all(|c| c.is_alphanumeric() || c == '_'));
-    let mut namespaces: Vec<(String, Node)> = Vec::new();
+    let mut namespaces: Vec<(String, Node<'a>)> = Vec::new();
     for n in node.named().filter(|n| n.is_any(&[Kind::NamespaceDeclaration, Kind::FileScopedNamespaceDeclaration])) {
         let Some(name) = n.name() else { continue };
         namespaces.push((name.leaves().map(Node::text).collect(), name));
@@ -295,7 +295,7 @@ fn check_namespace(ctx: &mut Ctx, node: Node) {
     }
     let nl = ctx.file.newline();
     let trimmed = ctx.file.text.trim_end();
-    let report = |ctx: &mut Ctx, name: Node, edits: Vec<Edit>| {
+    let report = |ctx: &mut Ctx<'a, '_>, name: Node<'a>, edits: Vec<Edit>| {
         ctx.report_fix("CheckNamespace", name, message.clone(), Safety::Suggestion, edits);
     };
     if has_namespace {
@@ -329,7 +329,7 @@ fn check_namespace(ctx: &mut Ctx, node: Node) {
 }
 
 /// Control never reaches the end of the statement.
-pub fn never_completes(node: Node) -> bool {
+pub fn never_completes<'a>(node: Node<'a>) -> bool {
     match node.kind() {
         Kind::ReturnStatement | Kind::ThrowStatement | Kind::BreakStatement | Kind::ContinueStatement | Kind::GotoStatement => true,
         Kind::YieldStatement => node.has(Kind::KwBreak),
@@ -341,7 +341,7 @@ pub fn never_completes(node: Node) -> bool {
     }
 }
 
-fn redundant_else(ctx: &mut Ctx, node: Node) {
+fn redundant_else<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(owner) = node.parent() else { return };
     let keyword = node.find(Kind::KwElse).unwrap_or(node);
     // An `else` without statements does nothing; a comment in it still deserves a manual look.
@@ -373,9 +373,9 @@ fn redundant_else(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("RedundantIfElseBlock", keyword, "The branches above already leave, so `else` is not needed", Safety::Safe, edits);
 }
 
-fn single_return(node: Node) -> Option<Node> {
+fn single_return<'a>(node: Node<'a>) -> Option<Node<'a>> {
     let inner = if node.is(Kind::Block) {
-        let statements: Vec<Node> = node.named().collect();
+        let statements: Vec<Node<'a>> = node.named().collect();
         match statements[..] {
             [s] => s,
             _ => return None,
@@ -386,7 +386,7 @@ fn single_return(node: Node) -> Option<Node> {
     inner.expr().filter(|_| inner.is_any(&[Kind::ReturnStatement, Kind::ThrowStatement]))
 }
 
-fn if_to_return(ctx: &mut Ctx, node: Node) {
+fn if_to_return<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.parent_kind() == Kind::ElseClause {
         return;
     }
@@ -409,7 +409,7 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
     if b.parent_kind() == Kind::ThrowStatement || throws && node.child(Field::Alternative).is_some() {
         return;
     }
-    let simple = |n: Node| {
+    let simple = |n: Node<'a>| {
         let range_index = n.is(Kind::ElementAccessExpression) && n.walk().any(|d| d.is(Kind::RangeExpression));
         !n.is_any(&[
             Kind::ConditionalExpression,
@@ -421,7 +421,7 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
         ]) && (!n.is(Kind::ElementAccessExpression) || range_index)
             && n.is_single_line()
     };
-    let out_declaration = |n: Node| n.ancestors().take_while(|a| *a != condition).any(|a| a.is(Kind::Argument) && a.modifiers().any(|m| m.text() == "out"));
+    let out_declaration = |n: Node<'a>| n.ancestors().take_while(|a| *a != condition).any(|a| a.is(Kind::Argument) && a.modifiers().any(|m| m.text() == "out"));
     let declares = condition.walk().any(|n| ctx.model.declared(n).is_some_and(|l| l.kind != LocalKind::LambdaParameter) && !out_declaration(n));
     let escapes = condition
         .walk()
@@ -464,7 +464,7 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
 }
 
 /// The compiler would compute the surrounding expression from the constant and reject an overflow.
-pub fn may_fold(ctx: &Ctx, name: Node) -> bool {
+pub fn may_fold<'a>(ctx: &Ctx<'a, '_>, name: Node<'a>) -> bool {
     let whole = cslint_lint::usage::access_expression(name).outer_paren();
     let Some(parent) = whole.parent().filter(|_| ctx.model.ty(name).is_numeric()) else { return false };
     match parent.kind() {
@@ -484,7 +484,7 @@ pub fn may_fold(ctx: &Ctx, name: Node) -> bool {
     }
 }
 
-fn local_constant(ctx: &mut Ctx, node: Node) {
+fn local_constant<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(local) = ctx.model.declared(node).filter(|l| l.kind == LocalKind::Local) else { return };
     let Some(declaration) = node.parent().filter(|d| d.parent_kind() == Kind::LocalDeclarationStatement) else { return };
     let (Some(value), Some(name), Some(ty)) = (node.child(Field::Value), node.name(), declaration.ty()) else { return };
@@ -506,7 +506,7 @@ fn local_constant(ctx: &mut Ctx, node: Node) {
     }
     if read {
         // `const var` is not allowed.
-        let keyword = if ty.is(Kind::ImplicitType) { format!("const {}", local.ty.bare().display()) } else { format!("const {}", ty.text()) };
+        let keyword = if ty.is(Kind::ImplicitType) { format!("const {}", local.ty.bare(ctx.project.world).display()) } else { format!("const {}", ty.text()) };
         ctx.report_fix(
             "ConvertToConstant.Local",
             name,
@@ -517,7 +517,7 @@ fn local_constant(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn reference_comparison(ctx: &mut Ctx, node: Node) {
+fn reference_comparison<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r), Some(op)) = (node.left(), node.right(), node.operator()) else { return };
     if !matches!(op.text(), "==" | "!=") || ctx.model.member(node).is_some() {
         return;
@@ -537,7 +537,7 @@ fn reference_comparison(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn to_string(ctx: &mut Ctx, node: Node) {
+fn to_string<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name)) = (callee.expr(), callee.name()) else { return };
     if name.text() != "ToString" || node.args().next().is_some() || receiver.is(Kind::Base) || node.outer_paren() != node {

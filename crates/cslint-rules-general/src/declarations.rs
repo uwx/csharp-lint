@@ -14,12 +14,12 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["EmptyNamespace"], kinds: &[Kind::NamespaceDeclaration], run: empty_namespace },
 ];
 
-fn is_empty_body(node: Node) -> bool {
+fn is_empty_body<'a>(node: Node<'a>) -> bool {
     node.body().is_some_and(|b| b.is(Kind::Block) && b.named().next().is_none() && !b.has_comments())
 }
 
 /// `record R();` says no more than `record R;`.
-fn empty_parameters(ctx: &mut Ctx, node: Node) {
+fn empty_parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(list) = node.find(Kind::ParameterList).filter(|l| l.named().next().is_none()) else { return };
     let base_arguments = node.descendants().any(|n| n.is(Kind::PrimaryConstructorBaseType) && n.args().next().is_some());
     let other = ctx
@@ -31,7 +31,7 @@ fn empty_parameters(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn empty_constructor(ctx: &mut Ctx, node: Node) {
+fn empty_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(member) = ctx.model.member_at(node) else { return };
     let bare = is_empty_body(node)
         && node.params().next().is_none()
@@ -47,7 +47,7 @@ fn empty_constructor(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn base_call(ctx: &mut Ctx, node: Node) {
+fn base_call<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.has(Kind::Base) || node.args().next().is_some() {
         return;
     }
@@ -62,7 +62,7 @@ fn base_call(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn empty_finalizer(ctx: &mut Ctx, node: Node) {
+fn empty_finalizer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if is_empty_body(node) {
         for id in ["EmptyDestructor", "CA1821"] {
             let at = node.name().unwrap_or(node);
@@ -71,7 +71,7 @@ fn empty_finalizer(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn enum_int(ctx: &mut Ctx, node: Node) {
+fn enum_int<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(list) = node.find(Kind::BaseList) else { return };
     if list.first_named().is_some_and(|t| ctx.model.ty(t).is(Special::Int32)) {
         let start = list.prev_leaf().map_or(list.start(), Node::end);
@@ -79,7 +79,7 @@ fn enum_int(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn default_initializer(ctx: &mut Ctx, node: Node) {
+fn default_initializer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(field) = node.parent().and_then(Node::parent).filter(|p| p.is(Kind::FieldDeclaration)) else { return };
     let (Some(value), Some(member)) = (node.child(Field::Value), ctx.model.member_at(node)) else { return };
     // Struct field initializers run only with explicit constructors; removing them changes meaning.
@@ -117,7 +117,7 @@ fn default_initializer(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn empty_namespace(ctx: &mut Ctx, node: Node) {
+fn empty_namespace<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.body().is_some_and(|b| b.named().next().is_none() && !b.has_comments()) {
         ctx.report_fix("EmptyNamespace", node, "The namespace declares nothing", Safety::Safe, vec![delete(whole_lines(node))]);
     }

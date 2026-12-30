@@ -58,13 +58,13 @@ fn named_unused(name: &str) -> bool {
 }
 
 /// Every use of the variable passes it as an `out` argument.
-fn writes_only_through_out(ctx: &Ctx, local: LocalRef) -> bool {
+fn writes_only_through_out<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>) -> bool {
     let mut uses = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && !local.decl.contains(*n));
     uses.all(|(n, _)| n.outer_paren().parent().is_some_and(|p| p.is(Kind::Argument) && p.has_modifier("out")))
 }
 
 /// A write whose old and new value nobody looks at: `x = ...;`, `x++;` or `out x`.
-fn is_pure_write(node: Node) -> bool {
+fn is_pure_write<'a>(node: Node<'a>) -> bool {
     match access_of(node) {
         Access::Write if node.parent_kind() == Kind::Argument => true,
         Access::Write | Access::ReadWrite => node.parent().is_some_and(|p| p.parent_kind() == Kind::ExpressionStatement),
@@ -73,17 +73,17 @@ fn is_pure_write(node: Node) -> bool {
 }
 
 /// Removes a variable together with the constants assigned to it.
-fn without_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
+fn without_variable<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>) -> Vec<cslint_lint::Edit> {
     let declaration = local.decl.parent().filter(|d| d.find_all(Kind::VariableDeclarator).count() == 1).and_then(Node::parent);
-    let own = |s: Option<Node>, kind: Kind| s.filter(|s| s.is(kind) && s.parent_kind() == Kind::Block);
+    let own = |s: Option<Node<'a>>, kind: Kind| s.filter(|s| s.is(kind) && s.parent_kind() == Kind::Block);
     let Some(declaration) = own(declaration, Kind::LocalDeclarationStatement) else { return vec![] };
     let mentions = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && Some(*n) != local.decl.name());
-    let statements: Option<Vec<Node>> = mentions.map(|(n, _)| own(n.parent().and_then(Node::parent), Kind::ExpressionStatement)).collect();
+    let statements: Option<Vec<Node<'a>>> = mentions.map(|(n, _)| own(n.parent().and_then(Node::parent), Kind::ExpressionStatement)).collect();
     statements.map_or(vec![], |all| all.into_iter().chain([declaration]).map(|s| delete(whole_lines(s))).collect())
 }
 
 /// Turns every write to an unused local into a discard.
-fn discard_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
+fn discard_variable<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>) -> Vec<cslint_lint::Edit> {
     let Some(declaration) = local
         .decl
         .parent()
@@ -117,9 +117,9 @@ fn discard_variable(ctx: &Ctx, local: LocalRef) -> Vec<cslint_lint::Edit> {
     edits
 }
 
-fn variables(ctx: &mut Ctx, _: Node) {
-    let mut writes: FxHashMap<LocalRef, usize> = FxHashMap::default();
-    let mut reads: FxHashSet<LocalRef> = FxHashSet::default();
+fn variables<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
+    let mut writes: FxHashMap<LocalRef<'a>, usize> = FxHashMap::default();
+    let mut reads: FxHashSet<LocalRef<'a>> = FxHashSet::default();
     for (node, info) in ctx.model.nodes().filter(|(n, _)| n.is(Kind::Identifier)) {
         if let Sym::Local(l) = info.sym {
             if is_pure_write(node) {
@@ -129,7 +129,7 @@ fn variables(ctx: &mut Ctx, _: Node) {
             }
         }
     }
-    let mut unused: Vec<LocalRef> = ctx
+    let mut unused: Vec<LocalRef<'a>> = ctx
         .model
         .locals()
         .filter(|l| {
@@ -189,7 +189,7 @@ fn variables(ctx: &mut Ctx, _: Node) {
         }
         // The compiler stays quiet unless every assigned value is a constant.
         let converts = local.ty.is_value_type() && local.ty.special().keyword().is_none() && !local.ty.is_enum() && local.ty.nullable_underlying().is_none();
-        let constant = |e: Node| {
+        let constant = |e: Node<'a>| {
             let plain = e.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression])
                 && converts
                 && e.args().next().is_none()
@@ -218,7 +218,7 @@ fn variables(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn local_functions(ctx: &mut Ctx, node: Node) {
+fn local_functions<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let used: FxHashSet<_> = ctx
         .model
         .nodes()
@@ -236,7 +236,7 @@ fn local_functions(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn labels(ctx: &mut Ctx, node: Node) {
+fn labels<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     let Some(function) = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::CompilationUnit)) else {
         return;
@@ -250,7 +250,7 @@ fn labels(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn usings(ctx: &mut Ctx, node: Node) {
+fn usings<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // Unresolved names or crefs could come from any import, so stay silent when the file has some.
     let unresolved = ctx.model.nodes().any(|(n, i)| {
         i.sym == Sym::None
@@ -337,7 +337,7 @@ fn usings(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn duplicate_usings(ctx: &mut Ctx, node: Node) {
+fn duplicate_usings<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let mut found = Vec::new();
     for scope in ctx.project.scopes_of(node.file()) {
         let mut seen: Vec<&str> = Vec::new();
@@ -352,16 +352,16 @@ fn duplicate_usings(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn localizable_attr(attrs: &[Attr]) -> Option<bool> {
+fn localizable_attr<'a>(attrs: &[Attr<'a>]) -> Option<bool> {
     let attr = attrs.iter().find(|a| a.is("LocalizableAttribute"))?;
     Some(attr.const_arg(0).and_then(Const::as_bool).unwrap_or(true))
 }
 
-fn localizable_member(m: MemberRef) -> Option<bool> {
+fn localizable_member<'a>(m: MemberRef<'a>) -> Option<bool> {
     localizable_attr(m.attributes()).or_else(|| localizable_attr(m.container.attributes()))
 }
 
-fn external_localizable(m: MemberRef, param: &cslint_lint::semantic::symbol::Param) -> bool {
+fn external_localizable<'a>(m: MemberRef<'a>, param: &cslint_lint::semantic::symbol::Param<'a>) -> bool {
     if m.is_source() || !param.ty.is_string() {
         return false;
     }
@@ -371,7 +371,7 @@ fn external_localizable(m: MemberRef, param: &cslint_lint::semantic::symbol::Par
     m.attribute("ConditionalAttribute").is_none() && matches!(param.name, "text" | "message" | "caption")
 }
 
-fn report_localizable_literal(ctx: &mut Ctx, expr: Node) {
+fn report_localizable_literal<'a>(ctx: &mut Ctx<'a, '_>, expr: Node<'a>) {
     let expr = expr.unparen();
     if !expr.is(Kind::StringLiteral) || expr.text().starts_with('@') || expr.text().starts_with('$') {
         return;
@@ -405,7 +405,7 @@ fn has_resx(dir: &Path, depth: usize) -> bool {
     false
 }
 
-fn project_localizable(project: &'static Project) -> bool {
+fn project_localizable<'a>(project: &Project<'a>) -> bool {
     static CACHE: LazyLock<Mutex<FxHashMap<PathBuf, bool>>> = LazyLock::new(|| Mutex::new(FxHashMap::default()));
     let key = project.info.path.clone().unwrap_or_else(|| project.info.dir.clone());
     if let Some(value) = CACHE.lock().ok().and_then(|c| c.get(&key).copied()) {
@@ -423,7 +423,7 @@ fn project_localizable(project: &'static Project) -> bool {
     localizable
 }
 
-fn localizable_element(ctx: &mut Ctx, node: Node) {
+fn localizable_element<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.is(Kind::AssignmentExpression) {
         if node.op() != "=" {
             return;
@@ -456,7 +456,7 @@ fn localizable_element(ctx: &mut Ctx, node: Node) {
 }
 
 /// The doc comment block directly before a declaration, if any.
-fn doc_block(ctx: &Ctx, decl: Node) -> Option<(u32, u32)> {
+fn doc_block<'a>(ctx: &Ctx<'a, '_>, decl: Node<'a>) -> Option<(u32, u32)> {
     if !std::ptr::eq(decl.file(), ctx.file) {
         return None;
     }
@@ -481,14 +481,14 @@ fn doc_block(ctx: &Ctx, decl: Node) -> Option<(u32, u32)> {
     Some((first?, last_end?))
 }
 
-fn documented_member(ctx: &Ctx, m: MemberRef) -> bool {
+fn documented_member<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     if !m.is_source() {
         return true;
     }
     m.decl.is_some_and(|d| doc_block(ctx, d).is_some())
 }
 
-fn matching_base_constructors(ctx: &Ctx, m: MemberRef) -> Vec<MemberRef> {
+fn matching_base_constructors<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> Vec<MemberRef<'a>> {
     let mut out = Vec::new();
     let Some(base) = m.container.base() else { return out };
     for ty in ctx.project.base_chain(base) {
@@ -509,7 +509,7 @@ fn matching_base_constructors(ctx: &Ctx, m: MemberRef) -> Vec<MemberRef> {
     out
 }
 
-fn inheritdoc_consider_usage(ctx: &mut Ctx, node: Node) {
+fn inheritdoc_consider_usage<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if ctx.file.generated {
         return;
     }
@@ -519,12 +519,12 @@ fn inheritdoc_consider_usage(ctx: &mut Ctx, node: Node) {
     if text.contains("<inheritdoc") {
         return;
     }
-    let candidates: Vec<MemberRef> = if m.kind == MemberKind::Constructor {
+    let candidates: Vec<MemberRef<'a>> = if m.kind == MemberKind::Constructor {
         matching_base_constructors(ctx, m)
     } else {
         ctx.project.overridden(m).map(|f| f.member).into_iter().chain(ctx.project.implemented(m).into_iter().map(|f| f.member)).collect()
     };
-    let documented: Vec<MemberRef> = candidates.into_iter().filter(|c| documented_member(ctx, c)).collect();
+    let documented: Vec<MemberRef<'a>> = candidates.into_iter().filter(|c| documented_member(ctx, c)).collect();
     if documented.is_empty() {
         return;
     }
@@ -545,15 +545,15 @@ fn internal_or_private(access: SymAccess) -> bool {
     matches!(access, SymAccess::Private | SymAccess::ProtectedAndInternal | SymAccess::Internal)
 }
 
-fn documented_here(ctx: &Ctx, decl: Node) -> bool {
+fn documented_here<'a>(ctx: &Ctx<'a, '_>, decl: Node<'a>) -> bool {
     cslint_rules_base::compiler::has_doc_comment(ctx, decl)
 }
 
-fn internal_private_documented(ctx: &mut Ctx, node: Node) {
+fn internal_private_documented<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.info.documentation || ctx.file.generated {
         return;
     }
-    let (at, decl, visible): (Node, Node, bool) = if node.is(Kind::VariableDeclarator) {
+    let (at, decl, visible): (Node<'a>, Node<'a>, bool) = if node.is(Kind::VariableDeclarator) {
         let Some(parent) = node
             .parent()
             .filter(|p| p.is_any(&[Kind::FieldDeclaration, Kind::EventFieldDeclaration]))

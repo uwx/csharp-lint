@@ -30,7 +30,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CS9204", "CS9268"], kinds: &[Kind::CompilationUnit], run: experimental_usage },
 ];
 
-fn members(ctx: &mut Ctx, node: Node) {
+fn members<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     for m in t.members().all.iter().copied().filter(|m| m.decl.is_some_and(|d| node.contains(d) && d != node) && !m.flags.has(Flags::SYNTHESIZED)) {
         if m.is_override()
@@ -83,11 +83,11 @@ fn members(ctx: &mut Ctx, node: Node) {
 }
 
 /// `GetHashCode` over the instance fields.
-fn equality_hash(ctx: &Ctx, node: Node, t: TypeRef) -> Vec<cslint_lint::Edit> {
+fn equality_hash<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, t: TypeRef<'a>) -> Vec<cslint_lint::Edit> {
     if t.flags.has(Flags::REF_LIKE) {
         return vec![];
     }
-    let fields: Vec<MemberRef> =
+    let fields: Vec<MemberRef<'a>> =
         t.members().all.iter().copied().filter(|m| m.is_field() && !m.is_static() && !m.is_const() && !m.flags.has(Flags::SYNTHESIZED)).collect();
     let method = if fields.is_empty() {
         "public override int GetHashCode() => 0;".to_string()
@@ -108,7 +108,7 @@ fn equality_hash(ctx: &Ctx, node: Node, t: TypeRef) -> Vec<cslint_lint::Edit> {
 }
 
 /// `Equals(object)` that compares with `==`.
-fn equality_equals(ctx: &Ctx, node: Node, t: TypeRef, name: Node) -> Vec<cslint_lint::Edit> {
+fn equality_equals<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, t: TypeRef<'a>, name: Node<'a>) -> Vec<cslint_lint::Edit> {
     if t.flags.has(Flags::REF_LIKE) {
         return vec![];
     }
@@ -118,7 +118,7 @@ fn equality_equals(ctx: &Ctx, node: Node, t: TypeRef, name: Node) -> Vec<cslint_
     super::edits::new_members(ctx, node, &[method])
 }
 
-fn ambiguous_override(ctx: &mut Ctx, m: MemberRef) {
+fn ambiguous_override<'a>(ctx: &mut Ctx<'a, '_>, m: MemberRef<'a>) {
     let tfm = &ctx.project.info.target_framework;
     let old = tfm.starts_with("net2") || tfm.starts_with("net3") || tfm.starts_with("net4") || tfm.starts_with("netstandard");
     if !old {
@@ -126,8 +126,8 @@ fn ambiguous_override(ctx: &mut Ctx, m: MemberRef) {
     }
     let Some(base) = ctx.project.overridden(m) else { return };
     let Some(def) = base.owner.def() else { return };
-    let mut_ok = |q: &cslint_lint::semantic::symbol::Param| q.flags.has(Flags::OUT) || q.flags.has(Flags::REF) || q.flags.has(Flags::IN);
-    let signature = |q: &cslint_lint::semantic::symbol::Param| base.map(q.ty);
+    let mut_ok = |q: &cslint_lint::semantic::symbol::Param<'a>| q.flags.has(Flags::OUT) || q.flags.has(Flags::REF) || q.flags.has(Flags::IN);
+    let signature = |q: &cslint_lint::semantic::symbol::Param<'a>| base.map(q.ty);
     let first = def.members().named(m.name).iter().copied().find(|q| {
         q.kind == MemberKind::Method
             && q.type_params.len() == m.type_params.len()
@@ -154,7 +154,7 @@ fn ambiguous_override(ctx: &mut Ctx, m: MemberRef) {
     }
 }
 
-fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
+fn hiding<'a>(ctx: &mut Ctx<'a, '_>, t: TypeRef<'a>, m: MemberRef<'a>) {
     let special = matches!(m.kind, MemberKind::Constructor | MemberKind::Destructor) || m.name.starts_with("op_") || m.explicit_interface.is_some();
     let Some(name) = m.decl.and_then(Node::name).filter(|_| !special && !m.name.starts_with('.')) else { return };
     let finalizer = m.kind == MemberKind::Method && m.name == "Finalize" && m.params.is_empty() && m.ty.is_void() && m.type_params.is_empty();
@@ -164,7 +164,7 @@ fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
     }
     if m.is_override() {
         ambiguous_override(ctx, m);
-        let obsolete = |x: MemberRef| x.attribute("ObsoleteAttribute").is_some();
+        let obsolete = |x: MemberRef<'a>| x.attribute("ObsoleteAttribute").is_some();
         if !obsolete(m) && ctx.project.overridden(m).is_some_and(|b| obsolete(b.member)) {
             let edits =
                 m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file)).map(|d| super::edits::with_attribute(ctx, d, "System", "Obsolete")).unwrap_or_default();
@@ -172,7 +172,7 @@ fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
         }
         return;
     }
-    let bases: Vec<Ty> = if t.is_interface() { ctx.project.all_interfaces(t.self_ty()) } else { ctx.project.base_of(t.self_ty()).into_iter().collect() };
+    let bases: Vec<Ty<'a>> = if t.is_interface() { ctx.project.all_interfaces(t.self_ty()) } else { ctx.project.base_of(t.self_ty()).into_iter().collect() };
     // An unresolved base type could declare anything.
     if bases.iter().any(|b| b.has_error()) {
         return;
@@ -207,7 +207,7 @@ fn hiding(ctx: &mut Ctx, t: TypeRef, m: MemberRef) {
     }
 }
 
-fn extern_missing_attribute(ctx: &mut Ctx, node: Node) {
+fn extern_missing_attribute<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.flags.has(Flags::EXTERN)) else { return };
     if m.attributes().is_empty() {
         if let Some(name) = node.name() {
@@ -216,7 +216,7 @@ fn extern_missing_attribute(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn unused_fields(ctx: &mut Ctx, node: Node) {
+fn unused_fields<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let u = ctx.usage.member(m);
     if m.kind == MemberKind::Event {
@@ -245,7 +245,7 @@ fn unused_fields(ctx: &mut Ctx, node: Node) {
             ctx.report("CS0169", name, format!("`{}` is never used", m.name));
         } else if m.container.decls.get().is_some_and(|d| d.len() == 1) {
             // Storing the result of a computation may be the point; only constants are clearly pointless.
-            let constant = |v: Option<Node>| v.is_some_and(|v| ctx.model.constant(v).is_some());
+            let constant = |v: Option<Node<'a>>| v.is_some_and(|v| ctx.model.constant(v).is_some());
             let pointless = value.is_none_or(|v| constant(Some(v)))
                 && ctx.model.nodes().filter(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Member(m)).all(|(n, _)| {
                     let whole = access_expression(n);
@@ -265,14 +265,14 @@ fn unused_fields(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn unreachable(ctx: &mut Ctx, node: Node) {
+fn unreachable<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let owned = node.parent().is_some_and(|p| p.kind().is_function_boundary() || p.kind().is_member_declaration() || p.is(Kind::AccessorDeclaration));
     if owned {
         completes(ctx, node);
     }
 }
 
-fn dead_code(ctx: &mut Ctx, node: Node) {
+fn dead_code<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let mut first = node;
     while first.is(Kind::Block) {
         let Some(inner) = first.first_named() else { return };
@@ -281,7 +281,7 @@ fn dead_code(ctx: &mut Ctx, node: Node) {
     ctx.report("CS0162", first.first_leaf(), "Control never gets here");
 }
 
-fn sequence(ctx: &mut Ctx, statements: impl Iterator<Item = Node>) -> bool {
+fn sequence<'a>(ctx: &mut Ctx<'a, '_>, statements: impl Iterator<Item = Node<'a>>) -> bool {
     let (mut reachable, mut reported) = (true, false);
     for s in statements {
         if s.is(Kind::LocalFunctionStatement) {
@@ -302,8 +302,8 @@ fn sequence(ctx: &mut Ctx, statements: impl Iterator<Item = Node>) -> bool {
 }
 
 /// Whether control can reach the end of the statement. Reports code that cannot run on the way.
-fn completes(ctx: &mut Ctx, node: Node) -> bool {
-    let known = |c: Option<Node>| c.and_then(|c| ctx.model.constant(c)).and_then(|c| if let Const::Bool(b) = c { Some(*b) } else { None });
+fn completes<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) -> bool {
+    let known = |c: Option<Node<'a>>| c.and_then(|c| ctx.model.constant(c)).and_then(|c| if let Const::Bool(b) = c { Some(*b) } else { None });
     let leaves = |kind: Kind| {
         node.walk_same_function()
             .any(|n| n.is(kind) && n.ancestors().find(|a| a.kind().is_loop() || kind == Kind::BreakStatement && a.is(Kind::SwitchStatement)) == Some(node))
@@ -314,7 +314,7 @@ fn completes(ctx: &mut Ctx, node: Node) -> bool {
         Kind::Block => sequence(ctx, node.named()),
         Kind::IfStatement => {
             let condition = known(node.condition());
-            let mut branch = |body: Option<Node>, dead: bool| match body {
+            let mut branch = |body: Option<Node<'a>>, dead: bool| match body {
                 Some(b) if dead => {
                     dead_code(ctx, b);
                     false
@@ -353,7 +353,7 @@ fn completes(ctx: &mut Ctx, node: Node) -> bool {
         }
         Kind::SwitchStatement => {
             let breaks = leaves(Kind::BreakStatement);
-            let sections: Vec<Node> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
+            let sections: Vec<Node<'a>> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
             let default = sections.iter().any(|s| s.has(Kind::DefaultLabel));
             for s in sections {
                 sequence(ctx, s.named().filter(|n| n.kind().is_statement()));
@@ -379,12 +379,12 @@ fn completes(ctx: &mut Ctx, node: Node) -> bool {
 }
 
 /// Names that refer to the member, without its declaration.
-pub fn explicit_uses(ctx: &Ctx, m: MemberRef) -> Vec<Node> {
+pub fn explicit_uses<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> Vec<Node<'a>> {
     let own = m.decl.and_then(Node::name);
     ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Member(m) && n.is(Kind::Identifier) && Some(*n) != own).map(|(n, _)| n).collect()
 }
 
-fn volatile_ref(ctx: &mut Ctx, node: Node) {
+fn volatile_ref<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !(node.has_modifier("ref") || node.has_modifier("out")) {
         return;
     }
@@ -403,7 +403,7 @@ fn volatile_ref(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn comparisons(ctx: &mut Ctx, node: Node) {
+fn comparisons<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.is(Kind::BinaryExpression) {
         let target = node.ty().or_else(|| node.right()).or_else(|| node.child(Field::Pattern).filter(|p| p.is(Kind::TypePattern)).and_then(Node::first_named));
         let (Some(e), Some(target)) = (node.expr().or_else(|| node.left()), target) else { return };
@@ -432,15 +432,15 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
         return;
     }
     let (lt, rt) = (ctx.model.ty(l), ctx.model.ty(r));
-    let null = |n: Node| n.unparen().is(Kind::NullLiteral);
-    let plain_value = |t: Ty| t.is_known() && (t.is_numeric() || t.is_bool() || t.is_enum()) && t.nullable_underlying().is_none();
+    let null = |n: Node<'a>| n.unparen().is(Kind::NullLiteral);
+    let plain_value = |t: Ty<'a>| t.is_known() && (t.is_numeric() || t.is_bool() || t.is_enum()) && t.nullable_underlying().is_none();
     if equality && (null(r) && plain_value(lt) || null(l) && plain_value(rt)) {
         ctx.report("CS0472", node, "A plain value is never null, so the result never changes");
         return;
     }
     if equality && !null(l) && !null(r) {
-        let object = |t: Ty| t.is(Special::Object);
-        let compares = |t: Ty| t.is_string() || t.def().is_some_and(|d| d.is_class() && !d.members().named("op_Equality").is_empty());
+        let object = |t: Ty<'a>| t.is(Special::Object);
+        let compares = |t: Ty<'a>| t.is_string() || t.def().is_some_and(|d| d.is_class() && !d.members().named("op_Equality").is_empty());
         if object(lt) && compares(rt) {
             ctx.report("CS0252", node, "This compares references; cast the left side to compare values");
         } else if object(rt) && compares(lt) {
@@ -463,14 +463,14 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn assigned_condition(ctx: &mut Ctx, node: Node) {
+fn assigned_condition<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(c) = node.condition().filter(|c| c.is(Kind::AssignmentExpression) && c.op() == "=") else { return };
     if c.right().is_some_and(|r| ctx.model.constant(r).is_some()) && ctx.model.ty(c).is_bool() {
         ctx.report("CS0665", c, "This assigns a constant instead of comparing; did you mean `==`?");
     }
 }
 
-fn hidden_type_parameter(ctx: &mut Ctx, node: Node) {
+fn hidden_type_parameter<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     let Some(owner) = node.parent().and_then(Node::parent) else { return };
     let outer = owner
@@ -483,7 +483,7 @@ fn hidden_type_parameter(ctx: &mut Ctx, node: Node) {
     }
 }
 
-pub fn obsolete(attribute: Option<&'static Attr>) -> Option<bool> {
+pub fn obsolete<'a>(attribute: Option<&'a Attr<'a>>) -> Option<bool> {
     // A custom diagnostic id replaces the compiler's.
     if attribute?.named_arg("DiagnosticId").is_some() {
         return None;
@@ -493,14 +493,14 @@ pub fn obsolete(attribute: Option<&'static Attr>) -> Option<bool> {
     if matches!(args.get(1), Some(AttrValue::Const(Const::Bool(true)))) { None } else { Some(!args.is_empty()) }
 }
 
-fn whole_file(ctx: &mut Ctx, root: Node) {
+fn whole_file<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     for d in ctx.file.directives.iter().filter(|d| d.kind == DirectiveKind::Warning && d.active) {
         let text = ctx.file.slice(d.start..d.end);
         let message = text.trim_start_matches(['#', ' ', '\t']).trim_start_matches("warning").trim();
         let start = d.start + (message.as_ptr() as usize - text.as_ptr() as usize) as u32;
         ctx.report("CS1030", start..start + message.len() as u32, message.to_string());
     }
-    let old = |t: TypeRef| std::iter::successors(Some(t), |t| t.container).any(|t| t.attribute("ObsoleteAttribute").is_some());
+    let old = |t: TypeRef<'a>| std::iter::successors(Some(t), |t| t.container).any(|t| t.attribute("ObsoleteAttribute").is_some());
     let mut found = Vec::new();
     for (n, info) in ctx.model.nodes() {
         let creation = n.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression, Kind::ConstructorInitializer]);
@@ -538,12 +538,12 @@ fn whole_file(ctx: &mut Ctx, root: Node) {
     }
 }
 
-pub fn has_doc_comment(ctx: &Ctx, declaration: Node) -> bool {
+pub fn has_doc_comment<'a>(ctx: &Ctx<'a, '_>, declaration: Node<'a>) -> bool {
     let from = declaration.prev_leaf().map_or(0, Node::end);
     ctx.file.comments_in(from..declaration.start()).any(|c| c.doc)
 }
 
-fn undocumented(ctx: &mut Ctx, root: Node) {
+fn undocumented<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     for n in root.walk() {
         let holder = if n.is(Kind::VariableDeclarator) { n.parent().and_then(Node::parent) } else { Some(n) };
         let (visible, documented) = if let Some(t) = ctx.model.type_at(n).filter(|_| n.kind().is_type_declaration()) {
@@ -576,8 +576,8 @@ fn undocumented(ctx: &mut Ctx, root: Node) {
 }
 
 /// Use of an `[Experimental]` symbol without a usable diagnostic id.
-fn experimental_usage(ctx: &mut Ctx, _: Node) {
-    let marked = |a: &Attr| a.is("System.Diagnostics.CodeAnalysis.ExperimentalAttribute");
+fn experimental_usage<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
+    let marked = |a: &Attr<'a>| a.is("System.Diagnostics.CodeAnalysis.ExperimentalAttribute");
     let mut found = Vec::new();
     for (n, info) in ctx.model.nodes() {
         let creation = n.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression, Kind::ConstructorInitializer]);

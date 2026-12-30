@@ -7,7 +7,7 @@ use cslint_rules_base::statements::whole_lines;
 pub const CHECKS: &[Check] = &[Check { ids: &["InvertIf"], kinds: &[Kind::IfStatement], run: invert_if }];
 
 /// What leaves the surrounding function or loop when nothing follows `statement`.
-fn exit_after(statement: Node) -> Option<&'static str> {
+fn exit_after<'a>(statement: Node<'a>) -> Option<&'static str> {
     let mut at = statement;
     loop {
         let parent = at.parent()?;
@@ -30,16 +30,16 @@ fn exit_after(statement: Node) -> Option<&'static str> {
     }
 }
 
-fn invert_if(ctx: &mut Ctx, node: Node) {
+fn invert_if<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(then), Some(condition), Some(block)) = (node.child(Field::Consequence), node.condition(), node.parent().filter(|p| p.is(Kind::Block))) else {
         return;
     };
     if node.child(Field::Alternative).is_some() {
         return;
     }
-    let statements: Vec<Node> = if then.is(Kind::Block) { then.named().collect() } else { vec![then] };
+    let statements: Vec<Node<'a>> = if then.is(Kind::Block) { then.named().collect() } else { vec![then] };
     // A guard with one simple statement is as flat as it gets.
-    let compound = |n: Node| {
+    let compound = |n: Node<'a>| {
         n.kind().is_loop()
             || n.is_any(&[
                 Kind::IfStatement,
@@ -72,7 +72,7 @@ fn flatten(ctx: &Ctx, node: Node, block: Node, then: Node, condition: Node, stat
     let (open, close) = (then.find(Kind::LBrace)?, then.find(Kind::RBrace)?);
     let file = ctx.file;
     // Moving lines requires braces on lines of their own and no text whose content depends on indentation.
-    let own_line = |n: Node| file.slice(file.line_range(n.line())).trim() == n.text();
+    let own_line = |n: Node<'a>| file.slice(file.line_range(n.line())).trim() == n.text();
     let multiline = then.walk().any(|n| (n.kind().is_string_literal() || n.is(Kind::InterpolatedStringExpression)) && !n.is_single_line());
     if !direct || !own_line(open) || !own_line(close) || multiline || !condition.is_single_line() {
         return None;
@@ -109,7 +109,7 @@ fn flatten(ctx: &Ctx, node: Node, block: Node, then: Node, condition: Node, stat
 }
 
 /// The opposite of a condition, as source text.
-pub fn negate(ctx: &Ctx, condition: Node) -> String {
+pub fn negate<'a>(ctx: &Ctx<'a, '_>, condition: Node<'a>) -> String {
     let c = condition.unparen();
     let swapped = |op: &str| {
         let (l, r) = (c.left()?, c.right()?);

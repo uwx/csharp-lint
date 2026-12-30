@@ -52,9 +52,9 @@ enum Gap {
 
 const PLAIN: &str = "";
 
-fn spaces(ctx: &mut Ctx, node: Node) {
+fn spaces<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let mut found: Vec<(&'static str, Range<u32>, Edit)> = Vec::new();
-    let mut last: Option<Node> = None;
+    let mut last: Option<Node<'a>> = None;
     for b in node.leaves() {
         let Some(a) = last.replace(b) else { continue };
         let between = a.end()..b.start();
@@ -92,7 +92,7 @@ fn spaces(ctx: &mut Ctx, node: Node) {
 }
 
 /// `F(1);// x`
-fn trailing_comment(a: Node, text: &str, found: &mut Vec<(&'static str, Range<u32>, Edit)>) {
+fn trailing_comment<'a>(a: Node<'a>, text: &str, found: &mut Vec<(&'static str, Range<u32>, Edit)>) {
     let gap = text.len() - text.trim_start_matches(' ').len();
     if !text[gap..].starts_with('/') || a.end() == 0 {
         return;
@@ -105,19 +105,19 @@ fn trailing_comment(a: Node, text: &str, found: &mut Vec<(&'static str, Range<u3
     }
 }
 
-fn inside_interpolated_text(a: Node, b: Node) -> bool {
+fn inside_interpolated_text<'a>(a: Node<'a>, b: Node<'a>) -> bool {
     let text = [Kind::StringContent, Kind::InterpolatedStart, Kind::InterpolatedEnd, Kind::InterpolationFormat, Kind::InterpolationAlignment];
-    let part = |n: Node| n.is_any(&text) || n.parent().is_some_and(|p| p.is_any(&[Kind::InterpolationFormat, Kind::InterpolationAlignment]));
+    let part = |n: Node<'a>| n.is_any(&text) || n.parent().is_some_and(|p| p.is_any(&[Kind::InterpolationFormat, Kind::InterpolationAlignment]));
     part(a) || part(b)
 }
 
 /// A line break belongs here, which [`lines`] and others report.
-fn broken_later(a: Node, b: Node) -> bool {
+fn broken_later<'a>(a: Node<'a>, b: Node<'a>) -> bool {
     // Bodies of accessors and functions inside expressions may stay on one line.
-    let inline = |p: Node| p.is(Kind::Block) && p.is_single_line() && is_inline_owner(p);
+    let inline = |p: Node<'a>| p.is(Kind::Block) && p.is_single_line() && is_inline_owner(p);
     let kinds = [Kind::Block, Kind::DeclarationList, Kind::SwitchStatement, Kind::SwitchExpression, Kind::EnumDeclaration];
-    let block = |n: Node| n.parent().is_some_and(|p| !inline(p) && p.is_any(&kinds));
-    let brace = |n: Node| n.is_any(&[Kind::LBrace, Kind::RBrace]) && block(n);
+    let block = |n: Node<'a>| n.parent().is_some_and(|p| !inline(p) && p.is_any(&kinds));
+    let brace = |n: Node<'a>| n.is_any(&[Kind::LBrace, Kind::RBrace]) && block(n);
     if brace(a) && !b.is(Kind::KwWhile) || brace(b) {
         return true;
     }
@@ -126,16 +126,16 @@ fn broken_later(a: Node, b: Node) -> bool {
     keyword || statement_end || a.is(Kind::Colon) && a.parent().is_some_and(|p| p.is(Kind::LabeledStatement))
 }
 
-fn is_inline_owner(block: Node) -> bool {
+fn is_inline_owner<'a>(block: Node<'a>) -> bool {
     block.parent().is_some_and(|p| p.is_any(&[Kind::AccessorDeclaration, Kind::LambdaExpression, Kind::AnonymousMethodExpression]))
 }
 
-fn is_word(n: Node) -> bool {
+fn is_word<'a>(n: Node<'a>) -> bool {
     n.text().starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '@'))
 }
 
 /// Words that take their operand in parentheses without a space.
-fn is_call_like(a: Node) -> bool {
+fn is_call_like<'a>(a: Node<'a>) -> bool {
     a.is_any(&[Kind::KwTypeof, Kind::KwSizeof, Kind::KwNameof, Kind::KwDefault])
         || a.is_any(&[Kind::KwChecked, Kind::KwUnchecked]) && a.parent().is_some_and(|p| p.is(Kind::CheckedExpression))
         || a.text() == "nameof"
@@ -143,16 +143,16 @@ fn is_call_like(a: Node) -> bool {
 }
 
 /// Whether the token is a unary operator before its operand.
-fn is_prefix(a: Node) -> bool {
+fn is_prefix<'a>(a: Node<'a>) -> bool {
     a.parent().is_some_and(|p| p.is(Kind::PrefixUnaryExpression) && p.first_leaf() == a)
 }
 
-fn owner(n: Node) -> Kind {
+fn owner<'a>(n: Node<'a>) -> Kind {
     n.parent_kind()
 }
 
 /// What belongs between two tokens on one line, and the rule that says so.
-fn wanted(a: Node, b: Node) -> (Gap, &'static str) {
+fn wanted<'a>(a: Node<'a>, b: Node<'a>) -> (Gap, &'static str) {
     use Gap::{Either, Nothing, Space};
     let (ka, kb) = (a.kind(), b.kind());
     let (pa, pb) = (owner(a), owner(b));
@@ -181,7 +181,7 @@ fn wanted(a: Node, b: Node) -> (Gap, &'static str) {
             _ => (Space, "BadCommaSpaces"),
         };
     }
-    // Member access.
+    // Member<'a> access.
     let dots = |k: Kind| matches!(k, Kind::Dot | Kind::ColonColon | Kind::Arrow);
     if dots(ka)
         || dots(kb)
@@ -275,7 +275,7 @@ fn wanted(a: Node, b: Node) -> (Gap, &'static str) {
     if pa == Kind::OperatorDeclaration || pb == Kind::OperatorDeclaration || a.text() == "operator" {
         return if a.text() == "operator" { (Space, PLAIN) } else { (Either, PLAIN) };
     }
-    let symbol = |n: Node, p: Kind| {
+    let symbol = |n: Node<'a>, p: Kind| {
         let assigns =
             matches!(p, Kind::AssignmentExpression | Kind::VariableDeclarator | Kind::Parameter | Kind::AnonymousObjectMember | Kind::EnumMemberDeclaration)
                 || matches!(p, Kind::PropertyDeclaration | Kind::AttributeArgument | Kind::UsingDirective | Kind::LetClause)
@@ -283,7 +283,7 @@ fn wanted(a: Node, b: Node) -> (Gap, &'static str) {
         let operates = matches!(p, Kind::BinaryExpression | Kind::ConditionalExpression | Kind::RelationalPattern) || n.is(Kind::FatArrow);
         (n.is(Kind::FatArrow) || !is_word(n) && operates, assigns && !is_word(n) && !n.is(Kind::RParen))
     };
-    let punctuation = |n: Node| !is_word(n) && !n.is_any(&[Kind::RParen, Kind::RBracket, Kind::Gt, Kind::Question, Kind::RBrace]) || n.is(Kind::Gt);
+    let punctuation = |n: Node<'a>| !is_word(n) && !n.is_any(&[Kind::RParen, Kind::RBracket, Kind::Gt, Kind::Question, Kind::RBrace]) || n.is(Kind::Gt);
     for (n, p) in [(a, pa), (b, pb)] {
         // A type argument list may end with `>`, and literals are no operators.
         let literal = n.kind().is_literal() || n.is_any(&[Kind::StringContent, Kind::InterpolatedStart, Kind::InterpolatedEnd]);
@@ -309,11 +309,11 @@ fn wanted(a: Node, b: Node) -> (Gap, &'static str) {
 }
 
 /// `new int[1]`, where ReSharper accepts a space.
-fn sized(bracket: Node) -> bool {
+fn sized<'a>(bracket: Node<'a>) -> bool {
     bracket.parent().is_some_and(|r| r.first_named().is_some())
 }
 
-fn before_parenthesis(a: Node, b: Node, pa: Kind, pb: Kind) -> (Gap, &'static str) {
+fn before_parenthesis<'a>(a: Node<'a>, b: Node<'a>, pa: Kind, pb: Kind) -> (Gap, &'static str) {
     use Gap::{Either, Nothing, Space};
     if is_call_like(a) && pb != Kind::ParenthesizedExpression || a.text() == "nameof" {
         return (Nothing, "BadSpacesAfterKeyword");
@@ -367,15 +367,15 @@ fn before_parenthesis(a: Node, b: Node, pa: Kind, pb: Kind) -> (Gap, &'static st
     (Either, PLAIN)
 }
 
-fn option_covers(ctx: &Ctx, key: &str, what: &str) -> bool {
+fn option_covers<'a>(ctx: &Ctx<'a, '_>, key: &str, what: &str) -> bool {
     ctx.option(key).is_none_or(|v| v.split(',').map(str::trim).any(|v| v == "all" || v == "true" || v == what))
 }
 
 /// Statements and the braces of control statements get lines of their own.
-fn lines(ctx: &mut Ctx, node: Node) {
-    let same_line = |a: Node, b: Node| !ctx.file.slice(a.end()..b.start()).contains('\n');
+fn lines<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let same_line = |a: Node<'a>, b: Node<'a>| !ctx.file.slice(a.end()..b.start()).contains('\n');
     // The space between two tokens, or the start of the second.
-    let gap = |a: Node, b: Node| {
+    let gap = |a: Node<'a>, b: Node<'a>| {
         let space = ctx.file.slice(a.end()..b.start());
         let blank = space.len() - space.trim_end_matches([' ', '\t']).len();
         if blank == 0 { b.start()..b.start() + 1 } else { b.start() - blank as u32..b.start() }
@@ -397,15 +397,15 @@ fn lines(ctx: &mut Ctx, node: Node) {
     }
     if node.is(Kind::ConditionalExpression) {
         // Once the expression takes several lines, each branch gets its own.
-        let chained = |n: Node| n.parent().filter(|p| p.is(Kind::ConditionalExpression) && p.named().last() == Some(n));
+        let chained = |n: Node<'a>| n.parent().filter(|p| p.is(Kind::ConditionalExpression) && p.named().last() == Some(n));
         let mut top = node;
         while let Some(up) = chained(top) {
             top = up;
         }
-        let starts = |m: Node| m.prev_leaf().filter(|p| same_line(*p, m));
+        let starts = |m: Node<'a>| m.prev_leaf().filter(|p| same_line(*p, m));
         if let (Some(question), Some(colon)) = (node.find(Kind::Question), node.find(Kind::Colon)) {
             // One that already starts a line shows that the break was chosen by hand; it may end a line, too.
-            let ends = |m: Node| m.next_leaf().is_some_and(|n| !same_line(m, n));
+            let ends = |m: Node<'a>| m.next_leaf().is_some_and(|n| !same_line(m, n));
             let (before, after) = (starts(question), starts(colon));
             // The same goes for a chain that starts with `a ? b`.
             let short = top != node && top.find(Kind::Question).is_some_and(|q| starts(q).is_some());
@@ -416,7 +416,7 @@ fn lines(ctx: &mut Ctx, node: Node) {
         }
     }
     if node.is(Kind::SwitchSection) {
-        let statements: Vec<Node> = node.named().filter(|n| !n.is_any(&[Kind::CaseLabel, Kind::DefaultLabel])).collect();
+        let statements: Vec<Node<'a>> = node.named().filter(|n| !n.is_any(&[Kind::CaseLabel, Kind::DefaultLabel])).collect();
         // `case 1: a = 2; break;` may stay together.
         let ending = statements.last().is_some_and(|l| l.is(Kind::BreakStatement));
         let several = statements.len() > 1 + usize::from(ending);
@@ -447,7 +447,7 @@ fn lines(ctx: &mut Ctx, node: Node) {
                     Kind::UnsafeStatement,
                 ])
         });
-    let inner: Vec<Node> = node.named().filter(|n| n.start() > open.start()).collect();
+    let inner: Vec<Node<'a>> = node.named().filter(|n| n.start() > open.start()).collect();
     // Empty bodies of methods, too.
     let body = node.is(Kind::Block) && !is_inline_owner(node) && inner.is_empty();
     if control || body {

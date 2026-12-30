@@ -73,8 +73,8 @@ fn join(a: Reach, b: Reach) -> Reach {
 }
 
 /// A condition with one outcome.
-pub struct Certain {
-    pub node: Node,
+pub struct Certain<'a> {
+    pub node: Node<'a>,
     pub value: bool,
     /// Only the nullable annotations promise it.
     pub by_contract: bool,
@@ -102,9 +102,9 @@ pub enum Fact {
 }
 
 #[derive(Default)]
-pub struct Findings {
-    pub conditions: Vec<Certain>,
-    pub facts: Vec<(Fact, Node)>,
+pub struct Findings<'a> {
+    pub conditions: Vec<Certain<'a>>,
+    pub facts: Vec<(Fact, Node<'a>)>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -114,28 +114,28 @@ struct Outcomes {
     contract: Option<bool>,
 }
 
-struct Walk<'a> {
-    model: &'a Model,
-    index: &'a FxHashMap<LocalRef, usize>,
-    types: &'a [Ty],
+struct Walk<'a, 'b> {
+    model: &'b Model<'a>,
+    index: &'b FxHashMap<LocalRef<'a>, usize>,
+    types: &'b [Ty<'a>],
     breaks: Vec<Reach>,
     continues: Vec<Reach>,
     record: bool,
-    seen: FxHashMap<Node, Outcomes>,
-    facts: FxHashSet<(Fact, Node)>,
+    seen: FxHashMap<Node<'a>, Outcomes>,
+    facts: FxHashSet<(Fact, Node<'a>)>,
     /// The compiler does not track `null` here.
     unannotated: bool,
     /// Attributes of the method whose results are looked at.
-    promised: &'static [crate::semantic::symbol::Attr],
+    promised: &'b [crate::semantic::symbol::Attr<'a>],
     /// Generic variables that have been used in a way that a missing value does not survive.
     used: FxHashSet<usize>,
     /// Where the function ends, with the state it ends in.
-    exits: Vec<(Node, State)>,
+    exits: Vec<(Node<'a>, State)>,
 }
 
 /// Locals whose every access is visible in the function that declares them.
-fn followed(model: &Model) -> FxHashMap<LocalRef, Node> {
-    let mut owners: FxHashMap<LocalRef, Node> = FxHashMap::default();
+fn followed<'a>(model: &Model<'a>) -> FxHashMap<LocalRef<'a>, Node<'a>> {
+    let mut owners: FxHashMap<LocalRef<'a>, Node<'a>> = FxHashMap::default();
     for l in model.locals() {
         let plain = !matches!(l.kind, LocalKind::Const | LocalKind::Range | LocalKind::Value | LocalKind::BackingField | LocalKind::Fixed);
         if plain && !l.flags.any(Flags::REF | Flags::OUT | Flags::IN) {
@@ -165,8 +165,8 @@ fn followed(model: &Model) -> FxHashMap<LocalRef, Node> {
     owners
 }
 
-pub fn analyze(model: &Model, root: Node) -> Findings {
-    let mut functions: FxHashMap<Node, Vec<LocalRef>> = FxHashMap::default();
+pub fn analyze<'a>(model: &Model<'a>, root: Node<'a>) -> Findings<'a> {
+    let mut functions: FxHashMap<Node<'a>, Vec<LocalRef<'a>>> = FxHashMap::default();
     for (l, owner) in followed(model) {
         functions.entry(owner).or_default().push(l);
     }
@@ -184,7 +184,7 @@ pub fn analyze(model: &Model, root: Node) -> Findings {
         let mut locals = functions.remove(&function).unwrap_or_default();
         locals.sort_by_key(|l| l.decl.id());
         let index = locals.iter().enumerate().map(|(i, l)| (*l, i)).collect();
-        let types: Vec<Ty> = locals.iter().map(|l| l.ty).collect();
+        let types: Vec<Ty<'a>> = locals.iter().map(|l| l.ty).collect();
         let mut walk = Walk {
             model,
             index: &index,
@@ -201,7 +201,7 @@ pub fn analyze(model: &Model, root: Node) -> Findings {
         };
         let start = locals.iter().map(|l| annotated(model, function, l)).collect();
         walk.visit(body, Some(start));
-        let refused: Vec<Node> = walk.facts.iter().filter(|(f, _)| *f == Fact::NullArgument).map(|(_, n)| *n).collect();
+        let refused: Vec<Node<'a>> = walk.facts.iter().filter(|(f, _)| *f == Fact::NullArgument).map(|(_, n)| *n).collect();
         facts.extend(walk.facts.into_iter().filter(|(f, n)| *f != Fact::AlwaysNull || !refused.contains(n)));
         out.extend(walk.seen.into_iter().filter_map(|(node, o)| match (o.yes, o.no, o.contract) {
             (true, false, _) => Some(Certain { node, value: true, by_contract: false }),
@@ -212,23 +212,23 @@ pub fn analyze(model: &Model, root: Node) -> Findings {
     }
     out.sort_by_key(|c| c.node.id());
     // A part that decides the whole says enough.
-    let nodes: FxHashSet<Node> = out.iter().map(|c| c.node).collect();
+    let nodes: FxHashSet<Node<'a>> = out.iter().map(|c| c.node).collect();
     out.retain(|c| !is_composite(c.node) || !nodes.iter().any(|n| *n != c.node && c.node.contains(*n)));
     facts.sort_by_key(|(_, n)| n.id());
     Findings { conditions: out, facts }
 }
 
 /// Places where a function ends with `null` in `target` although `source` is not `null`.
-pub fn unset_outputs(model: &Model, function: Node, source: LocalRef, target: LocalRef) -> Vec<Node> {
+pub fn unset_outputs<'a>(model: &Model<'a>, function: Node<'a>, source: LocalRef<'a>, target: LocalRef<'a>) -> Vec<Node<'a>> {
     let Some(body) = function.body().or_else(|| function.find(Kind::ArrowExpressionClause)) else { return Vec::new() };
     if body.walk_same_function().any(|n| n.has_error() || n.is(Kind::GotoStatement)) {
         return Vec::new();
     }
-    let mut locals: Vec<LocalRef> = followed(model).into_iter().filter(|(_, owner)| *owner == function).map(|(l, _)| l).collect();
+    let mut locals: Vec<LocalRef<'a>> = followed(model).into_iter().filter(|(_, owner)| *owner == function).map(|(l, _)| l).collect();
     locals.retain(|l| *l != source && *l != target);
     locals.extend([source, target]);
-    let index: FxHashMap<LocalRef, usize> = locals.iter().enumerate().map(|(i, l)| (*l, i)).collect();
-    let types: Vec<Ty> = locals.iter().map(|l| l.ty).collect();
+    let index: FxHashMap<LocalRef<'a>, usize> = locals.iter().enumerate().map(|(i, l)| (*l, i)).collect();
+    let types: Vec<Ty<'a>> = locals.iter().map(|l| l.ty).collect();
     let (from, to) = (index[&source], index[&target]);
     let mut walk = Walk {
         model,
@@ -244,7 +244,7 @@ pub fn unset_outputs(model: &Model, function: Node, source: LocalRef, target: Lo
         used: FxHashSet::default(),
         exits: vec![],
     };
-    let starts = |l: &LocalRef| match l.ty.ann {
+    let starts = |l: &LocalRef<'a>| match l.ty.ann {
         _ if l.flags.has(Flags::OUT) => Value::Any,
         Ann::Nullable if l.is_parameter() => Value::Maybe,
         Ann::NotNull if l.is_parameter() && l.ty.is_reference_type() => Value::NotNull,
@@ -261,17 +261,17 @@ pub fn unset_outputs(model: &Model, function: Node, source: LocalRef, target: Lo
 }
 
 /// `[AllowNull] T value`
-fn allows_null(l: LocalRef) -> bool {
+fn allows_null<'a>(l: LocalRef<'a>) -> bool {
     l.is_parameter()
         && l.decl.find_all(Kind::AttributeList).any(|a| a.find_all(Kind::Attribute).any(|a| a.name().is_some_and(|n| n.text().contains("AllowNull"))))
 }
 
-fn is_composite(node: Node) -> bool {
+fn is_composite<'a>(node: Node<'a>) -> bool {
     node.is(Kind::PrefixUnaryExpression) || node.is(Kind::BinaryExpression) && matches!(node.op(), "&&" | "||")
 }
 
 /// `if (x == null) throw …;` protects against callers that ignore the annotations.
-fn is_guard(node: Node) -> bool {
+fn is_guard<'a>(node: Node<'a>) -> bool {
     let Some(branch) = node.ancestors().find(|a| a.kind().is_statement() || a.kind().is_function_boundary()) else { return false };
     let inside = branch.is(Kind::IfStatement) && branch.condition().is_some_and(|c| c.contains(node));
     let then = branch.child(Field::Consequence).and_then(|c| if c.is(Kind::Block) { c.first_named() } else { Some(c) });
@@ -279,7 +279,7 @@ fn is_guard(node: Node) -> bool {
 }
 
 /// The value goes somewhere, rather than being tested, replaced or dereferenced.
-fn is_plain_use(node: Node) -> bool {
+fn is_plain_use<'a>(node: Node<'a>) -> bool {
     let node = node.outer_paren();
     node.parent().is_some_and(|p| match p.kind() {
         Kind::BinaryExpression => p.op() == "+",
@@ -290,7 +290,7 @@ fn is_plain_use(node: Node) -> bool {
 }
 
 /// The value a variable starts with; a parameter may promise a range.
-fn annotated(model: &Model, function: Node, l: LocalRef) -> Value {
+fn annotated<'a>(model: &Model<'a>, function: Node<'a>, l: LocalRef<'a>) -> Value {
     let whole = initial(l.ty);
     let Value::Int(low, high, _) = whole else { return whole };
     let param = model.member_at(function).filter(|_| l.is_parameter()).and_then(|m| m.params.iter().find(|p| p.decl == Some(l.decl)));
@@ -301,7 +301,7 @@ fn annotated(model: &Model, function: Node, l: LocalRef) -> Value {
 }
 
 /// What every value of the type has in common.
-fn initial(ty: Ty) -> Value {
+fn initial<'a>(ty: Ty<'a>) -> Value {
     let (low, high) = match ty.special() {
         Special::SByte => (i128::from(i8::MIN), i128::from(i8::MAX)),
         Special::Byte => (0, i128::from(u8::MAX)),
@@ -318,7 +318,7 @@ fn initial(ty: Ty) -> Value {
 }
 
 /// What an unknown expression of the type evaluates to.
-fn of_type(ty: Ty) -> Value {
+fn of_type<'a>(ty: Ty<'a>) -> Value {
     let present = ty.def().is_some_and(|d| matches!(d.kind, TypeKind::Struct | TypeKind::Enum)) && ty.nullable_underlying().is_none();
     match initial(ty) {
         Value::Any if present && !ty.is_bool() => Value::NotNull,
@@ -327,7 +327,7 @@ fn of_type(ty: Ty) -> Value {
 }
 
 /// The value after a conversion to the type.
-fn fit(value: Value, ty: Ty) -> Value {
+fn fit<'a>(value: Value, ty: Ty<'a>) -> Value {
     match (value, initial(ty)) {
         (Value::Int(a, b, _), Value::Int(low, high, _)) if low <= a && b <= high => value,
         (_, range @ Value::Int(..)) => range,
@@ -340,12 +340,12 @@ fn fit(value: Value, ty: Ty) -> Value {
 }
 
 /// No value of the range is one of the type.
-fn outside(value: Value, ty: Ty) -> bool {
+fn outside<'a>(value: Value, ty: Ty<'a>) -> bool {
     matches!((value, initial(ty)), (Value::Int(a, b, _), Value::Int(low, high, _)) if b < low || a > high)
 }
 
 /// Keeps a result known to have overflowed, so that what follows from it is not taken for granted.
-fn store(value: Value, ty: Ty) -> Value {
+fn store<'a>(value: Value, ty: Ty<'a>) -> Value {
     let wide = matches!(ty.special(), Special::Int32 | Special::UInt32 | Special::Int64 | Special::UInt64);
     if wide && outside(value, ty) { value } else { fit(value, ty) }
 }
@@ -389,8 +389,8 @@ fn different(a: Value, b: Value) -> Option<(Value, Value)> {
     Some((without(a, b)?, without(b, a)?))
 }
 
-impl Walk<'_> {
-    fn slot(&self, node: Node) -> Option<usize> {
+impl<'a, 'b> Walk<'a, 'b> {
+    fn slot(&self, node: Node<'a>) -> Option<usize> {
         let mut node = node.unparen();
         while let Some(e) = Some(node).filter(|n| n.is(Kind::PostfixUnaryExpression) && n.op() == "!").and_then(Node::expr) {
             node = e.unparen();
@@ -401,12 +401,12 @@ impl Walk<'_> {
         }
     }
 
-    fn declared(&self, node: Node) -> Option<usize> {
+    fn declared(&self, node: Node<'a>) -> Option<usize> {
         self.model.declared(node).and_then(|l| self.index.get(&l).copied())
     }
 
     /// Records the narrowed value of an operand, when it is a variable or an assignment to one.
-    fn narrow(&self, node: Node, value: Value, state: &mut State) {
+    fn narrow(&self, node: Node<'a>, value: Value, state: &mut State) {
         let node = node.unparen();
         let target = if node.is(Kind::AssignmentExpression) { node.left() } else { Some(node) };
         if let Some(i) = target.and_then(|t| self.slot(t)) {
@@ -415,11 +415,11 @@ impl Walk<'_> {
     }
 
     /// Repeating what an enclosing condition established is often deliberate.
-    fn uses_tested(&self, node: Node, state: &State) -> bool {
+    fn uses_tested(&self, node: Node<'a>, state: &State) -> bool {
         node.walk().any(|n| n.is(Kind::Identifier) && self.slot(n).is_some_and(|i| matches!(state[i], Value::Tested(_))))
     }
 
-    fn check_range(&mut self, value: Value, attributes: &[crate::semantic::symbol::Attr], node: Node) {
+    fn check_range(&mut self, value: Value, attributes: &[crate::semantic::symbol::Attr<'a>], node: Node<'a>) {
         if let Value::Int(low, high, _) = value {
             let ranges = promised_ranges(attributes);
             if !ranges.is_empty() && !ranges.iter().any(|(a, b)| *a <= high && low <= *b) {
@@ -428,14 +428,14 @@ impl Walk<'_> {
         }
     }
 
-    fn fact(&mut self, fact: Fact, node: Node) {
+    fn fact(&mut self, fact: Fact, node: Node<'a>) {
         if self.record {
             self.facts.insert((fact, node.unparen()));
         }
     }
 
     /// The result of an operator, which is noted when it cannot fit the type.
-    fn compute(&mut self, node: Node, op: &str, a: Value, b: Value, ty: Ty) -> Value {
+    fn compute(&mut self, node: Node<'a>, op: &str, a: Value, b: Value, ty: Ty<'a>) -> Value {
         let Some(result) = arithmetic(op, a, b) else { return initial(ty) };
         let integral = matches!(ty.special(), Special::Int16 | Special::SByte | Special::Int32 | Special::UInt32 | Special::Int64 | Special::UInt64);
         if !integral || !outside(result, ty) {
@@ -456,7 +456,7 @@ impl Walk<'_> {
         result
     }
 
-    fn note(&mut self, node: Node, yes: bool, no: bool, contract: Option<bool>) {
+    fn note(&mut self, node: Node<'a>, yes: bool, no: bool, contract: Option<bool>) {
         if self.record && self.model.constant(node).is_none() {
             let o = self.seen.entry(node).or_default();
             o.yes |= yes;
@@ -465,18 +465,18 @@ impl Walk<'_> {
         }
     }
 
-    fn sequence(&mut self, nodes: impl IntoIterator<Item = Node>, state: Reach) -> Reach {
+    fn sequence(&mut self, nodes: impl IntoIterator<Item = Node<'a>>, state: Reach) -> Reach {
         nodes.into_iter().fold(state, |s, n| self.visit(n, s))
     }
 
-    fn opt(&mut self, node: Option<Node>, state: Reach) -> Reach {
+    fn opt(&mut self, node: Option<Node<'a>>, state: Reach) -> Reach {
         match node {
             Some(n) => self.visit(n, state),
             None => state,
         }
     }
 
-    fn visit(&mut self, node: Node, state: Reach) -> Reach {
+    fn visit(&mut self, node: Node<'a>, state: Reach) -> Reach {
         let mut state = state?;
         if node.kind().is_statement() {
             return self.statement(node, state);
@@ -489,14 +489,14 @@ impl Walk<'_> {
     }
 
     /// A value the function returns.
-    fn result(&mut self, e: Node, mut state: State) -> Reach {
+    fn result(&mut self, e: Node<'a>, mut state: State) -> Reach {
         let (value, reaches) = self.eval(e, &mut state);
         self.check_range(value, self.promised, e);
         reaches.then_some(state)
     }
 
     /// Splits on a condition, reporting a lone variable as well.
-    fn test(&mut self, condition: Option<Node>, state: State) -> (Reach, Reach) {
+    fn test(&mut self, condition: Option<Node<'a>>, state: State) -> (Reach, Reach) {
         let Some(c) = condition else { return (Some(state), None) };
         let tested = self.uses_tested(c, &state);
         let (yes, no) = self.condition(c, state);
@@ -547,7 +547,7 @@ impl Walk<'_> {
         join(state, pending)
     }
 
-    fn statement(&mut self, node: Node, state: State) -> Reach {
+    fn statement(&mut self, node: Node<'a>, state: State) -> Reach {
         match node.kind() {
             Kind::LocalFunctionStatement | Kind::EmptyStatement => Some(state),
             Kind::IfStatement => {
@@ -569,8 +569,8 @@ impl Walk<'_> {
                 }
             }),
             Kind::ForStatement => {
-                let setup: Vec<Node> = node.named().filter(|c| !matches!(c.field(), Field::Update | Field::Condition | Field::Body)).collect();
-                let updates: Vec<Node> = node.children().filter(|c| c.field() == Field::Update).collect();
+                let setup: Vec<Node<'a>> = node.named().filter(|c| !matches!(c.field(), Field::Update | Field::Condition | Field::Body)).collect();
+                let updates: Vec<Node<'a>> = node.children().filter(|c| c.field() == Field::Update).collect();
                 let entry = self.sequence(setup, Some(state))?;
                 self.repeat(entry, |me, s| {
                     let (yes, no) = me.test(node.condition(), s);
@@ -673,7 +673,7 @@ impl Walk<'_> {
         }
     }
 
-    fn try_statement(&mut self, node: Node, state: State) -> Reach {
+    fn try_statement(&mut self, node: Node<'a>, state: State) -> Reach {
         // An exception may arrive after any of the writes.
         let mut thrown = state.clone();
         self.forget(node, &mut thrown, false);
@@ -692,7 +692,7 @@ impl Walk<'_> {
     }
 
     /// Resets the variables written or, if asked, declared inside the node.
-    fn forget(&self, node: Node, state: &mut State, declared: bool) {
+    fn forget(&self, node: Node<'a>, state: &mut State, declared: bool) {
         for n in node.walk_same_function() {
             let write = match n.kind() {
                 Kind::AssignmentExpression => n.left(),
@@ -714,14 +714,14 @@ impl Walk<'_> {
     }
 
     /// The operator is the one the language defines.
-    fn built_in(&self, node: Node) -> bool {
+    fn built_in(&self, node: Node<'a>) -> bool {
         self.model
             .member(node)
             .is_none_or(|m| m.container.namespace == "System" && matches!(m.container.name, "String" | "Delegate" | "MulticastDelegate" | "Object"))
     }
 
     /// A first check of the same field shows that the annotation is not relied on.
-    fn tested_before(&self, node: Node) -> bool {
+    fn tested_before(&self, node: Node<'a>) -> bool {
         let node = node.unparen();
         let variable = self.slot(node).is_some();
         let Some(function) = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration()) else { return false };
@@ -739,7 +739,7 @@ impl Walk<'_> {
         })
     }
 
-    fn promised(&self, node: Node) -> bool {
+    fn promised(&self, node: Node<'a>) -> bool {
         if self.model.member(node).is_some_and(|m| m.kind == MemberKind::Field && m.container.is_value_type() && !m.is_static()) {
             // A default struct can have null in any reference field, whatever its annotation says.
             return false;
@@ -752,7 +752,7 @@ impl Walk<'_> {
     }
 
     /// The states in which the condition holds and does not.
-    fn condition(&mut self, node: Node, mut state: State) -> (Reach, Reach) {
+    fn condition(&mut self, node: Node<'a>, mut state: State) -> (Reach, Reach) {
         let node = node.unparen();
         match node.kind() {
             Kind::PrefixUnaryExpression if node.op() == "!" && self.built_in(node) => {
@@ -857,7 +857,7 @@ impl Walk<'_> {
         }
     }
 
-    fn comparison(&mut self, node: Node, mut state: State) -> (Reach, Reach) {
+    fn comparison(&mut self, node: Node<'a>, mut state: State) -> (Reach, Reach) {
         let (Some(l), Some(r)) = (node.left(), node.right()) else { return (Some(state.clone()), Some(state)) };
         let (a, reaches) = self.eval(l, &mut state);
         if !reaches {
@@ -869,7 +869,7 @@ impl Walk<'_> {
         }
         // `r` may have changed what `l` read.
         let a = self.slot(l).map_or(a, |i| state[i]);
-        let sane = |v: Value, e: Node| if outside(v, self.model.ty(e)) { initial(self.model.ty(e)) } else { v };
+        let sane = |v: Value, e: Node<'a>| if outside(v, self.model.ty(e)) { initial(self.model.ty(e)) } else { v };
         let (a, b) = (sane(a, l), sane(b, r));
         let lifted =
             matches!((a, b), (Value::Null, Value::NotNull) | (Value::NotNull, Value::Null)) && [l, r].iter().any(|e| self.model.ty(*e).is_value_type());
@@ -911,7 +911,7 @@ impl Walk<'_> {
     }
 
     /// What the value may be when the pattern matches and when it does not.
-    fn pattern(&mut self, node: Node, value: Value, ty: Ty) -> (Option<Value>, Option<Value>) {
+    fn pattern(&mut self, node: Node<'a>, value: Value, ty: Ty<'a>) -> (Option<Value>, Option<Value>) {
         let present = || (value != Value::Null).then_some(if value.plain() == Value::Any { Value::NotNull } else { value });
         match node.kind() {
             Kind::ParenthesizedPattern => node.first_named().map_or((Some(value), Some(value)), |p| self.pattern(p, value, ty)),
@@ -921,7 +921,7 @@ impl Walk<'_> {
                 (no, yes)
             }
             Kind::AndPattern | Kind::OrPattern => {
-                let parts: Vec<Node> = node.named().collect();
+                let parts: Vec<Node<'a>> = node.named().collect();
                 let [l, r] = parts[..] else { return (Some(value), Some(value)) };
                 let and = node.is(Kind::AndPattern);
                 let (yes, no) = self.pattern(l, value, ty);
@@ -966,7 +966,7 @@ impl Walk<'_> {
     }
 
     /// The value of an expression and whether evaluating it can finish.
-    fn eval(&mut self, node: Node, state: &mut State) -> (Value, bool) {
+    fn eval(&mut self, node: Node<'a>, state: &mut State) -> (Value, bool) {
         let node = node.unparen();
         let ty = self.model.ty(node);
         if let Some(c) = self.model.constant(node) {
@@ -1187,7 +1187,7 @@ impl Walk<'_> {
         (if node.is_any(&created) && ty.nullable_underlying().is_none() { Value::NotNull } else { general(ty) }, reaches)
     }
 
-    fn boolean(&mut self, node: Node, state: &mut State) -> (Value, bool) {
+    fn boolean(&mut self, node: Node<'a>, state: &mut State) -> (Value, bool) {
         let (yes, no) = self.condition(node, std::mem::take(state));
         let value = match (yes.is_some(), no.is_some()) {
             (true, false) => Value::Bool(true),
@@ -1201,7 +1201,7 @@ impl Walk<'_> {
     }
 
     /// Reading a member proves that the receiver exists.
-    fn dereference(&mut self, access: Node, receiver: Node, value: Value, state: &mut State) {
+    fn dereference(&mut self, access: Node<'a>, receiver: Node<'a>, value: Value, state: &mut State) {
         let absent = matches!(value, Value::Null | Value::Maybe) && self.unannotated;
         if self.model.ty(receiver).nullable_underlying().is_some() {
             if access.name().is_some_and(|n| n.text() == "Value") {
@@ -1224,7 +1224,7 @@ impl Walk<'_> {
     }
 
     /// A call may return `null`, reject it as an argument or write to `out` variables.
-    fn call(&mut self, node: Node, state: &mut State) -> (Value, bool) {
+    fn call(&mut self, node: Node<'a>, state: &mut State) -> (Value, bool) {
         let ty = self.model.ty(node);
         let mut reaches = node.expr().is_none_or(|e| self.eval(e, state).1);
         let method = self.model.call(node);
@@ -1236,7 +1236,7 @@ impl Walk<'_> {
                 Some(name) => m.params.iter().find(|p| p.name == name.text()),
                 None => m.param_for(index + skipped),
             });
-            let marked = |p: &&Param, word: &str| p.attributes.iter().any(|x| x.ty.def().is_some_and(|d| d.name.contains(word)));
+            let marked = |p: &&Param<'a>, word: &str| p.attributes.iter().any(|x| x.ty.def().is_some_and(|d| d.name.contains(word)));
             if let Some(i) =
                 Some(a).filter(|a| a.has_modifier("out")).and_then(Node::expr).and_then(|e| self.slot(e).or_else(|| e.walk().find_map(|d| self.declared(d))))
             {
@@ -1291,12 +1291,12 @@ impl Walk<'_> {
     }
 
     /// `[DisallowNull]` on a parameter or member whose type leaves open whether there is a value.
-    fn check_disallowed(&mut self, value: Value, target: Ty, attributes: &[crate::semantic::symbol::Attr], e: Node) -> bool {
+    fn check_disallowed(&mut self, value: Value, target: Ty<'a>, attributes: &[crate::semantic::symbol::Attr<'a>], e: Node<'a>) -> bool {
         let marked = attributes.iter().any(|a| a.is("System.Diagnostics.CodeAnalysis.DisallowNullAttribute"));
         if self.unannotated || !marked {
             return false;
         }
-        let open = |t: Ty| match t.kind {
+        let open = |t: Ty<'a>| match t.kind {
             TyKind::Param(p) => {
                 let c = p.constraints();
                 !c.class && !c.value && !c.not_null && !c.unmanaged && c.types.is_empty()
@@ -1322,7 +1322,7 @@ impl Walk<'_> {
         true
     }
 
-    fn narrow_reference(&mut self, receiver: Node, state: &mut State) {
+    fn narrow_reference(&mut self, receiver: Node<'a>, state: &mut State) {
         if let Some(i) = self.slot(receiver).filter(|i| self.types[*i].is_type_param()) {
             self.used.insert(i);
         }
@@ -1331,7 +1331,7 @@ impl Walk<'_> {
         }
     }
 
-    fn assignment(&mut self, node: Node, state: &mut State) -> (Value, bool) {
+    fn assignment(&mut self, node: Node<'a>, state: &mut State) -> (Value, bool) {
         let (Some(left), Some(right)) = (node.left(), node.right()) else { return (Value::Any, true) };
         if left.is_any(&[Kind::TupleExpression, Kind::DeclarationExpression]) {
             let (_, reaches) = self.eval(right, state);
@@ -1410,11 +1410,11 @@ fn arithmetic(op: &str, a: Value, b: Value) -> Option<Value> {
     }
 }
 
-fn is_promised_annotation(a: &crate::semantic::symbol::Attr, name: &str) -> bool {
+fn is_promised_annotation<'a>(a: &crate::semantic::symbol::Attr<'a>, name: &str) -> bool {
     a.ty.def().is_some_and(|d| d.namespace == "JetBrains.Annotations" && d.name == name)
 }
 
-fn promised_ranges(attributes: &[crate::semantic::symbol::Attr]) -> Vec<(i128, i128)> {
+fn promised_ranges<'a>(attributes: &[crate::semantic::symbol::Attr<'a>]) -> Vec<(i128, i128)> {
     let mut out = Vec::new();
     for a in attributes {
         if is_promised_annotation(a, "NonNegativeValueAttribute") {

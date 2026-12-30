@@ -2,7 +2,8 @@
 use cslint_core::workspace::Workspace;
 fn main() {
     let path = std::env::args().nth(1).unwrap_or_default();
-    let Ok(workspace) = Workspace::load(&[path.into()], None) else { return };
+    let arena = cslint_core::lint::Bump::new();
+    let Ok(workspace) = Workspace::load(&arena, &[path.into()], None) else { return };
     for project in workspace.selected() {
         project.info.references.iter().for_each(|r| println!("{}", r.display()));
         project.info.global_usings.iter().for_each(|u| println!("using {u}"));

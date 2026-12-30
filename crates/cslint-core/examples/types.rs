@@ -2,19 +2,19 @@
 //! `file<TAB>kind<TAB>start<TAB>end<TAB>type<TAB>symbol`, offsets in UTF-16 units.
 use cslint_core::semantic::bind;
 use cslint_core::workspace::Workspace;
-use rayon::prelude::*;
 use std::fmt::Write;
 
 fn main() {
     let path = std::env::args().nth(1).unwrap_or_default();
     let start = std::time::Instant::now();
-    let workspace = match Workspace::load(&[path.into()], None) {
+    let arena = cslint_core::lint::Bump::new();
+    let workspace = match Workspace::load(&arena, &[path.into()], None) {
         Ok(w) => w,
         Err(e) => return eprintln!("{e:#}"),
     };
     let Some(project) = workspace.selected().next() else { return };
     eprintln!("{} projects, {} sources, loaded {:?}", workspace.projects.len(), project.files.len(), start.elapsed());
-    let models: Vec<_> = project.files.par_iter().map(|f| bind::bind(project, f)).collect();
+    let models: Vec<_> = project.files.iter().map(|f| bind::bind(project, f)).collect();
     eprintln!("bound {:?}", start.elapsed());
     let mut out = String::new();
     for model in &models {
@@ -36,7 +36,7 @@ fn main() {
                 node.kind(),
                 utf16[node.start() as usize].saturating_sub(bom),
                 utf16[node.end() as usize].saturating_sub(bom),
-                info.ty.bare().display()
+                info.ty.bare(project.world).display()
             );
         }
     }

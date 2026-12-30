@@ -1,4 +1,5 @@
 //! Rule registry, diagnostics, suppression and fixes: the public lint API.
+pub use bumpalo::Bump;
 pub use cslint_coreclr as coreclr;
 pub use cslint_project as project;
 pub use cslint_project::dotsettings;
@@ -25,11 +26,11 @@ use crate::semantic::world::{Named, Project, UsingTarget, file_key};
 use crate::syntax::{Kind, Node, SourceFile};
 use crate::workspace::Workspace;
 use config::{Config, Resolved};
-use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -185,10 +186,10 @@ impl std::ops::Deref for RuleRef {
 }
 
 #[derive(Clone)]
-pub struct Diagnostic {
+pub struct Diagnostic<'a> {
     pub rule: RuleRef,
     pub severity: Severity,
-    pub file: &'static SourceFile,
+    pub file: &'a SourceFile,
     pub range: Range<u32>,
     pub message: String,
     pub fix: Option<Fix>,
@@ -197,27 +198,28 @@ pub struct Diagnostic {
 pub struct Check {
     /// Rules this check can report.
     pub ids: &'static [&'static str],
-    /// Node kinds that trigger it. Empty runs the check once after the others, with [`Ctx::raw_diagnostics`].
+    /// Node<'a> kinds that trigger it. Empty runs the check once after the others, with [`Ctx::raw_diagnostics`].
     pub kinds: &'static [Kind],
-    pub run: fn(&mut Ctx, Node),
+    pub run: for<'a, 'b> fn(&mut Ctx<'a, 'b>, Node<'a>),
 }
 
 /// What a check sees of the file being linted.
-pub struct Ctx<'a> {
-    pub project: &'static Project,
-    pub file: &'static SourceFile,
-    pub model: &'a Model,
-    pub usage: &'a usage::Usage,
+pub struct Ctx<'a, 'b> {
+    pub run: u64,
+    pub project: &'a Project<'a>,
+    pub file: &'a SourceFile,
+    pub model: &'b Model<'a>,
+    pub usage: &'b usage::Usage<'a>,
     /// Uses in projects that depend on the selected ones.
-    pub foreign: &'a usage::Usage,
+    pub foreign: &'b usage::Usage<'a>,
     /// Empty without Unity.
-    pub unity: &'a unity::Index,
-    config: &'a Resolved,
-    raw: &'a [Diagnostic],
-    out: Vec<Diagnostic>,
+    pub unity: &'b unity::Index<'a>,
+    config: &'b Resolved,
+    raw: &'b [Diagnostic<'a>],
+    out: Vec<Diagnostic<'a>>,
 }
 
-impl Ctx<'_> {
+impl<'a, 'b> Ctx<'a, 'b> {
     /// Value of an `.editorconfig` style option, if the user set it.
     pub fn option(&self, key: &str) -> Option<&str> {
         debug_assert!(options::find(key).is_some(), "option {key} is missing from the table");
@@ -230,7 +232,7 @@ impl Ctx<'_> {
     }
 
     /// Diagnostics of the ordinary checks in this file, before suppressions. Empty for an ordinary check.
-    pub fn raw_diagnostics(&self) -> &[Diagnostic] {
+    pub fn raw_diagnostics(&self) -> &[Diagnostic<'a>] {
         self.raw
     }
 
@@ -244,7 +246,7 @@ impl Ctx<'_> {
     }
 
     /// Expression trees reject patterns, `?.` and other newer syntax.
-    pub fn in_expression_tree(&self, node: Node) -> bool {
+    pub fn in_expression_tree(&self, node: Node<'a>) -> bool {
         node.ancestors().any(|a| {
             a.kind().is_lambda() && self.model.converted(a).is_named("System.Linq.Expressions", "Expression", 1)
                 || a.is(Kind::QueryExpression) && self.project.implements(self.model.ty(a), "System.Linq", "IQueryable", 0).is_some()
@@ -253,7 +255,7 @@ impl Ctx<'_> {
 
     /// Restates the imports that make `ty` reachable by its simple name. A fix that starts relying on
     /// them carries these edits, so it cannot be applied together with one that removes an import.
-    pub fn pin_imports(&self, ty: Ty) -> Vec<Edit> {
+    pub fn pin_imports(&self, ty: Ty<'a>) -> Vec<Edit> {
         let mut namespaces = Vec::new();
         let mut queue = vec![ty];
         while let Some(t) = queue.pop() {
@@ -373,8 +375,8 @@ impl Ctx<'_> {
 }
 
 pub struct Span(Range<u32>);
-impl From<Node> for Span {
-    fn from(n: Node) -> Self {
+impl From<Node<'_>> for Span {
+    fn from<'a>(n: Node<'a>) -> Self {
         Span(n.range())
     }
 }
@@ -384,7 +386,7 @@ impl From<Range<u32>> for Span {
     }
 }
 
-pub fn replace(node: Node, text: impl Into<String>) -> Edit {
+pub fn replace<'a>(node: Node<'a>, text: impl Into<String>) -> Edit {
     Edit { range: node.range(), text: text.into() }
 }
 
@@ -397,36 +399,39 @@ pub fn insert(at: u32, text: impl Into<String>) -> Edit {
 }
 
 /// Lints every selected file. Results are ordered by path and position.
-pub fn run_with(workspace: &Workspace, config: &Config, checks: &[&'static Check]) -> Vec<Diagnostic> {
-    let files: Vec<(&'static Project, &'static SourceFile)> = workspace
+static RUN: AtomicU64 = AtomicU64::new(0);
+
+pub fn run_with<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'static Check]) -> Vec<Diagnostic<'a>> {
+    let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
+    let files: Vec<(&'a Project<'a>, &'a SourceFile)> = workspace
         .selected()
         .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
         .filter(|(_, f)| !f.generated && workspace.includes(f) && !config.ignores(&f.path))
         .collect();
     // Like ReSharper, findings only consider the selected projects. Uses in dependent projects are
     // counted separately and hold back fixes that would break them.
-    let models: FxHashMap<usize, Model> = workspace
+    let models: FxHashMap<usize, Model<'a>> = workspace
         .observed()
         .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
         .collect::<Vec<_>>()
-        .into_par_iter()
+        .into_iter()
         .map(|(p, f)| (file_key(f), bind(p, f)))
         .collect();
     let count = |selected: bool| {
         models
-            .par_iter()
+            .iter()
             .filter(|(_, m)| workspace.is_selected(m.project) == selected)
             .map(|(_, m)| usage::Usage::collect(m))
-            .reduce(usage::Usage::default, usage::Usage::merge)
+            .fold(usage::Usage::default(), usage::Usage::merge)
     };
     let (mut usage, mut foreign) = (count(true), count(false));
     usage.spread_bindings();
     foreign.spread_bindings();
     let unity = if workspace.selected().any(unity::is_unity) { unity::Index::collect(models.values()) } else { unity::Index::default() };
     let mut out: Vec<Diagnostic> = files
-        .par_iter()
+        .iter()
         .filter_map(|(p, f)| Some((p, models.get(&file_key(f))?)))
-        .flat_map_iter(|(p, m)| lint_file(p, m, &usage, &foreign, &unity, config, checks))
+        .flat_map(|(p, m)| lint_file(run, p, m, &usage, &foreign, &unity, config, checks))
         .collect();
     out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
     out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
@@ -438,15 +443,16 @@ pub fn run_with(workspace: &Workspace, config: &Config, checks: &[&'static Check
     out
 }
 
-fn lint_file(
-    project: &'static Project,
-    model: &Model,
-    usage: &usage::Usage,
-    foreign: &usage::Usage,
-    unity: &unity::Index,
+fn lint_file<'a>(
+    run: u64,
+    project: &'a Project<'a>,
+    model: &Model<'a>,
+    usage: &usage::Usage<'a>,
+    foreign: &usage::Usage<'a>,
+    unity: &unity::Index<'a>,
     config: &Config,
     checks: &[&'static Check],
-) -> Vec<Diagnostic> {
+) -> Vec<Diagnostic<'a>> {
     let file = model.file;
     let resolved = config.resolve(&file.path, project);
     // Checks whose rules are all off cost nothing.
@@ -465,7 +471,7 @@ fn lint_file(
     if dispatch.is_empty() && post.is_empty() {
         return Vec::new();
     }
-    let mut ctx = Ctx { project, file, model, usage, foreign, unity, config: &resolved, raw: &[], out: Vec::new() };
+    let mut ctx = Ctx { run, project, file, model, usage, foreign, unity, config: &resolved, raw: &[], out: Vec::new() };
     for node in file.root().walk() {
         for check in dispatch.get(&node.kind()).into_iter().flatten() {
             // Broken syntax makes every conclusion about the node unreliable.
@@ -476,7 +482,7 @@ fn lint_file(
     }
     let raw = ctx.out.clone();
     for check in post {
-        let mut post_ctx = Ctx { project, file, model, usage, foreign, unity, config: &resolved, raw: &raw, out: Vec::new() };
+        let mut post_ctx = Ctx { run, project, file, model, usage, foreign, unity, config: &resolved, raw: &raw, out: Vec::new() };
         (check.run)(&mut post_ctx, file.root());
         ctx.out.extend(post_ctx.out);
     }
@@ -503,8 +509,8 @@ fn compare(range: &std::ops::Range<u32>, at: u32) -> std::cmp::Ordering {
 
 /// Members that follow a nested type in the same declaration, in source order. ReSharper's solution-wide
 /// inspections stop looking at a type there, although they go on with the types nested in it.
-fn quiet_members(file: &'static SourceFile) -> Vec<std::ops::Range<u32>> {
-    let nested = |n: Node| n.kind().is_type_declaration() || n.is(Kind::DelegateDeclaration);
+fn quiet_members<'a>(file: &'a SourceFile) -> Vec<std::ops::Range<u32>> {
+    let nested = |n: Node<'a>| n.kind().is_type_declaration() || n.is(Kind::DelegateDeclaration);
     let mut quiet = Vec::new();
     for ty in file.root().walk().filter(|n| n.kind().is_type_declaration()) {
         let members =

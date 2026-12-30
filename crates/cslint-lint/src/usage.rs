@@ -62,20 +62,20 @@ pub struct TypeUse {
     /// Constrains a type parameter, or is tested together with an interface it does not implement;
     /// neither compiles for a sealed class.
     pub needs_unsealed: bool,
-    /// Named as a type: a variable, parameter, type argument or base, not only as `Type.Member`.
+    /// Named<'a> as a type: a variable, parameter, type argument or base, not only as `Type.Member<'a>`.
     pub as_type: bool,
 }
 
 #[derive(Default)]
-pub struct Usage {
-    members: FxHashMap<MemberRef, MemberUse>,
-    types: FxHashMap<TypeRef, TypeUse>,
+pub struct Usage<'a> {
+    members: FxHashMap<MemberRef<'a>, MemberUse>,
+    types: FxHashMap<TypeRef<'a>, TypeUse>,
     /// Interface member to its source implementations.
-    implementations: FxHashMap<MemberRef, Vec<MemberRef>>,
+    implementations: FxHashMap<MemberRef<'a>, Vec<MemberRef<'a>>>,
     /// Names that did not resolve with certainty; they could mean any member called that.
-    unresolved: FxHashSet<&'static str>,
+    unresolved: FxHashSet<&'a str>,
     /// Types in signatures other assemblies can see, by assembly.
-    exposed: std::sync::OnceLock<FxHashSet<TypeRef>>,
+    exposed: std::sync::OnceLock<FxHashSet<TypeRef<'a>>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,13 +87,13 @@ pub enum Access {
 }
 
 /// Whether the collection at `value` is only enumerated, as an `IEnumerable<T>` would allow.
-pub fn sequence_use(model: &Model, value: Node) -> bool {
+pub fn sequence_use<'a>(model: &Model<'a>, value: Node<'a>) -> bool {
     let mut value = value.outer_paren();
     while let Some(p) = value.parent().filter(|p| p.is(Kind::PostfixUnaryExpression) && p.op() == "!") {
         value = p.outer_paren();
     }
     let Some(parent) = value.parent() else { return false };
-    let sequence = |t: Ty| t.strip_nullable().is_named("System.Collections.Generic", "IEnumerable", 1);
+    let sequence = |t: Ty<'a>| t.strip_nullable().is_named("System.Collections.Generic", "IEnumerable", 1);
     let member = match parent.kind() {
         Kind::MemberAccessExpression if parent.expr() == Some(value) => parent.name(),
         Kind::ConditionalAccessExpression if parent.expr() == Some(value) => {
@@ -117,7 +117,7 @@ pub fn sequence_use(model: &Model, value: Node) -> bool {
 }
 
 /// Like [`sequence_use`], also through one variable declared with `var`.
-fn sequence_use_through(model: &Model, value: Node) -> bool {
+fn sequence_use_through<'a>(model: &Model<'a>, value: Node<'a>) -> bool {
     if sequence_use(model, value) {
         return true;
     }
@@ -128,7 +128,7 @@ fn sequence_use_through(model: &Model, value: Node) -> bool {
 }
 
 /// The whole access expression a name node belongs to: `a.b` for the `b` in it.
-pub fn access_expression(name: Node) -> Node {
+pub fn access_expression<'a>(name: Node<'a>) -> Node<'a> {
     match name.parent() {
         Some(p) if p.is_any(&[Kind::MemberAccessExpression, Kind::MemberBindingExpression, Kind::AliasQualifiedName]) && p.name() == Some(name) => p,
         _ => name,
@@ -136,7 +136,7 @@ pub fn access_expression(name: Node) -> Node {
 }
 
 /// How the value named by an expression is accessed.
-pub fn access_of(expression: Node) -> Access {
+pub fn access_of<'a>(expression: Node<'a>) -> Access {
     let mut node = expression;
     while let Some(p) = node.parent().filter(|p| p.is(Kind::ParenthesizedExpression)) {
         node = p;
@@ -171,7 +171,7 @@ pub fn access_of(expression: Node) -> Access {
     }
 }
 
-fn encloses(outer: TypeRef, mut inner: Option<TypeRef>) -> bool {
+fn encloses<'a>(outer: TypeRef<'a>, mut inner: Option<TypeRef<'a>>) -> bool {
     while let Some(t) = inner {
         if t == outer {
             return true;
@@ -181,7 +181,7 @@ fn encloses(outer: TypeRef, mut inner: Option<TypeRef>) -> bool {
     false
 }
 
-fn derives(ty: TypeRef, base: TypeRef) -> bool {
+fn derives<'a>(ty: TypeRef<'a>, base: TypeRef<'a>) -> bool {
     let mut current = Some(ty);
     for _ in 0..64 {
         let Some(t) = current else { return false };
@@ -194,7 +194,7 @@ fn derives(ty: TypeRef, base: TypeRef) -> bool {
 }
 
 /// Whether `ty`, a base class or one of their interfaces names `interface`.
-fn lists_interface(ty: TypeRef, interface: TypeRef) -> bool {
+fn lists_interface<'a>(ty: TypeRef<'a>, interface: TypeRef<'a>) -> bool {
     let mut queue = vec![ty];
     let mut seen = Vec::new();
     while let Some(t) = queue.pop() {
@@ -210,12 +210,12 @@ fn lists_interface(ty: TypeRef, interface: TypeRef) -> bool {
     false
 }
 
-impl Usage {
-    pub fn member(&self, m: MemberRef) -> MemberUse {
+impl<'a> Usage<'a> {
+    pub fn member(&self, m: MemberRef<'a>) -> MemberUse {
         self.members.get(&m).copied().unwrap_or_default()
     }
 
-    pub fn ty(&self, t: TypeRef) -> TypeUse {
+    pub fn ty(&self, t: TypeRef<'a>) -> TypeUse {
         self.types.get(&t).copied().unwrap_or_default()
     }
 
@@ -223,7 +223,7 @@ impl Usage {
         self.unresolved.contains(name)
     }
 
-    pub fn implementations(&self, m: MemberRef) -> &[MemberRef] {
+    pub fn implementations(&self, m: MemberRef<'a>) -> &[MemberRef<'a>] {
         self.implementations.get(&m).map_or(&[], Vec::as_slice)
     }
 
@@ -234,7 +234,7 @@ impl Usage {
     }
 
     fn spread(&mut self, flag: fn(&mut TypeUse) -> &mut bool) {
-        let mut queue: Vec<TypeRef> = self.types.iter_mut().filter_map(|(t, u)| flag(u).then_some(*t)).collect();
+        let mut queue: Vec<TypeRef<'a>> = self.types.iter_mut().filter_map(|(t, u)| flag(u).then_some(*t)).collect();
         while let Some(t) = queue.pop() {
             for m in t.members().all.iter().filter(|m| m.is_property()) {
                 let mut inner = vec![m.ty];
@@ -251,7 +251,7 @@ impl Usage {
         }
     }
 
-    pub fn merge(mut self, other: Usage) -> Usage {
+    pub fn merge(mut self, other: Usage<'a>) -> Usage<'a> {
         for (k, v) in other.members {
             let u = self.members.entry(k).or_default();
             u.reads += v.reads;
@@ -296,7 +296,7 @@ impl Usage {
     }
 
     /// Whether a signature that other assemblies can see mentions the type.
-    pub fn exposed(&self, t: TypeRef) -> bool {
+    pub fn exposed(&self, t: TypeRef<'a>) -> bool {
         let exposed = self.exposed.get_or_init(|| {
             let mut found = FxHashSet::default();
             for t in t.assembly.types.get().into_iter().flatten().filter(|t| t.is_externally_visible()) {
@@ -305,8 +305,8 @@ impl Usage {
                 let members = t.members().all.iter().filter(|m| m.is_externally_visible() && !t.is_enum());
                 let methods = t.members().all.iter().filter(|m| m.is_externally_visible());
                 let parameters = t.type_params.get().into_iter().flat_map(|p| p.iter()).chain(methods.flat_map(|m| m.type_params.iter()));
-                let limits: Vec<Ty> = parameters.flat_map(|p| p.constraints().types.iter().copied()).collect();
-                let mut queue: Vec<Ty> =
+                let limits: Vec<Ty<'a>> = parameters.flat_map(|p| p.constraints().types.iter().copied()).collect();
+                let mut queue: Vec<Ty<'a>> =
                     limits.into_iter().chain(own.chain(members.flat_map(|m| std::iter::once(m.ty).chain(m.params.iter().map(|p| p.ty))))).collect();
                 while let Some(ty) = queue.pop() {
                     queue.extend(ty.element());
@@ -319,7 +319,7 @@ impl Usage {
         exposed.contains(&t)
     }
 
-    pub fn collect(model: &Model) -> Usage {
+    pub fn collect(model: &Model<'a>) -> Usage<'a> {
         let mut usage = Usage::default();
         for (node, info) in model.nodes() {
             let creation = node.is_any(&[
@@ -411,7 +411,7 @@ impl Usage {
         usage
     }
 
-    fn pattern_use(&mut self, model: &Model, node: Node, m: MemberRef) {
+    fn pattern_use(&mut self, model: &Model<'a>, node: Node<'a>, m: MemberRef<'a>) {
         if m.is_source() {
             let outside = u32::from(!encloses(m.container, model.enclosing_type(node)));
             let u = self.members.entry(m).or_default();
@@ -422,7 +422,7 @@ impl Usage {
         }
     }
 
-    fn type_use(&mut self, model: &Model, node: Node, t: TypeRef) {
+    fn type_use(&mut self, model: &Model<'a>, node: Node<'a>, t: TypeRef<'a>) {
         let own = t.decls.get().is_some_and(|d| d.iter().any(|d| d.contains(node)));
         let u = self.types.entry(t).or_default();
         if !own {
@@ -459,7 +459,7 @@ impl Usage {
         }
     }
 
-    fn member_use(&mut self, model: &Model, node: Node, m: MemberRef, creation: bool) {
+    fn member_use(&mut self, model: &Model<'a>, node: Node<'a>, m: MemberRef<'a>, creation: bool) {
         // A recursive call does not keep a method alive.
         let inside_itself = m.decl.is_some_and(|d| d.contains(node)) && m.kind == MemberKind::Method;
         if inside_itself {
@@ -560,7 +560,7 @@ impl Usage {
 }
 
 /// C# allows protected access only through `this`, `base` or a receiver of the accessing type.
-fn protected_access(model: &Model, node: Node, expression: Node, m: MemberRef, from: TypeRef) -> bool {
+fn protected_access<'a>(model: &Model<'a>, node: Node<'a>, expression: Node<'a>, m: MemberRef<'a>, from: TypeRef<'a>) -> bool {
     if m.kind == MemberKind::Constructor {
         return node.is_any(&[Kind::ConstructorInitializer, Kind::PrimaryConstructorBaseType]);
     }
@@ -580,7 +580,7 @@ fn protected_access(model: &Model, node: Node, expression: Node, m: MemberRef, f
 }
 
 /// A write a `readonly` field allows: directly in a constructor of the same type, on `this`.
-fn early_write(model: &Model, expression: Node, m: MemberRef) -> bool {
+fn early_write<'a>(model: &Model<'a>, expression: Node<'a>, m: MemberRef<'a>) -> bool {
     if expression.is(Kind::MemberAccessExpression) && !expression.expr().is_some_and(|e| e.is(Kind::This) || model.is_type_name(e)) {
         return false;
     }
@@ -593,7 +593,7 @@ fn early_write(model: &Model, expression: Node, m: MemberRef) -> bool {
 }
 
 /// `list.Add(x);` is `true`, `list.Clear();` is `false`, and anything that looks at the content is `None`.
-fn collection_statement(expression: Node) -> Option<bool> {
+fn collection_statement<'a>(expression: Node<'a>) -> Option<bool> {
     let parent = expression.parent()?;
     match parent.kind() {
         Kind::MemberAccessExpression => {
@@ -614,7 +614,7 @@ fn collection_statement(expression: Node) -> Option<bool> {
 
 /// Whether an expression that names a collection changes it or hands it to code that could.
 /// The components, as bits, that `var (a, _) = call` keeps.
-fn kept_components(call: Node) -> Option<u64> {
+fn kept_components<'a>(call: Node<'a>) -> Option<u64> {
     let left = call.parent().filter(|p| p.is(Kind::AssignmentExpression) && p.right() == Some(call))?.left()?;
     let text = left.text();
     let inner = text.strip_prefix("var").unwrap_or(text).trim_start().strip_prefix('(')?.strip_suffix(')')?;
@@ -625,7 +625,7 @@ fn kept_components(call: Node) -> Option<u64> {
     Some(inner.split(',').enumerate().filter(|(i, part)| *i < 64 && kept(part)).fold(0, |bits, (i, _)| bits | 1 << i))
 }
 
-pub fn collection_update(expression: Node) -> bool {
+pub fn collection_update<'a>(expression: Node<'a>) -> bool {
     const MUTATORS: &[&str] = &[
         "Add",
         "AddRange",

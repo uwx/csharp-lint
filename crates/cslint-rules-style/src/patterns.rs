@@ -28,7 +28,7 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// `a.B.C` made of locals, fields and properties, so that reading it twice gives the same value.
-fn is_path(ctx: &Ctx, node: Node) -> bool {
+fn is_path<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let node = node.unparen();
     match node.kind() {
         Kind::This => true,
@@ -47,27 +47,27 @@ fn is_path(ctx: &Ctx, node: Node) -> bool {
 
 /// One operand of `&&` or `||`.
 #[derive(Clone, Copy)]
-enum Test {
+enum Test<'a> {
     /// The subject is known to be non-null when this holds.
-    NotNull(Node),
-    IsNull(Node),
+    NotNull(Node<'a>),
+    IsNull(Node<'a>),
     /// `x > 1`, `1 <= x`, `x != 1`.
-    Range(Node),
+    Range(Node<'a>),
     /// Anything else a property pattern can express about the path.
-    Value(Node, bool),
+    Value(Node<'a>, bool),
 }
 
-impl Test {
-    fn path(self) -> Node {
+impl<'a> Test<'a> {
+    fn path(self) -> Node<'a> {
         match self {
             Test::NotNull(n) | Test::IsNull(n) | Test::Range(n) | Test::Value(n, _) => n,
         }
     }
 }
 
-fn read(ctx: &Ctx, node: Node) -> Option<Test> {
+fn read<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<Test<'a>> {
     let node = node.unparen();
-    let nullable_value = |n: Node| n.is(Kind::MemberAccessExpression) && n.name().is_some_and(|m| m.text() == "HasValue");
+    let nullable_value = |n: Node<'a>| n.is(Kind::MemberAccessExpression) && n.name().is_some_and(|m| m.text() == "HasValue");
     if let Some((subject, is_null)) = null_test(ctx, node).filter(|(s, _)| is_path(ctx, *s)) {
         return Some(if is_null { Test::IsNull(subject) } else { Test::NotNull(subject) });
     }
@@ -107,7 +107,7 @@ fn read(ctx: &Ctx, node: Node) -> Option<Test> {
 }
 
 /// `path` with one or more members taken from `subject`.
-fn starts_with(path: Node, subject: Node) -> bool {
+fn starts_with<'a>(path: Node<'a>, subject: Node<'a>) -> bool {
     let mut at = path;
     while let Some(e) = at.expr().filter(|_| at.is(Kind::MemberAccessExpression)) {
         if e.unparen().same_code(subject) {
@@ -118,22 +118,22 @@ fn starts_with(path: Node, subject: Node) -> bool {
     false
 }
 
-fn is_never_null(ctx: &Ctx, node: Node) -> bool {
+fn is_never_null<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let ty = ctx.model.ty(node);
-    let certain = |t: Ty| t.is_known() && t.nullable_underlying().is_none() && (t.is_value_type() || t.ann == Ann::NotNull);
+    let certain = |t: Ty<'a>| t.is_known() && t.nullable_underlying().is_none() && (t.is_value_type() || t.ann == Ann::NotNull);
     // `var` is always declared nullable; what it was given decides.
     let given = ctx.model.local(node).and_then(|l| l.decl.child(Field::Value)).is_some_and(|v| certain(ctx.model.ty(v)));
     certain(ty) || given
 }
 
 /// The variable a pattern declares and the operand that uses it: `x is string s && s.Length > 0`.
-fn declared_in(node: Node) -> Option<Node> {
+fn declared_in<'a>(node: Node<'a>) -> Option<Node<'a>> {
     let pattern = node.unparen().child(Field::Pattern)?;
     pattern.child(Field::Designation).or_else(|| pattern.name()).filter(|n| n.is(Kind::Identifier))
 }
 
 /// Whether two neighboring operands of `&&` fit one pattern, and whether that rests on a null check.
-fn merges(ctx: &Ctx, left: Node, right: Node) -> Option<bool> {
+fn merges<'a>(ctx: &Ctx<'a, '_>, left: Node<'a>, right: Node<'a>) -> Option<bool> {
     if let (Some(name), Some(t)) = (declared_in(left), read(ctx, right)) {
         let var = left.unparen().child(Field::Pattern).is_some_and(|p| p.is(Kind::VarPattern));
         let mut root = t.path();
@@ -149,7 +149,7 @@ fn merges(ctx: &Ctx, left: Node, right: Node) -> Option<bool> {
     if bare.is(Kind::IsPatternExpression) && bare.child(Field::Pattern).is_some_and(|p| p.is(Kind::NegatedPattern)) {
         return None;
     }
-    let differs = |n: Node| n.unparen().is(Kind::BinaryExpression) && n.unparen().op() == "!=";
+    let differs = |n: Node<'a>| n.unparen().is(Kind::BinaryExpression) && n.unparen().op() == "!=";
     let (a, b) = (read(ctx, left)?, read(ctx, right)?);
     // On the right, a null test of another property is as good as any.
     let b = match b {
@@ -168,7 +168,7 @@ fn merges(ctx: &Ctx, left: Node, right: Node) -> Option<bool> {
     }
 }
 
-fn last_operand(node: Node, op: &str) -> Node {
+fn last_operand<'a>(node: Node<'a>, op: &str) -> Node<'a> {
     let mut at = node.unparen();
     while let Some(r) = at.right().filter(|_| at.is(Kind::BinaryExpression) && at.op() == op) {
         at = r.unparen();
@@ -177,12 +177,12 @@ fn last_operand(node: Node, op: &str) -> Node {
 }
 
 /// Whether only the operator stands between two operands.
-fn adjacent(ctx: &Ctx, left: Node, right: Node, op: &str) -> bool {
+fn adjacent<'a>(ctx: &Ctx<'a, '_>, left: Node<'a>, right: Node<'a>, op: &str) -> bool {
     ctx.file.slice(left.end()..right.start()).trim() == op
 }
 
 /// The tested value when `==` on it means what a pattern means.
-fn plain_subject(ctx: &Ctx, test: Option<Test>) -> Option<Node> {
+fn plain_subject<'a>(ctx: &Ctx<'a, '_>, test: Option<Test<'a>>) -> Option<Node<'a>> {
     let (Test::NotNull(subject) | Test::IsNull(subject)) = test? else { return None };
     let ty = ctx.model.ty(subject);
     let overloaded = !ty.is_string() && !ctx.project.lookup(ty, "op_Equality").is_empty();
@@ -190,7 +190,7 @@ fn plain_subject(ctx: &Ctx, test: Option<Test>) -> Option<Node> {
 }
 
 /// `a?.B != null` for `a != null && a.B != null`.
-fn conditional_access(ctx: &Ctx, left: Node, right: Node, op: &str) -> Vec<Edit> {
+fn conditional_access<'a>(ctx: &Ctx<'a, '_>, left: Node<'a>, right: Node<'a>, op: &str) -> Vec<Edit> {
     let (Some(subject), Some(second)) = (plain_subject(ctx, read(ctx, left)), read(ctx, right)) else { return vec![] };
     if !matches!(second, Test::NotNull(_) | Test::IsNull(_))
         || !left.is(Kind::BinaryExpression)
@@ -210,7 +210,7 @@ fn conditional_access(ctx: &Ctx, left: Node, right: Node, op: &str) -> Vec<Edit>
 }
 
 /// `a is { B: 1 }` for `a != null && a.B == 1`, and its negation.
-fn property_pattern(ctx: &Ctx, left: Node, right: Node, op: &str) -> Vec<Edit> {
+fn property_pattern<'a>(ctx: &Ctx<'a, '_>, left: Node<'a>, right: Node<'a>, op: &str) -> Vec<Edit> {
     let Some(subject) = plain_subject(ctx, read(ctx, left)).filter(|_| left.is(Kind::BinaryExpression) && adjacent(ctx, left, right, op)) else {
         return vec![];
     };
@@ -235,7 +235,7 @@ fn property_pattern(ctx: &Ctx, left: Node, right: Node, op: &str) -> Vec<Edit> {
 }
 
 /// What a test demands of a path, as a pattern.
-fn path_pattern(ctx: &Ctx, test: Node, path: Node, negated: bool) -> Option<String> {
+fn path_pattern<'a>(ctx: &Ctx<'a, '_>, test: Node<'a>, path: Node<'a>, negated: bool) -> Option<String> {
     let ty = ctx.model.ty(path);
     match test.kind() {
         Kind::Identifier | Kind::MemberAccessExpression => (test == path && !negated && ty.is_bool()).then(|| "true".to_string()),
@@ -272,7 +272,7 @@ fn path_pattern(ctx: &Ctx, test: Node, path: Node, negated: bool) -> Option<Stri
 }
 
 /// `x is T t` with `t` in place of the casts that follow.
-fn declared_cast(ctx: &Ctx, test: Node, subject: Node, target: Node, to: Ty) -> Vec<Edit> {
+fn declared_cast<'a>(ctx: &Ctx<'a, '_>, test: Node<'a>, subject: Node<'a>, target: Node<'a>, to: Ty<'a>) -> Vec<Edit> {
     let top = test.ancestors().find(|a| a.kind().is_statement() || a.kind().is_member_declaration()).unwrap_or(test);
     // Only where the test has succeeded is the variable set.
     let mut regions = Vec::new();
@@ -302,7 +302,7 @@ fn declared_cast(ctx: &Ctx, test: Node, subject: Node, target: Node, to: Ty) -> 
     edits
 }
 
-fn joined_tests(ctx: &mut Ctx, node: Node) {
+fn joined_tests<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r), Some(op)) = (node.left(), node.right(), node.operator()) else { return };
     let patterns = ctx.project.info.lang_version.at_least(9) && !ctx.in_expression_tree(node);
     match node.op() {
@@ -364,7 +364,7 @@ fn joined_tests(ctx: &mut Ctx, node: Node) {
 }
 
 /// `s == null || s.Length == 0` and its negation.
-fn empty_string(ctx: &mut Ctx, node: Node, l: Node, r: Node, empty: bool) {
+fn empty_string<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, l: Node<'a>, r: Node<'a>, empty: bool) {
     let (Some((subject, is_null)), r) = (null_test(ctx, l), r.unparen()) else { return };
     if is_null != empty || !ctx.model.ty(subject).is_string() || !r.is(Kind::BinaryExpression) || ctx.in_expression_tree(node) {
         return;
@@ -379,7 +379,7 @@ fn empty_string(ctx: &mut Ctx, node: Node, l: Node, r: Node, empty: bool) {
     }
 }
 
-fn type_test(ctx: &mut Ctx, node: Node) {
+fn type_test<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(subject) = node.expr().or_else(|| node.left()) else { return };
     let Some(keyword) = node.find(Kind::KwIs) else { return };
     let pattern = node.child(Field::Pattern);
@@ -417,7 +417,7 @@ fn type_test(ctx: &mut Ctx, node: Node) {
         return;
     }
     // A cast to the tested type that runs only when the test succeeded.
-    let casts = |scope: Node| {
+    let casts = |scope: Node<'a>| {
         scope.walk().any(|n| {
             n.is_any(&[Kind::CastExpression, Kind::AsExpression])
                 && n.expr().or_else(|| n.left()).is_some_and(|e| e.unparen().same_code(subject))
@@ -444,7 +444,7 @@ fn type_test(ctx: &mut Ctx, node: Node) {
 }
 
 /// `if (o is T s)` for `var s = o as T; if (s != null)`.
-pub fn with_pattern(ctx: &Ctx, statement: Node, next: Node, value: Node, ty: Node, name: &str, negated: bool) -> Vec<Edit> {
+pub fn with_pattern<'a>(ctx: &Ctx<'a, '_>, statement: Node<'a>, next: Node<'a>, value: Node<'a>, ty: Node<'a>, name: &str, negated: bool) -> Vec<Edit> {
     let mut first = next.condition();
     while let Some(c) = first.map(Node::unparen).filter(|c| c.is(Kind::BinaryExpression) && matches!(c.op(), "&&" | "||")) {
         first = c.left();
@@ -455,7 +455,7 @@ pub fn with_pattern(ctx: &Ctx, statement: Node, next: Node, value: Node, ty: Nod
     vec![delete(whole_lines(statement)), replace(test, format!("{} is {not}{target} {name}", value.text()))]
 }
 
-fn as_then_test(ctx: &mut Ctx, node: Node) {
+fn as_then_test<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(value), Some(ty), Some(declarator)) = (node.expr().or_else(|| node.left()), node.ty().or_else(|| node.right()), node.parent()) else { return };
     let Some(statement) =
         declarator.parent().and_then(Node::parent).filter(|s| declarator.is(Kind::VariableDeclarator) && s.is(Kind::LocalDeclarationStatement))
@@ -470,7 +470,7 @@ fn as_then_test(ctx: &mut Ctx, node: Node) {
         condition = c.left().map(Node::unparen);
     }
     let Some((_, is_null)) = condition.and_then(|c| null_test(ctx, c)).filter(|(e, _)| ctx.model.local(*e) == Some(local)) else { return };
-    let outside = |scope: &[Node]| {
+    let outside = |scope: &[Node<'a>]| {
         ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && n.start() > next.start() && !scope.iter().any(|s| s.contains(n)))
     };
     let (Some(test), Some(then)) = (next.condition(), next.child(Field::Consequence)) else { return };
@@ -495,9 +495,9 @@ fn as_then_test(ctx: &mut Ctx, node: Node) {
 }
 
 /// What the first operand of a condition tests; the other operands would move to `when` clauses.
-fn governing(ctx: &Ctx, condition: Node) -> Option<String> {
+fn governing<'a>(ctx: &Ctx<'a, '_>, condition: Node<'a>) -> Option<String> {
     let c = condition.unparen();
-    let text = |n: Node| n.leaves().map(Node::text).collect::<String>();
+    let text = |n: Node<'a>| n.leaves().map(Node::text).collect::<String>();
     if c.is(Kind::BinaryExpression) && matches!(c.op(), "&&" | "||") {
         let (l, r) = (c.left()?, c.right()?);
         if c.op() == "||" {
@@ -525,12 +525,12 @@ fn governing(ctx: &Ctx, condition: Node) -> Option<String> {
 
 /// Separate `if` statements exclude each other when the first one leaves, or when both compare a
 /// variable the first one does not change with constants.
-fn excludes(ctx: &Ctx, first: Node, second: Node) -> bool {
+fn excludes<'a>(ctx: &Ctx<'a, '_>, first: Node<'a>, second: Node<'a>) -> bool {
     if first.child(Field::Alternative).is_some() {
         return true;
     }
     let Some(then) = first.child(Field::Consequence) else { return false };
-    let local = |n: Node| {
+    let local = |n: Node<'a>| {
         let c = n.condition().map(Node::unparen).filter(|c| c.is(Kind::BinaryExpression) && c.op() == "==")?;
         [c.left()?, c.right()?].into_iter().find_map(|s| ctx.model.local(s.unparen()))
     };
@@ -541,7 +541,7 @@ fn excludes(ctx: &Ctx, first: Node, second: Node) -> bool {
 }
 
 /// The conditions that follow in the same chain: `else if`, `else { if }`, or the next statement.
-fn next_link(node: Node) -> Option<Node> {
+fn next_link<'a>(node: Node<'a>) -> Option<Node<'a>> {
     let Some(alternative) = node.child(Field::Alternative) else {
         return node.next_named().filter(|n| n.is(Kind::IfStatement) && node.parent_kind() == Kind::Block);
     };
@@ -553,7 +553,7 @@ fn next_link(node: Node) -> Option<Node> {
     inner.next().filter(|i| body.is(Kind::Block) && i.is(Kind::IfStatement) && inner.next().is_none())
 }
 
-fn previous_link(node: Node) -> Option<Node> {
+fn previous_link<'a>(node: Node<'a>) -> Option<Node<'a>> {
     if node.parent_kind() == Kind::Block {
         if let Some(p) = node.prev_named() {
             return Some(p).filter(|p| p.is(Kind::IfStatement) && p.child(Field::Alternative).is_none());
@@ -564,7 +564,7 @@ fn previous_link(node: Node) -> Option<Node> {
 }
 
 /// What the condition compares with, written as patterns.
-fn case_labels(ctx: &Ctx, condition: Node, subject: &mut Option<Node>, labels: &mut Vec<String>) -> Option<()> {
+fn case_labels<'a>(ctx: &Ctx<'a, '_>, condition: Node<'a>, subject: &mut Option<Node<'a>>, labels: &mut Vec<String>) -> Option<()> {
     let c = condition.unparen();
     if c.is(Kind::BinaryExpression) && c.op() == "||" {
         case_labels(ctx, c.left()?, subject, labels)?;
@@ -600,7 +600,7 @@ fn case_labels(ctx: &Ctx, condition: Node, subject: &mut Option<Node>, labels: &
 }
 
 /// A `switch` for a chain of `if … else if …`.
-fn switch_statement(ctx: &Ctx, node: Node, same: &dyn Fn(Node) -> bool) -> Option<Edit> {
+fn switch_statement<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, same: &dyn Fn(Node<'a>) -> bool) -> Option<Edit> {
     let indent = ctx.file.indent_at(node.start());
     if node.parent_kind() != Kind::Block || ctx.file.line_col(node.start()).1 as usize != indent.len() {
         return None;
@@ -608,9 +608,9 @@ fn switch_statement(ctx: &Ctx, node: Node, same: &dyn Fn(Node) -> bool) -> Optio
     let (nl, step) = (ctx.file.newline(), if indent.starts_with('\t') { "\t" } else { "    " });
     let mut subject = None;
     let (mut labels, mut sections) = (Vec::new(), String::new());
-    let mut section = |head: String, body: Node| {
+    let mut section = |head: String, body: Node<'a>| {
         let leaves =
-            |b: Node| b.is(Kind::BreakStatement) && !b.ancestors().take_while(|a| *a != body).any(|a| a.kind().is_loop() || a.is(Kind::SwitchStatement));
+            |b: Node<'a>| b.is(Kind::BreakStatement) && !b.ancestors().take_while(|a| *a != body).any(|a| a.kind().is_loop() || a.is(Kind::SwitchStatement));
         if cslint_rules_base::edits::declares(body) || body == node || body.walk_same_function().any(leaves) {
             return None;
         }
@@ -644,13 +644,13 @@ fn switch_statement(ctx: &Ctx, node: Node, same: &dyn Fn(Node) -> bool) -> Optio
     Some(replace(node, text))
 }
 
-fn if_to_switch(ctx: &mut Ctx, node: Node) {
+fn if_to_switch<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.info.lang_version.at_least(9) || ctx.in_expression_tree(node) {
         return;
     }
-    let of = |n: Node| n.condition().and_then(|c| governing(ctx, c));
+    let of = |n: Node<'a>| n.condition().and_then(|c| governing(ctx, c));
     let Some(subject) = of(node) else { return };
-    let same = |n: Node| of(n).is_some_and(|g| g == subject);
+    let same = |n: Node<'a>| of(n).is_some_and(|g| g == subject);
     if previous_link(node).is_some_and(|p| same(p) && excludes(ctx, p, node)) || !next_link(node).is_some_and(|n| same(n) && excludes(ctx, node, n)) {
         return;
     }
@@ -672,8 +672,8 @@ fn if_to_switch(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("ConvertIfStatementToSwitchStatement", node.find(Kind::KwIf).unwrap_or(node), message, Safety::Safe, edits);
 }
 
-fn empty_section(ctx: &mut Ctx, node: Node) {
-    let statements: Vec<Node> = node.named().filter(|n| n.kind().is_statement()).collect();
+fn empty_section<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let statements: Vec<Node<'a>> = node.named().filter(|n| n.kind().is_statement()).collect();
     let only_default = node.named().filter(|n| n.is_any(&[Kind::CaseLabel, Kind::DefaultLabel])).all(|l| l.is(Kind::DefaultLabel));
     if only_default && matches!(statements[..], [b] if b.is(Kind::BreakStatement)) {
         ctx.report_fix(

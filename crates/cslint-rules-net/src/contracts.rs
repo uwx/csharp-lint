@@ -17,8 +17,8 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// Whether `local` is dereferenced in `scope` before any null check.
-fn dereferenced_without_check(ctx: &Ctx, local: LocalRef, scope: Node) -> bool {
-    let mut uses: Vec<Node> =
+fn dereferenced_without_check<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>, scope: Node<'a>) -> bool {
+    let mut uses: Vec<Node<'a>> =
         ctx.model.nodes().filter(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Local(local) && scope.contains(*n)).map(|(n, _)| n).collect();
     uses.sort_by_key(|n| n.start());
     for u in uses {
@@ -55,13 +55,13 @@ fn dereferenced_without_check(ctx: &Ctx, local: LocalRef, scope: Node) -> bool {
 }
 
 /// Parameters dereferenced before anything has looked at whether they are null.
-fn unchecked_arguments(ctx: &mut Ctx, node: Node) {
+fn unchecked_arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.is_externally_visible()) else { return };
     let Some(body) = node.body() else { return };
-    let candidates: Vec<LocalRef> =
+    let candidates: Vec<LocalRef<'a>> =
         m.params.iter().filter(|p| p.ty.is_reference_type() && !p.flags.has(Flags::OUT)).filter_map(|p| ctx.model.declared(p.decl?)).collect();
     for local in candidates {
-        let mut uses: Vec<Node> =
+        let mut uses: Vec<Node<'a>> =
             ctx.model.nodes().filter(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Local(local) && node.contains(*n)).map(|(n, _)| n).collect();
         uses.sort_by_key(|n| n.start());
         for u in uses {
@@ -121,7 +121,7 @@ fn unchecked_arguments(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn culture(ctx: &mut Ctx, node: Node) {
+fn culture<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.expr().is_some_and(|e| e.is(Kind::MemberAccessExpression) && e.name().is_some_and(|n| n.text() == "ToLowerInvariant")) {
         ctx.report("CA1308", node, "Some characters do not survive a round trip through lowercase; normalize to uppercase");
         return;
@@ -136,8 +136,8 @@ fn culture(ctx: &mut Ctx, node: Node) {
         return;
     };
     let owner = m.container.self_ty();
-    let named = |t: Ty, ns: &str, n: &str| t.is_named(ns, n, 0);
-    let has = |m: MemberRef, ns: &str, n: &str| m.params.iter().any(|p| named(p.ty, ns, n));
+    let named = |t: Ty<'a>, ns: &str, n: &str| t.is_named(ns, n, 0);
+    let has = |m: MemberRef<'a>, ns: &str, n: &str| m.params.iter().any(|p| named(p.ty, ns, n));
     let string = m.container.special == Special::String;
     let sliced_string =
         node.expr().and_then(Node::expr).filter(|r| r.is(Kind::ElementAccessExpression) && r.expr().is_some_and(|e| ctx.model.ty(e).is_string()));
@@ -183,7 +183,7 @@ fn culture(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn types(ctx: &mut Ctx, node: Node) {
+fn types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -197,7 +197,7 @@ fn types(ctx: &mut Ctx, node: Node) {
         if !(has(&[]) && has(&[Special::String]) && has(&[Special::String, Special::Exception])) {
             let base = t.base().is_some_and(|b| b.is_named("System", "Exception", 0) || b.is_named("System", "ApplicationException", 0));
             let written = |types: &[Special]| {
-                let same = |c: &&MemberRef| c.params.len() == types.len() && c.params.iter().zip(types).all(|(p, s)| p.ty.is(*s));
+                let same = |c: &&MemberRef<'a>| c.params.len() == types.len() && c.params.iter().zip(types).all(|(p, s)| p.ty.is(*s));
                 t.members().named(".ctor").iter().any(|c| same(&c) && c.decl.is_some_and(|d| d.is(Kind::ConstructorDeclaration)))
             };
             let exception = cslint_rules_base::edits::type_name(ctx, node, "System", "Exception");
@@ -248,9 +248,9 @@ fn types(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn parameter_names(ctx: &mut Ctx, node: Node) {
+fn parameter_names<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.is_externally_visible()) else { return };
-    let mut bases: Vec<MemberRef> = ctx.project.overridden(m).map(|f| f.member).into_iter().collect();
+    let mut bases: Vec<MemberRef<'a>> = ctx.project.overridden(m).map(|f| f.member).into_iter().collect();
     if bases.is_empty() {
         bases = ctx.project.implemented(m).into_iter().map(|f| f.member).collect();
     }
@@ -277,7 +277,7 @@ fn parameter_names(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn stray_suppress_finalize(ctx: &mut Ctx, node: Node) {
+fn stray_suppress_finalize<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.call(node).is_some_and(|c| c.is("System", "GC", "SuppressFinalize")) {
         return;
     }
@@ -287,7 +287,7 @@ fn stray_suppress_finalize(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn suppress_finalize(ctx: &mut Ctx, node: Node) {
+fn suppress_finalize<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let dispose = m.name == "Dispose" && m.params.is_empty() && m.ty.is_void() && m.kind == MemberKind::Method;
     if !dispose || !(m.container.is_class() || m.container.is_interface()) || !ctx.project.is_disposable(m.container.self_ty()) || m.is_abstract() {

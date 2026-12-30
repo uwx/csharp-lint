@@ -55,7 +55,7 @@ impl Limits {
         self.supported.is_empty() && self.unsupported.is_empty() && self.obsolete.is_empty()
     }
 
-    fn read(attributes: &[Attr]) -> Limits {
+    fn read<'a>(attributes: &[Attr<'a>]) -> Limits {
         let mut out = Limits::default();
         for a in attributes {
             let Some(d) = a.ty.def().filter(|d| d.namespace == "System.Runtime.Versioning") else { continue };
@@ -104,7 +104,7 @@ impl Limits {
     }
 }
 
-fn of_type(ctx: &Ctx, t: TypeRef) -> Limits {
+fn of_type<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> Limits {
     let own = Limits::read(t.attributes());
     match t.container {
         Some(c) => own.within(of_type(ctx, c)),
@@ -112,7 +112,7 @@ fn of_type(ctx: &Ctx, t: TypeRef) -> Limits {
     }
 }
 
-fn of_assembly(ctx: &Ctx, t: TypeRef) -> Limits {
+fn of_assembly<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> Limits {
     let mut limits = Limits::read(t.assembly.attributes());
     if std::ptr::eq(t.assembly, ctx.project.assembly) {
         limits.supported.extend(target_platform(ctx));
@@ -122,7 +122,7 @@ fn of_assembly(ctx: &Ctx, t: TypeRef) -> Limits {
 }
 
 /// `net10.0-windows10.0.19041` promises that platform for the whole project.
-fn target_platform(ctx: &Ctx) -> Option<Platform> {
+fn target_platform<'a>(ctx: &Ctx<'a, '_>) -> Option<Platform> {
     let (_, platform) = ctx.project.info.target_framework.split_once('-')?;
     let mut platform = Platform::parse(platform);
     if platform.name == "windows" && platform.version == Version::default() {
@@ -131,12 +131,12 @@ fn target_platform(ctx: &Ctx) -> Option<Platform> {
     Some(platform)
 }
 
-fn of_member(ctx: &Ctx, m: MemberRef) -> Limits {
+fn of_member<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> Limits {
     Limits::read(m.attributes()).within(of_type(ctx, m.container))
 }
 
 /// Limits on the accessors that the access uses.
-fn of_accessors(ctx: &Ctx, m: MemberRef, access: Access) -> Limits {
+fn of_accessors<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>, access: Access) -> Limits {
     let (reads, writes) = match access {
         Access::Read => (true, false),
         Access::Write => (false, true),
@@ -158,7 +158,7 @@ fn of_accessors(ctx: &Ctx, m: MemberRef, access: Access) -> Limits {
     out
 }
 
-fn named(ctx: &mut Ctx, node: Node) {
+fn named<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member(node).filter(|m| m.kind != MemberKind::Constructor && m.decl.is_none_or(|d| !d.is(Kind::LocalFunctionStatement))) else {
         return;
     };
@@ -177,11 +177,11 @@ fn named(ctx: &mut Ctx, node: Node) {
     check(ctx, whole, &limits, m.name);
 }
 
-fn is_nameof(n: Node) -> bool {
+fn is_nameof<'a>(n: Node<'a>) -> bool {
     n.is(Kind::InvocationExpression) && n.expr().is_some_and(|e| e.text() == "nameof")
 }
 
-fn created(ctx: &mut Ctx, node: Node) {
+fn created<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let mut limits = match (ctx.model.call(node), ty.def()) {
         (Some(m), _) => of_member(ctx, m),
@@ -196,8 +196,8 @@ fn created(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn type_arguments(ctx: &Ctx, ty: Ty) -> Limits {
-    let limited = |a: &Ty| a.def().map(|d| of_type(ctx, d)).filter(|l| !l.is_empty());
+fn type_arguments<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> Limits {
+    let limited = |a: &Ty<'a>| a.def().map(|d| of_type(ctx, d)).filter(|l| !l.is_empty());
     ty.args().iter().find_map(limited).unwrap_or_default()
 }
 
@@ -208,7 +208,7 @@ enum Reach {
     Only(Vec<Platform>),
 }
 
-fn check(ctx: &mut Ctx, at: Node, limits: &Limits, name: &str) {
+fn check<'a>(ctx: &mut Ctx<'a, '_>, at: Node<'a>, limits: &Limits, name: &str) {
     let Some(reach) = reach(ctx, at, limits) else { return };
     let covered = |p: &Platform| limits.supported.iter().any(|s| s.name == p.name && p.version >= s.version);
     let outside = !limits.supported.is_empty()
@@ -243,7 +243,7 @@ type Fact = (Platform, bool);
 type Clause = Vec<Fact>;
 
 /// `None` when the code cannot run at all, or nothing is left to check.
-fn reach(ctx: &Ctx, at: Node, target: &Limits) -> Option<Reach> {
+fn reach<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, target: &Limits) -> Option<Reach> {
     let mut caller =
         ctx.model.enclosing_member(at).map(|m| of_member(ctx, m)).or_else(|| ctx.model.enclosing_type(at).map(|t| of_type(ctx, t))).unwrap_or_default();
     for inner in at.ancestors().filter(|a| a.is_any(&[Kind::AccessorDeclaration, Kind::LocalFunctionStatement]) && a.has(Kind::AttributeList)) {
@@ -288,7 +288,7 @@ fn reach(ctx: &Ctx, at: Node, target: &Limits) -> Option<Reach> {
 }
 
 /// What is known to hold where the node runs.
-fn holding(ctx: &Ctx, at: Node, visited: &mut Vec<Node>) -> Vec<Clause> {
+fn holding<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, visited: &mut Vec<Node<'a>>) -> Vec<Clause> {
     let mut out = Vec::new();
     let mut inner = at;
     while let Some(outer) = inner.parent() {
@@ -326,7 +326,7 @@ fn holding(ctx: &Ctx, at: Node, visited: &mut Vec<Node>) -> Vec<Clause> {
 }
 
 /// What holds at all calls of the local function; `None` without calls.
-fn called(ctx: &Ctx, function: Node, visited: &mut Vec<Node>) -> Option<Vec<Clause>> {
+fn called<'a>(ctx: &Ctx<'a, '_>, function: Node<'a>, visited: &mut Vec<Node<'a>>) -> Option<Vec<Clause>> {
     if visited.contains(&function) {
         return None;
     }
@@ -334,14 +334,14 @@ fn called(ctx: &Ctx, function: Node, visited: &mut Vec<Node>) -> Option<Vec<Clau
     visited.push(function);
     let scope = function.parent()?;
     let calls = scope.walk().filter(|n| n.is(Kind::Identifier) && *n != name && n.text() == name.text() && !function.contains(*n));
-    let same = |n: &Node| matches!(ctx.model.sym(*n), Sym::Member(m) if m.decl == Some(function));
+    let same = |n: &Node<'a>| matches!(ctx.model.sym(*n), Sym::Member(m) if m.decl == Some(function));
     let known = calls.filter(same).map(|c| holding(ctx, c, visited)).reduce(either);
     visited.pop();
     known
 }
 
 /// What holds behind a statement.
-fn after(ctx: &Ctx, statement: Node) -> Vec<Clause> {
+fn after<'a>(ctx: &Ctx<'a, '_>, statement: Node<'a>) -> Vec<Clause> {
     if statement.is(Kind::IfStatement) {
         let condition = |truth| statement.condition().map(|c| facts(ctx, c, truth)).unwrap_or_default();
         if statement.child(Field::Consequence).is_some_and(leaves) {
@@ -357,7 +357,7 @@ fn after(ctx: &Ctx, statement: Node) -> Vec<Clause> {
 }
 
 /// Whether control never gets past the statement.
-fn leaves(s: Node) -> bool {
+fn leaves<'a>(s: Node<'a>) -> bool {
     match s.kind() {
         Kind::Block => s.last_named().is_some_and(leaves),
         Kind::ReturnStatement | Kind::ThrowStatement | Kind::ContinueStatement | Kind::BreakStatement | Kind::GotoStatement => true,
@@ -371,12 +371,12 @@ fn either(a: Vec<Clause>, b: Vec<Clause>) -> Vec<Clause> {
 }
 
 /// What follows about the platform when the condition has the given value.
-fn facts(ctx: &Ctx, condition: Node, truth: bool) -> Vec<Clause> {
+fn facts<'a>(ctx: &Ctx<'a, '_>, condition: Node<'a>, truth: bool) -> Vec<Clause> {
     let c = condition.unparen();
     match c.kind() {
         Kind::PrefixUnaryExpression if c.op() == "!" => c.expr().map(|e| facts(ctx, e, !truth)).unwrap_or_default(),
         Kind::BinaryExpression if matches!(c.op(), "&&" | "||") => {
-            let side = |n: Option<Node>| n.map(|n| facts(ctx, n, truth)).unwrap_or_default();
+            let side = |n: Option<Node<'a>>| n.map(|n| facts(ctx, n, truth)).unwrap_or_default();
             let (mut l, r) = (side(c.left()), side(c.right()));
             if (c.op() == "&&") == truth {
                 l.extend(r);
@@ -400,7 +400,7 @@ fn facts(ctx: &Ctx, condition: Node, truth: bool) -> Vec<Clause> {
 }
 
 /// Members marked as guards of a platform.
-fn guarded(m: MemberRef, truth: bool) -> Vec<Clause> {
+fn guarded<'a>(m: MemberRef<'a>, truth: bool) -> Vec<Clause> {
     let named = |attribute: &str| -> Vec<Platform> {
         let marks = m.attributes().iter().filter(|a| a.is(attribute));
         marks.filter_map(|a| a.const_arg(0).and_then(Const::as_str).map(Platform::parse)).collect()
@@ -414,9 +414,9 @@ fn guarded(m: MemberRef, truth: bool) -> Vec<Clause> {
 }
 
 /// The platform a call asks for.
-fn tested(ctx: &Ctx, call: Node) -> Option<Platform> {
+fn tested<'a>(ctx: &Ctx<'a, '_>, call: Node<'a>) -> Option<Platform> {
     let m = ctx.model.call(call)?;
-    let args: Vec<Node> = call.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = call.args().filter_map(Node::expr).collect();
     let version = |from: usize| {
         let mut v = Version::default();
         for (slot, a) in v.iter_mut().zip(args.get(from..).unwrap_or_default()) {
@@ -424,7 +424,7 @@ fn tested(ctx: &Ctx, call: Node) -> Option<Platform> {
         }
         Some(v)
     };
-    let text = |n: Node| ctx.model.constant(n).and_then(Const::as_str).map(Platform::parse);
+    let text = |n: Node<'a>| ctx.model.constant(n).and_then(Const::as_str).map(Platform::parse);
     if m.container.is_named("System", "OperatingSystem") {
         return match m.name {
             "IsOSPlatform" => text(*args.first()?),

@@ -13,15 +13,15 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["ConstructorWithMustDisposeResourceAttributeBaseIsNotAnnotated"], kinds: &[Kind::ConstructorDeclaration], run: unannotated_constructor },
 ];
 
-fn throw_if_null(ctx: &mut Ctx, node: Node) {
+fn throw_if_null<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let helper = ctx.project.find_type("System", "ArgumentNullException", 0).is_some_and(|t| !t.members().named("ThrowIfNull").is_empty());
     let (Some(c), Some(body)) = (node.condition().map(Node::unparen), node.child(Field::Consequence)) else { return };
     // Without nullable annotations ReSharper leaves these checks alone.
     if !helper || !ctx.model.nullable_at(node).annotations || node.child(Field::Alternative).is_some() {
         return;
     }
-    let null = |n: &Node| n.is(Kind::NullLiteral);
-    let pair = |a: Option<Node>, b: Option<Node>| match (a, b) {
+    let null = |n: &Node<'a>| n.is(Kind::NullLiteral);
+    let pair = |a: Option<Node<'a>>, b: Option<Node<'a>>| match (a, b) {
         (Some(a), Some(b)) if null(&b) => Some(a),
         (Some(a), Some(b)) if null(&a) => Some(b),
         _ => None,
@@ -38,7 +38,7 @@ fn throw_if_null(ctx: &mut Ctx, node: Node) {
     let statement = if body.is(Kind::Block) { body.named().next().filter(|_| body.named().count() == 1) } else { Some(body) };
     let thrown = statement.filter(|s| s.is(Kind::ThrowStatement)).and_then(Node::expr);
     let (Some(subject), Some(thrown)) = (subject.filter(|s| s.is(Kind::Identifier)), thrown) else { return };
-    let args: Vec<Node> = thrown.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = thrown.args().filter_map(Node::expr).collect();
     let named = matches!(args[..], [a] if ctx.model.constant(a).and_then(Const::as_str) == Some(subject.text()));
     let parameter = ctx.model.local(subject).is_some_and(|l| l.is_parameter() && l.ty.is_reference_type());
     if named && parameter && ctx.model.ty(thrown).is_named("System", "ArgumentNullException", 0) {
@@ -47,7 +47,7 @@ fn throw_if_null(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn suppression(ctx: &mut Ctx, node: Node) {
+fn suppression<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() == "!" {
         ctx.report("NullableWarningSuppressionIsUsed", node.last_leaf(), "This hides a warning about a possible null");
     }
@@ -86,7 +86,7 @@ fn parse_template(text: &str) -> (Vec<Hole<'_>>, Vec<usize>) {
     (holes, stray)
 }
 
-fn template_parameter(m: MemberRef) -> Option<usize> {
+fn template_parameter<'a>(m: MemberRef<'a>) -> Option<usize> {
     let logging =
         m.container.is_named("Microsoft.Extensions.Logging", "LoggerExtensions") || m.container.is_named("Microsoft.Extensions.Logging", "LoggerMessage");
     if !logging {
@@ -95,10 +95,10 @@ fn template_parameter(m: MemberRef) -> Option<usize> {
     m.params.iter().position(|p| matches!(p.name, "message" | "messageFormat" | "formatString"))
 }
 
-fn message_template(ctx: &mut Ctx, node: Node) {
+fn message_template<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let Some(at) = template_parameter(m) else { return };
-    let args: Vec<Node> = node.args().collect();
+    let args: Vec<Node<'a>> = node.args().collect();
     // The receiver of an extension call is not among the arguments.
     let extension = m.container.name == "LoggerExtensions"
         && node.expr().and_then(Node::expr).is_some_and(|r| !matches!(ctx.model.sym(r), cslint_lint::semantic::bind::Sym::Type(_)));
@@ -140,10 +140,10 @@ fn message_template(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn binary(ctx: &mut Ctx, node: Node) {
+fn binary<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     if matches!(node.op(), "<<" | ">>" | ">>>") {
-        let zero = |n: Node| ctx.model.constant(n).and_then(Const::as_int).map(|v| v == 0);
+        let zero = |n: Node<'a>| ctx.model.constant(n).and_then(Const::as_int).map(|v| v == 0);
         if zero(node) == Some(true) && zero(l) == Some(false) && zero(r) == Some(false) {
             let message = "This shifts every bit out; the result is always 0";
             ctx.report_fix("ShiftExpressionResultEqualsZero", node, message, Safety::Safe, vec![replace(node, "0")]);
@@ -153,7 +153,7 @@ fn binary(ctx: &mut Ctx, node: Node) {
     if !matches!(node.op(), "==" | "!=") {
         return;
     }
-    let folded = |n: Node| {
+    let folded = |n: Node<'a>| {
         let n = n.unparen();
         let m = ctx.model.call(n).filter(|m| m.container.is_named("System", "String") && m.params.is_empty())?;
         let culture = match m.name {
@@ -177,7 +177,7 @@ fn binary(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn static_lambda(ctx: &mut Ctx, node: Node) {
+fn static_lambda<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.has_modifier("static") {
         return;
     }
@@ -196,9 +196,9 @@ fn static_lambda(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("LambdaExpressionMustBeStatic", arrow, "This parameter asks for a `static` function, which allocates nothing", Safety::Safe, edits);
 }
 
-fn empty_contract(ctx: &mut Ctx, node: Node) {
+fn empty_contract<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
-    let marked = |a: &cslint_lint::semantic::symbol::Attr, n: &str| a.ty.def().is_some_and(|d| d.namespace == "System.ServiceModel" && d.name == n);
+    let marked = |a: &cslint_lint::semantic::symbol::Attr<'a>, n: &str| a.ty.def().is_some_and(|d| d.namespace == "System.ServiceModel" && d.name == n);
     let contract = t.attributes().iter().any(|a| marked(a, "ServiceContractAttribute"));
     if contract && !t.members().all.iter().any(|m| m.attributes().iter().any(|a| marked(a, "OperationContractAttribute"))) {
         let message = format!("Clients see no operation of `{}`; add `[OperationContract]`", t.name);
@@ -213,9 +213,9 @@ fn empty_contract(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn unannotated_constructor(ctx: &mut Ctx, node: Node) {
+fn unannotated_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
-    let annotated = |m: MemberRef| m.attributes().iter().any(|a| a.ty.def().is_some_and(|d| d.name == "MustDisposeResourceAttribute" && !d.is_source()));
+    let annotated = |m: MemberRef<'a>| m.attributes().iter().any(|a| a.ty.def().is_some_and(|d| d.name == "MustDisposeResourceAttribute" && !d.is_source()));
     let initializer = node.find(Kind::ConstructorInitializer);
     let base = match initializer {
         Some(i) if i.text().trim_start_matches(':').trim_start().starts_with("base") => ctx.model.call(i),

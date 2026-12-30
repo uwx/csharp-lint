@@ -19,19 +19,19 @@ pub const CHECKS: &[Check] = &[
 const CREATIONS: &[Kind] = &[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression];
 const LOOPS: &[Kind] = &[Kind::ForStatement, Kind::ForeachStatement, Kind::WhileStatement, Kind::DoStatement];
 
-fn function_of(node: Node) -> Option<Node> {
+fn function_of<'a>(node: Node<'a>) -> Option<Node<'a>> {
     node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::AccessorDeclaration))
 }
 
-fn references(ctx: &Ctx, local: LocalRef) -> Vec<Node> {
-    let mut all: Vec<Node> = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier)).map(|(n, _)| n).collect();
+fn references<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>) -> Vec<Node<'a>> {
+    let mut all: Vec<Node<'a>> = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier)).map(|(n, _)| n).collect();
     all.retain(|n| local.decl.name() != Some(*n) && *n != local.decl);
     all.sort_by_key(|n| n.start());
     all
 }
 
 /// The expression around parentheses, casts and `!`, which pass the object on unchanged.
-fn carrier(mut node: Node) -> Node {
+fn carrier<'a>(mut node: Node<'a>) -> Node<'a> {
     while let Some(p) = node.parent() {
         let passes = match p.kind() {
             Kind::ParenthesizedExpression | Kind::CastExpression => true,
@@ -49,7 +49,7 @@ fn carrier(mut node: Node) -> Node {
 }
 
 /// The name of the member accessed on the expression, with the access.
-fn accessed(node: Node) -> Option<(Node, Node)> {
+fn accessed<'a>(node: Node<'a>) -> Option<(Node<'a>, Node<'a>)> {
     let p = node.parent()?;
     match p.kind() {
         Kind::MemberAccessExpression if p.expr() == Some(node) => Some((p, p.name()?)),
@@ -61,12 +61,12 @@ fn accessed(node: Node) -> Option<(Node, Node)> {
     }
 }
 
-fn disposes(name: Node) -> bool {
+fn disposes<'a>(name: Node<'a>) -> bool {
     matches!(name.text(), "Dispose" | "DisposeAsync" | "Close")
 }
 
 /// These hold nothing that needs releasing.
-fn is_exempt(ty: Ty) -> bool {
+fn is_exempt<'a>(ty: Ty<'a>) -> bool {
     ty.strip_nullable().def().is_some_and(|d| {
         matches!(
             (d.namespace, d.name),
@@ -76,7 +76,7 @@ fn is_exempt(ty: Ty) -> bool {
 }
 
 /// Whether the expression makes a new object the caller has to dispose.
-fn makes_disposable(ctx: &Ctx, node: Node) -> bool {
+fn makes_disposable<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let ty = ctx.model.ty(node);
     if ty.is_value_type() || !ctx.project.is_disposable(ty) || is_exempt(ty) {
         return false;
@@ -106,7 +106,7 @@ enum Fate {
     Gone,
 }
 
-fn argument_fate(ctx: &Ctx, argument: Node, depth: u8) -> Fate {
+fn argument_fate<'a>(ctx: &Ctx<'a, '_>, argument: Node<'a>, depth: u8) -> Fate {
     let Some(call) = argument.parent().and_then(Node::parent) else { return Fate::Gone };
     if argument.has_modifier("ref") || argument.has_modifier("out") {
         return Fate::Gone;
@@ -145,7 +145,7 @@ fn argument_fate(ctx: &Ctx, argument: Node, depth: u8) -> Fate {
     if stores && !prints || ctx.project.is_disposable(m.ty) && !is_exempt(m.ty) { Fate::Gone } else { Fate::Kept }
 }
 
-fn fate(ctx: &Ctx, node: Node, depth: u8) -> Fate {
+fn fate<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, depth: u8) -> Fate {
     let whole = carrier(node);
     if let Some((access, name)) = accessed(whole) {
         if disposes(name) {
@@ -153,7 +153,7 @@ fn fate(ctx: &Ctx, node: Node, depth: u8) -> Fate {
         }
         // Fluent calls may return the object itself.
         let outer = access.parent().filter(|p| p.is(Kind::InvocationExpression)).unwrap_or(access);
-        let same = ctx.model.ty(outer).strip_nullable().bare() == ctx.model.ty(whole).strip_nullable().bare();
+        let same = ctx.model.ty(outer).strip_nullable().bare(ctx.project.world) == ctx.model.ty(whole).strip_nullable().bare(ctx.project.world);
         // Methods as values and extension methods may keep it.
         let method = ctx.model.member(name).filter(|m| m.is_method());
         let value = method.is_some() && !name.ancestors().take(3).any(|a| a.is(Kind::InvocationExpression));
@@ -169,7 +169,7 @@ fn fate(ctx: &Ctx, node: Node, depth: u8) -> Fate {
     }
 }
 
-fn lost_object(ctx: &mut Ctx, node: Node) {
+fn lost_object<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !makes_disposable(ctx, node) {
         return;
     }
@@ -230,7 +230,7 @@ fn lost_object(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether control can leave the block without reaching the only disposal.
-fn may_skip(declared: Node, block: Node, disposal: Node, name: &str) -> bool {
+fn may_skip<'a>(declared: Node<'a>, block: Node<'a>, disposal: Node<'a>, name: &str) -> bool {
     let mut inner = disposal;
     for a in disposal.ancestors().take_while(|a| *a != block) {
         match a.kind() {
@@ -254,18 +254,18 @@ fn may_skip(declared: Node, block: Node, disposal: Node, name: &str) -> bool {
     block.named().skip_while(|s| *s != declared).skip(1).take_while(|s| !s.contains(disposal)).any(|s| exits(s, disposal))
 }
 
-fn exits(node: Node, past: Node) -> bool {
+fn exits<'a>(node: Node<'a>, past: Node<'a>) -> bool {
     !node.is(Kind::ThrowStatement) && leaves(node, past) || node.named().any(|c| !c.kind().is_function_boundary() && exits(c, past))
 }
 
-fn used_after_dispose(ctx: &mut Ctx, node: Node) {
+fn used_after_dispose<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().map(Node::unparen) else { return };
     let Some(local) = ctx.model.local(e).filter(|l| l.kind == LocalKind::Using) else { return };
     if function_of(local.decl) != function_of(node) {
         return;
     }
     let Some(call) = node.parent().and_then(Node::parent).filter(|c| c.is(Kind::InvocationExpression)) else { return };
-    let is_task = |t: Ty| t.def().is_some_and(|d| d.namespace == "System.Threading.Tasks" && matches!(d.name, "Task" | "ValueTask"));
+    let is_task = |t: Ty<'a>| t.def().is_some_and(|d| d.namespace == "System.Threading.Tasks" && matches!(d.name, "Task" | "ValueTask"));
     if !is_task(ctx.model.ty(call)) {
         return;
     }
@@ -284,10 +284,10 @@ fn used_after_dispose(ctx: &mut Ctx, node: Node) {
 }
 
 /// Methods of the type that run when it is disposed.
-fn cleanup(ctx: &Ctx, t: TypeRef) -> Vec<Node> {
-    let own: FxHashMap<MemberRef, Node> = t.members().all.iter().filter_map(|m| m.decl.map(|d| (m, d))).map(|(m, d)| (&**m, d)).collect();
-    let mut seen: FxHashSet<MemberRef> = own.keys().copied().filter(|m| m.name.contains("Dispose") || m.name == "Close").collect();
-    let mut queue: Vec<MemberRef> = seen.iter().copied().collect();
+fn cleanup<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> Vec<Node<'a>> {
+    let own: FxHashMap<MemberRef<'a>, Node<'a>> = t.members().all.iter().filter_map(|m| m.decl.map(|d| (m, d))).map(|(m, d)| (&**m, d)).collect();
+    let mut seen: FxHashSet<MemberRef<'a>> = own.keys().copied().filter(|m| m.name.contains("Dispose") || m.name == "Close").collect();
+    let mut queue: Vec<MemberRef<'a>> = seen.iter().copied().collect();
     let mut found = Vec::new();
     while let Some(m) = queue.pop() {
         let Some(decl) = own.get(&m) else { continue };
@@ -304,14 +304,14 @@ fn cleanup(ctx: &Ctx, t: TypeRef) -> Vec<Node> {
     found
 }
 
-fn undisposed_fields(ctx: &mut Ctx, node: Node) {
+fn undisposed_fields<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node).filter(|t| !t.is_static()) else { return };
     let implements = |name| ctx.project.implements(t.self_ty(), "System", name, 0).is_some();
     // Parts in other files cannot be seen from here.
     if !(implements("IDisposable") || implements("IAsyncDisposable")) || t.decls.get().is_none_or(|d| d.len() != 1) {
         return;
     }
-    let fields: Vec<MemberRef> = t
+    let fields: Vec<MemberRef<'a>> = t
         .members()
         .all
         .iter()
@@ -321,7 +321,7 @@ fn undisposed_fields(ctx: &mut Ctx, node: Node) {
     if fields.is_empty() {
         return;
     }
-    let made = |ctx: &Ctx, v: Node| {
+    let made = |ctx: &Ctx<'a, '_>, v: Node<'a>| {
         let v = v.unparen();
         v.is_any(CREATIONS) || makes_disposable(ctx, v)
     };
@@ -362,29 +362,29 @@ fn undisposed_fields(ctx: &mut Ctx, node: Node) {
 
 /// One run of a sequence.
 #[derive(Clone, Copy)]
-struct Run {
+struct Run<'a> {
     /// Where the variable is mentioned.
-    at: Node,
+    at: Node<'a>,
     /// What makes it run.
-    site: Node,
+    site: Node<'a>,
 }
 
-fn is_lazy_type(ty: Ty) -> bool {
+fn is_lazy_type<'a>(ty: Ty<'a>) -> bool {
     let ty = ty.strip_nullable();
     ty.is_named("System.Collections", "IEnumerable", 0)
         || ty.is_named("System.Collections.Generic", "IEnumerable", 1)
         || ty.is_named("System.Linq", "IOrderedEnumerable", 1)
 }
 
-enum Use {
+enum Use<'a> {
     /// Runs here.
-    Runs(Node),
+    Runs(Node<'a>),
     /// Becomes the value of another variable, unchanged or as part of a query.
-    Becomes(LocalRef, bool),
+    Becomes(LocalRef<'a>, bool),
     Other,
 }
 
-fn follow(ctx: &Ctx, reference: Node) -> Use {
+fn follow<'a>(ctx: &Ctx<'a, '_>, reference: Node<'a>) -> Use<'a> {
     let mut node = reference;
     let mut query = false;
     loop {
@@ -421,7 +421,7 @@ fn follow(ctx: &Ctx, reference: Node) -> Use {
     }
 }
 
-fn runs(ctx: &Ctx, uses: &FxHashMap<LocalRef, Vec<Node>>, local: LocalRef, depth: usize) -> Vec<Run> {
+fn runs<'a>(ctx: &Ctx<'a, '_>, uses: &FxHashMap<LocalRef<'a>, Vec<Node<'a>>>, local: LocalRef<'a>, depth: usize) -> Vec<Run<'a>> {
     let mut found = Vec::new();
     let owner = function_of(local.decl);
     for &u in uses.get(&local).into_iter().flatten() {
@@ -440,11 +440,11 @@ fn runs(ctx: &Ctx, uses: &FxHashMap<LocalRef, Vec<Node>>, local: LocalRef, depth
 }
 
 /// The statement leaves the part of the function around `outside`.
-fn leaves(jump: Node, outside: Node) -> bool {
+fn leaves<'a>(jump: Node<'a>, outside: Node<'a>) -> bool {
     match jump.kind() {
         Kind::ReturnStatement | Kind::ThrowStatement => true,
         Kind::BreakStatement | Kind::ContinueStatement => {
-            let is_target = |a: &Node| LOOPS.contains(&a.kind()) || jump.is(Kind::BreakStatement) && a.is(Kind::SwitchStatement);
+            let is_target = |a: &Node<'a>| LOOPS.contains(&a.kind()) || jump.is(Kind::BreakStatement) && a.is(Kind::SwitchStatement);
             jump.ancestors().find(is_target).is_some_and(|t| t.contains(outside))
         }
         _ => false,
@@ -452,10 +452,10 @@ fn leaves(jump: Node, outside: Node) -> bool {
 }
 
 /// Whether one pass through the function can reach both.
-fn both(a: Node, b: Node) -> bool {
+fn both<'a>(a: Node<'a>, b: Node<'a>) -> bool {
     let (a, b) = if a.start() <= b.start() { (a, b) } else { (b, a) };
     let Some(common) = a.ancestors().find(|x| x.contains(b)) else { return false };
-    let below = |n: Node| std::iter::once(n).chain(n.ancestors()).take_while(|x| *x != common).last();
+    let below = |n: Node<'a>| std::iter::once(n).chain(n.ancestors()).take_while(|x| *x != common).last();
     let exclusive = match common.kind() {
         Kind::IfStatement | Kind::ConditionalExpression => {
             let condition = common.child(Field::Condition);
@@ -474,7 +474,7 @@ fn both(a: Node, b: Node) -> bool {
 }
 
 /// Whether a loop inside the variable's scope repeats the call.
-fn repeats(site: Node, scope: Node) -> bool {
+fn repeats<'a>(site: Node<'a>, scope: Node<'a>) -> bool {
     if site.is(Kind::ForeachStatement) {
         return false;
     }
@@ -497,8 +497,8 @@ fn repeats(site: Node, scope: Node) -> bool {
     false
 }
 
-fn repeated_enumeration(ctx: &mut Ctx, _: Node) {
-    let mut uses: FxHashMap<LocalRef, Vec<Node>> = FxHashMap::default();
+fn repeated_enumeration<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
+    let mut uses: FxHashMap<LocalRef<'a>, Vec<Node<'a>>> = FxHashMap::default();
     for (n, i) in ctx.model.nodes() {
         if let Sym::Local(l) = i.sym
             && n.is(Kind::Identifier)
@@ -517,7 +517,7 @@ fn repeated_enumeration(ctx: &mut Ctx, _: Node) {
             })
         })
     });
-    let mut reported: Vec<Node> = Vec::new();
+    let mut reported: Vec<Node<'a>> = Vec::new();
     for &local in uses.keys() {
         let lazy = local.is_parameter()
             || local.decl.child(Field::Value).map(Node::unparen).is_some_and(|v| {

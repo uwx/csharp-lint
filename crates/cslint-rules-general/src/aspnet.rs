@@ -29,7 +29,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["FormatStringPlaceholdersMismatch"], kinds: &[Kind::CompilationUnit], run: resource_placeholders },
 ];
 
-fn bind_async(ctx: &mut Ctx, node: Node) {
+fn bind_async<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node) else { return };
     if m.name != "BindAsync" || !m.is_static() {
         return;
@@ -45,34 +45,34 @@ fn bind_async(ctx: &mut Ctx, node: Node) {
 const MVC: &str = "Microsoft.AspNetCore.Mvc";
 
 /// `app.MapGet("/", handler)`
-fn is_endpoint(m: MemberRef) -> bool {
+fn is_endpoint<'a>(m: MemberRef<'a>) -> bool {
     m.name.starts_with("Map") && m.name != "MapGroup" && m.container.is_named("Microsoft.AspNetCore.Builder", "EndpointRouteBuilderExtensions")
 }
 
 /// A parameter of a route handler.
-struct Input {
-    node: Node,
-    name: &'static str,
-    ty: Ty,
+struct Input<'a> {
+    node: Node<'a>,
+    name: &'a str,
+    ty: Ty<'a>,
 }
 
-fn attributes(node: Node) -> impl Iterator<Item = Node> {
+fn attributes<'a>(node: Node<'a>) -> impl Iterator<Item = Node<'a>> {
     node.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute))
 }
 
-fn has_attribute(node: Node, name: &str) -> bool {
+fn has_attribute<'a>(node: Node<'a>, name: &str) -> bool {
     attributes(node).any(|a| attribute_is(a, name))
 }
 
-fn handlers(ctx: &mut Ctx, node: Node) {
+fn handlers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.call(node).is_some_and(is_endpoint) {
         return;
     }
-    let args: Vec<Node> = node.args().filter_map(Node::expr).map(Node::unparen).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).map(Node::unparen).collect();
     let Some(handler) = args.last().filter(|_| args.len() >= 2).copied() else { return };
     let method = ctx.model.member(handler).filter(|m| m.is_method() && !handler.is(Kind::LambdaExpression)).and_then(|m| m.decl);
     let Some(function) = Some(handler).filter(|h| h.is(Kind::LambdaExpression)).or(method) else { return };
-    let inputs: Vec<Input> = if function == handler {
+    let inputs: Vec<Input<'a>> = if function == handler {
         handler.params().filter_map(|p| Some(Input { node: p, name: p.name()?.text(), ty: ctx.model.declared(p)?.ty })).collect()
     } else {
         ctx.model.member(handler).into_iter().flat_map(|m| m.params).filter_map(|p| Some(Input { node: p.decl?, name: p.name, ty: p.ty })).collect()
@@ -87,7 +87,7 @@ fn handlers(ctx: &mut Ctx, node: Node) {
     for p in inputs.iter().filter(|p| has_attribute(p.node, "Bind")) {
         report_near(ctx, node, "ASP0003", p.node, "`[Bind]` is for models of controllers");
     }
-    let bodies: Vec<&Input> = inputs.iter().filter(|p| has_attribute(p.node, "FromBody")).collect();
+    let bodies: Vec<&Input<'a>> = inputs.iter().filter(|p| has_attribute(p.node, "FromBody")).collect();
     if bodies.len() > 1 {
         for p in bodies {
             report_near(ctx, node, "ASP0024", p.node, "The body can only be read into one parameter");
@@ -157,14 +157,14 @@ fn handlers(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether a parameter may come from the route at all.
-fn from_route(node: Node, ty: Ty) -> bool {
+fn from_route<'a>(node: Node<'a>, ty: Ty<'a>) -> bool {
     let special = ["HttpContext", "HttpRequest", "HttpResponse", "CancellationToken", "ClaimsPrincipal", "Stream", "PipeReader"];
     let elsewhere = ["FromServices", "FromKeyedServices", "FromBody", "FromQuery", "FromHeader", "FromForm"];
     !ty.def().is_some_and(|d| special.contains(&d.name)) && !elsewhere.iter().any(|a| has_attribute(node, a))
 }
 
 /// Whether a parameter reads the route parameter `name` under another name, or as part of an object.
-fn takes(node: Node, ty: Ty, name: &str) -> bool {
+fn takes<'a>(node: Node<'a>, ty: Ty<'a>, name: &str) -> bool {
     let quoted = format!("\"{name}\"").to_ascii_lowercase();
     if attributes(node).any(|a| attribute_is(a, "FromRoute") && a.text().to_ascii_lowercase().contains(&quoted)) {
         return true;
@@ -173,7 +173,7 @@ fn takes(node: Node, ty: Ty, name: &str) -> bool {
         return false;
     }
     let Some(d) = ty.def() else { return true };
-    let renamed = |m: MemberRef| m.attributes().iter().find(|a| a.is("FromRouteAttribute")).and_then(|a| a.named_arg("Name"));
+    let renamed = |m: MemberRef<'a>| m.attributes().iter().find(|a| a.is("FromRouteAttribute")).and_then(|a| a.named_arg("Name"));
     let mut members = d.members().all.iter().filter(|m| m.is_property());
     members.any(|m| match renamed(m) {
         Some(AttrValue::Const(Const::Str(n))) => n.eq_ignore_ascii_case(name),
@@ -181,26 +181,26 @@ fn takes(node: Node, ty: Ty, name: &str) -> bool {
     })
 }
 
-/// Findings can only point into the file that is looked at.
-fn report_near(ctx: &mut Ctx, call: Node, id: &'static str, at: Node, message: &'static str) {
+/// Findings<'a> can only point into the file that is looked at.
+fn report_near<'a>(ctx: &mut Ctx<'a, '_>, call: Node<'a>, id: &'static str, at: Node<'a>, message: &'static str) {
     if std::ptr::eq(call.file(), at.file()) {
         ctx.report(id, at, message);
     }
 }
 
-fn parsable(ctx: &Ctx, ty: Ty) -> bool {
+fn parsable<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> bool {
     if ty.is_string() || ty.is_object() || ty.is_enum() || ty.is_type_param() || !ty.is_known() || ty.has_error() || ty.special().is_numeric() {
         return true;
     }
     if ty.element().is_some() {
         return false;
     }
-    let own = |t: Ty, name: &str| ctx.project.lookup(t, name).into_iter().any(|f| f.member.is_static() && f.member.is_method());
+    let own = |t: Ty<'a>, name: &str| ctx.project.lookup(t, name).into_iter().any(|f| f.member.is_static() && f.member.is_method());
     let Some(d) = ty.def() else { return true };
     own(ty, "TryParse") || own(ty, "BindAsync") || d.namespace == "System" || d.namespace.starts_with("Microsoft.AspNetCore")
 }
 
-fn malformed(ctx: &mut Ctx, route: &Template) {
+fn malformed<'a>(ctx: &mut Ctx<'a, '_>, route: &Template) {
     let mut found: Vec<(Range<usize>, &str)> = Vec::new();
     let end = route.text.len();
     let last = route.segments.len().saturating_sub(1);
@@ -239,7 +239,7 @@ fn malformed(ctx: &mut Ctx, route: &Template) {
 }
 
 /// The values a function returns, with the statements that return them.
-fn returned(function: Node) -> Vec<(Node, Node)> {
+fn returned<'a>(function: Node<'a>) -> Vec<(Node<'a>, Node<'a>)> {
     let Some(body) = function.body() else { return Vec::new() };
     if !body.is(Kind::Block) {
         let e = if body.is(Kind::ArrowExpressionClause) { body.expr().or_else(|| body.first_named()) } else { Some(body) };
@@ -248,7 +248,7 @@ fn returned(function: Node) -> Vec<(Node, Node)> {
     body.walk_same_function().filter(|n| n.is(Kind::ReturnStatement)).filter_map(|s| Some((s, s.expr()?))).collect()
 }
 
-fn results(ctx: &mut Ctx, function: Node) {
+fn results<'a>(ctx: &mut Ctx<'a, '_>, function: Node<'a>) {
     for (at, value) in returned(function) {
         let ty = ctx.model.ty(value);
         let action = ctx.project.implements(ty, MVC, "IActionResult", 0).is_some() || ty.is_named(MVC, "IActionResult", 0);
@@ -259,18 +259,18 @@ fn results(ctx: &mut Ctx, function: Node) {
 }
 
 /// `[Authorize]` on a method does nothing when a lambda expression calls it.
-fn authorization_of_body(ctx: &mut Ctx, lambda: Node) {
+fn authorization_of_body<'a>(ctx: &mut Ctx<'a, '_>, lambda: Node<'a>) {
     let Some(body) = lambda.body() else { return };
     let statements = body.named().filter(|s| body.is(Kind::Block) && s.is_any(&[Kind::ReturnStatement, Kind::ExpressionStatement])).filter_map(Node::expr);
-    let calls: Vec<Node> = statements.chain(Some(body)).filter(|c| c.is(Kind::InvocationExpression)).collect();
-    let endpoint = |a: &Attr| a.ty.def().is_some_and(|d| d.namespace.starts_with("Microsoft.AspNetCore"));
+    let calls: Vec<Node<'a>> = statements.chain(Some(body)).filter(|c| c.is(Kind::InvocationExpression)).collect();
+    let endpoint = |a: &Attr<'a>| a.ty.def().is_some_and(|d| d.namespace.starts_with("Microsoft.AspNetCore"));
     let called = calls.into_iter().filter_map(|c| ctx.model.call(c)).find(|m| m.attributes().iter().any(endpoint));
     if let Some(called) = called {
         ctx.report("ASP0005", lambda, format!("The attributes of `{}` have no effect here; put them on the lambda expression", called.name));
     }
 }
 
-fn hosting(ctx: &mut Ctx, node: Node) {
+fn hosting<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(access) = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name)) = (access.expr(), access.name()) else { return };
     let simple = name.first_leaf().text();
@@ -348,7 +348,7 @@ fn hosting(ctx: &mut Ctx, node: Node) {
 }
 
 /// `b.Host.ConfigureLogging(l => l.AddConsole())` as `b.Logging.AddConsole()`.
-fn inlined(ctx: &Ctx, node: Node, app: &str, property: &str) -> Option<Edit> {
+fn inlined<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, app: &str, property: &str) -> Option<Edit> {
     let mut args = node.args();
     let lambda = args.next().and_then(Node::expr).filter(|l| l.is(Kind::LambdaExpression) && args.next().is_none())?;
     let mut parameters = lambda.params();
@@ -360,14 +360,14 @@ fn inlined(ctx: &Ctx, node: Node, app: &str, property: &str) -> Option<Edit> {
     (uses == 1 && first.text() == name && !node.has_comments()).then(|| replace(node, format!("{app}.{property}{}", ctx.file.slice(first.end()..body.end()))))
 }
 
-fn authorization_options(ctx: &mut Ctx, node: Node, name: Node) {
+fn authorization_options<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, name: Node<'a>) {
     let services = ctx.model.call(node).is_some_and(|m| m.container.is_named("Microsoft.Extensions.DependencyInjection", "PolicyServiceCollectionExtensions"));
     let mut args = node.args();
     let Some(lambda) = args.next().and_then(Node::expr).filter(|l| services && l.is(Kind::LambdaExpression) && args.next().is_none()) else { return };
     let (Some(parameter), Some(body)) = (lambda.params().next().and_then(Node::name).map(Node::text), lambda.body()) else { return };
-    let statements: Vec<Node> =
+    let statements: Vec<Node<'a>> =
         if body.is(Kind::Block) { body.named().map(|s| if s.is(Kind::ExpressionStatement) { s.expr().unwrap_or(s) } else { s }).collect() } else { vec![body] };
-    let on_options = |e: Node| e.is(Kind::MemberAccessExpression) && e.expr().is_some_and(|o| o.text() == parameter);
+    let on_options = |e: Node<'a>| e.is(Kind::MemberAccessExpression) && e.expr().is_some_and(|o| o.text() == parameter);
     let mut chain = String::from("AddAuthorizationBuilder()");
     for s in &statements {
         let step = match s.kind() {
@@ -394,7 +394,7 @@ fn authorization_options(ctx: &mut Ctx, node: Node, name: Node) {
     ctx.report_fix("ASP0025", node, "`AddAuthorizationBuilder` is made for this", Safety::Suggestion, edits);
 }
 
-fn known_header(ctx: &mut Ctx, node: Node) {
+fn known_header<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(headers) = node.expr() else { return };
     let ty = ctx.model.ty(headers);
     let Some(d) = ty.def().filter(|d| d.is_named("Microsoft.AspNetCore.Http", "IHeaderDictionary")) else { return };
@@ -403,7 +403,7 @@ fn known_header(ctx: &mut Ctx, node: Node) {
     let plain = header.replace('-', "");
     // `ContentType` is `Content-Type`, not `contenttype`.
     let words = |name: &str| name.as_bytes().windows(2).any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase());
-    let text = |t: Ty| t.is_named("Microsoft.Extensions.Primitives", "StringValues", 0);
+    let text = |t: Ty<'a>| t.is_named("Microsoft.Extensions.Primitives", "StringValues", 0);
     let mut properties = d.members().all.iter().filter(|m| m.is_property() && text(m.ty) && (header.contains('-') || !words(m.name)));
     let known = properties.find(|m| m.name.eq_ignore_ascii_case(&plain) && m.name != "DNT").map(|m| m.name);
     if let Some(name) = known {
@@ -412,12 +412,12 @@ fn known_header(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn discarded_result(ctx: &mut Ctx, node: Node) {
+fn discarded_result<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let target = ctx.model.converted(node);
     if !target.is_named("Microsoft.AspNetCore.Http", "RequestDelegate", 0) {
         return;
     }
-    let value = |t: Ty| t.is_named("System.Threading.Tasks", "Task", 1);
+    let value = |t: Ty<'a>| t.is_named("System.Threading.Tasks", "Task", 1);
     let wasted = if node.is(Kind::LambdaExpression) {
         !node.has_modifier("async") && returned(node).iter().any(|(_, e)| value(ctx.model.ty(*e)))
     } else {
@@ -456,8 +456,8 @@ fn shape(route: &Template) -> Option<String> {
     Some(if out == "/" { out } else { out.trim_start_matches('/').to_string() })
 }
 
-fn conflicting_handlers(ctx: &mut Ctx, node: Node) {
-    let mut known: Vec<(String, String, &'static str, Node)> = Vec::new();
+fn conflicting_handlers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let mut known: Vec<(String, String, &'a str, Node<'a>)> = Vec::new();
     for s in node.named().map(|s| if s.is(Kind::GlobalStatement) { s.first_named().unwrap_or(s) } else { s }) {
         let value = match s.kind() {
             Kind::ExpressionStatement => s.expr(),
@@ -487,21 +487,21 @@ fn conflicting_handlers(ctx: &mut Ctx, node: Node) {
     }
     for (i, (on, route, method, literal)) in known.iter().enumerate() {
         let same =
-            |(j, k): (usize, &(String, String, &str, Node))| j != i && k.0 == *on && k.1 == *route && (k.2 == *method || k.2 == "Map" || *method == "Map");
+            |(j, k): (usize, &(String, String, &str, Node<'a>))| j != i && k.0 == *on && k.1 == *route && (k.2 == *method || k.2 == "Map" || *method == "Map");
         if known.iter().enumerate().any(same) {
             ctx.report("ASP0022", *literal, "Another handler takes the same requests");
         }
     }
 }
 
-fn conflicting_actions(ctx: &mut Ctx, node: Node) {
+fn conflicting_actions<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node).filter(|t| is_controller(ctx, t)) else { return };
-    let mut known: Vec<(String, Vec<&'static str>, MemberRef, Node)> = Vec::new();
+    let mut known: Vec<(String, Vec<&'a str>, MemberRef<'a>, Node<'a>)> = Vec::new();
     let actions = t.members().all.iter().filter(|m| m.is_method() && m.attribute("NonActionAttribute").is_none());
     for m in actions.map(|m| &**m) {
         let provided = m.attributes().iter().filter_map(|a| Some((a, a.ty.def().filter(|d| d.namespace == MVC)?.name)));
-        let templates: Vec<(&Attr, &str)> = provided.filter(|(_, n)| *n == "RouteAttribute" || n.starts_with("Http")).collect();
-        let methods: Vec<&'static str> = templates.iter().map(|(_, n)| *n).filter(|n| *n != "RouteAttribute").collect();
+        let templates: Vec<(&Attr<'a>, &str)> = provided.filter(|(_, n)| *n == "RouteAttribute" || n.starts_with("Http")).collect();
+        let methods: Vec<&'a str> = templates.iter().map(|(_, n)| *n).filter(|n| *n != "RouteAttribute").collect();
         for (a, _) in templates {
             let Some(literal) = a.decl.and_then(|d| d.args().find(|x| x.name().is_none())).and_then(Node::expr) else { continue };
             let Some(route) = parse(literal.unparen()) else { continue };
@@ -511,7 +511,7 @@ fn conflicting_actions(ctx: &mut Ctx, node: Node) {
                 let simple = m.params.iter().all(|p| p.ty.is_string() || p.ty.is_value_type() || p.decl.is_some_and(|d| !from_route(d, p.ty)));
                 for p in route.parameters().filter(|_| simple) {
                     let bound =
-                        |x: &cslint_lint::semantic::symbol::Param| x.name.eq_ignore_ascii_case(p.text) || x.decl.is_some_and(|d| takes(d, x.ty, p.text));
+                        |x: &cslint_lint::semantic::symbol::Param<'a>| x.name.eq_ignore_ascii_case(p.text) || x.decl.is_some_and(|d| takes(d, x.ty, p.text));
                     if p.range.len() > 2 && !m.params.iter().any(bound) {
                         ctx.report("ASP0018", route.place(&p.range), format!("The action has no parameter `{}`", p.text));
                     }
@@ -535,10 +535,10 @@ fn conflicting_actions(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn overridden_authorization(ctx: &mut Ctx, node: Node) {
-    let interface = |ctx: &Ctx, a: &Attr, name: &str| ctx.project.implements(a.ty, "Microsoft.AspNetCore.Authorization", name, 0).is_some();
-    let open = |ctx: &Ctx, attributes: &'static [Attr]| attributes.iter().any(|a| interface(ctx, a, "IAllowAnonymous"));
-    let (own, first): (&'static [Attr], Option<TypeRef>) = if node.is(Kind::MethodDeclaration) {
+fn overridden_authorization<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let interface = |ctx: &Ctx<'a, '_>, a: &Attr<'a>, name: &str| ctx.project.implements(a.ty, "Microsoft.AspNetCore.Authorization", name, 0).is_some();
+    let open = |ctx: &Ctx<'a, '_>, attributes: &'a [Attr<'a>]| attributes.iter().any(|a| interface(ctx, a, "IAllowAnonymous"));
+    let (own, first): (&'a [Attr<'a>], Option<TypeRef<'a>>) = if node.is(Kind::MethodDeclaration) {
         let Some(m) = ctx.model.member_at(node) else { return };
         (m.attributes(), Some(m.container))
     } else {
@@ -561,7 +561,7 @@ fn overridden_authorization(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn public_program(ctx: &mut Ctx, node: Node) {
+fn public_program<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let root = ctx.file.root();
     let empty = !node.find(Kind::DeclarationList).is_some_and(|l| l.named().next().is_some());
     let program = node.name().is_some_and(|n| n.text() == "Program") && node.parent() == Some(root);
@@ -575,7 +575,7 @@ fn public_program(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn resources(ctx: &mut Ctx, node: Node) {
+fn resources<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named("System.ComponentModel", "ComponentResourceManager")) else { return };
     let key_index = usize::from(m.name == "ApplyResources");
     let Some(e) = node.args().nth(key_index).and_then(Node::expr).map(Node::unparen).filter(|e| e.is(Kind::StringLiteral)) else { return };
@@ -680,7 +680,7 @@ fn resx_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     files
 }
 
-fn resource_placeholders(ctx: &mut Ctx, node: Node) {
+fn resource_placeholders<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }

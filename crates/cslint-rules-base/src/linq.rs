@@ -63,19 +63,19 @@ pub const CHECKS: &[Check] = &[
 
 /// The call of a query operator, `source.Name(…)`.
 struct Operator<'a> {
-    node: Node,
-    source: Node,
-    name: Node,
-    method: MemberRef,
-    args: Vec<Node>,
+    node: Node<'a>,
+    source: Node<'a>,
+    name: Node<'a>,
+    method: MemberRef<'a>,
+    args: Vec<Node<'a>>,
     _marker: std::marker::PhantomData<&'a ()>,
 }
 
-fn operator<'a>(ctx: &Ctx<'a>, node: Node) -> Option<Operator<'a>> {
+fn operator<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<Operator<'a>> {
     let callee = node.expr().filter(|c| node.is(Kind::InvocationExpression) && c.is(Kind::MemberAccessExpression))?;
     let method = ctx.model.call(node)?;
     let linq = method.container.namespace == "System.Linq" && matches!(method.container.name, "Enumerable" | "Queryable" | "ParallelEnumerable");
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let (source, name) = (callee.expr()?, callee.name()?);
     // `Enumerable.Any(source)`
     let extension = !matches!(ctx.model.sym(source), cslint_lint::semantic::bind::Sym::Type(_));
@@ -83,7 +83,7 @@ fn operator<'a>(ctx: &Ctx<'a>, node: Node) -> Option<Operator<'a>> {
 }
 
 /// A lambda with one parameter and an expression for a body.
-fn simple_lambda(node: Node) -> Option<(Node, Node)> {
+fn simple_lambda<'a>(node: Node<'a>) -> Option<(Node<'a>, Node<'a>)> {
     let node = node.unparen();
     let mut params = node.params();
     let (param, None) = (params.next()?, params.next()) else { return None };
@@ -91,19 +91,19 @@ fn simple_lambda(node: Node) -> Option<(Node, Node)> {
     Some((param, body))
 }
 
-fn is_param(ctx: &Ctx, node: Node, param: Node) -> bool {
+fn is_param<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, param: Node<'a>) -> bool {
     ctx.model.local(node.unparen()).is_some_and(|l| Some(l) == ctx.model.declared(param))
 }
 
 /// `x != null`
-fn tests_param(ctx: &Ctx, node: Node, param: Node) -> bool {
+fn tests_param<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, param: Node<'a>) -> bool {
     let node = node.unparen();
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return false };
-    let null = |n: Node| n.is(Kind::NullLiteral);
+    let null = |n: Node<'a>| n.is(Kind::NullLiteral);
     node.is(Kind::BinaryExpression) && node.op() == "!=" && (null(r) && is_param(ctx, l, param) || null(l) && is_param(ctx, r, param))
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     array_creation(ctx, node);
     let Some(outer) = operator(ctx, node) else { return };
     let Some(inner) = operator(ctx, outer.source) else { return };
@@ -156,9 +156,9 @@ fn calls(ctx: &mut Ctx, node: Node) {
     ctx.report_fix(&id, node, "`OfType` finds the elements of a type", Safety::Safe, edits);
 }
 
-fn array_creation(ctx: &mut Ctx, node: Node) {
+fn array_creation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.name == "CreateInstance" && m.container.is_named("System", "Array")) else { return };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let Some(element) = args.first().map(|a| a.unparen()).filter(|a| a.is(Kind::TypeofExpression)).and_then(Node::ty) else { return };
     let id = match args.len() {
         2 if m.params.len() == 2 && !m.params[1].ty.element().is_some_and(|_| ctx.model.ty(args[1]).element().is_some()) => "UseArrayCreationExpression.1",
@@ -173,7 +173,7 @@ fn array_creation(ctx: &mut Ctx, node: Node) {
 }
 
 /// `source.Any(p) ? source.First(p) : null`, possibly guarded by `guard &&`.
-fn guarded_element(ctx: &mut Ctx, node: Node) {
+fn guarded_element<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(condition), Some(mut found), Some(mut other)) = (node.condition(), node.child(Field::Consequence), node.child(Field::Alternative)) else {
         return;
     };
@@ -233,9 +233,9 @@ fn guarded_element(ctx: &mut Ctx, node: Node) {
 }
 
 /// `source.Count() > 0`
-fn counted(ctx: &mut Ctx, node: Node) {
+fn counted<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
-    let number = |n: Node| ctx.model.constant(n).and_then(Const::as_int);
+    let number = |n: Node<'a>| ctx.model.constant(n).and_then(Const::as_int);
     let (call, op, limit) = match (number(l), number(r)) {
         (None, Some(n)) => (l, node.op(), n),
         (Some(n), None) => {
@@ -267,7 +267,7 @@ fn counted(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether the type is a collection of one kind of element that callers may only enumerate.
-pub fn element_type(ty: Ty) -> Option<Ty> {
+pub fn element_type<'a>(ty: Ty<'a>) -> Option<Ty<'a>> {
     let ty = ty.strip_nullable();
     if let cslint_lint::semantic::ty::TyKind::Array(element, rank) = ty.kind {
         return (rank == 1).then_some(element);

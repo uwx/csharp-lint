@@ -14,7 +14,7 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// Whitespace that `dotnet format` would change.
-fn formatting(ctx: &mut Ctx, _: Node) {
+fn formatting<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     if !ctx.file.errors.is_empty() {
         return;
     }
@@ -25,11 +25,11 @@ fn formatting(ctx: &mut Ctx, _: Node) {
 }
 
 /// The experimental options allow everything unless they are set to `false`.
-fn forbids(ctx: &Ctx, key: &str) -> bool {
+fn forbids<'a>(ctx: &Ctx<'a, '_>, key: &str) -> bool {
     ctx.option(key).is_some_and(|v| v.eq_ignore_ascii_case("false"))
 }
 
-fn blank_lines(ctx: &mut Ctx, root: Node) {
+fn blank_lines<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     if !forbids(ctx, "dotnet_style_allow_multiple_blank_lines_experimental") {
         return;
     }
@@ -60,7 +60,7 @@ fn blank_lines(ctx: &mut Ctx, root: Node) {
 }
 
 /// Statements that share a line with whatever comes before them.
-fn shared_lines(ctx: &mut Ctx, root: Node) {
+fn shared_lines<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     if !forbids(ctx, "csharp_style_allow_embedded_statements_on_same_line_experimental") {
         return;
     }
@@ -77,7 +77,7 @@ fn shared_lines(ctx: &mut Ctx, root: Node) {
 }
 
 /// `{ return x; }` may stay on one line when it is the body of a member or a lambda.
-fn is_short_body(block: Node) -> bool {
+fn is_short_body<'a>(block: Node<'a>) -> bool {
     let mut statements = block.named();
     let (Some(first), None) = (statements.next(), statements.next()) else { return false };
     let embeds = first.is_any(&[
@@ -95,12 +95,12 @@ fn is_short_body(block: Node) -> bool {
 }
 
 /// Whether the statements below `n` are part of a larger statement rather than the body of a function.
-fn owns_statements(n: Node) -> bool {
+fn owns_statements<'a>(n: Node<'a>) -> bool {
     n.kind().is_statement() || n.is_any(&[Kind::ElseClause, Kind::CatchClause, Kind::FinallyClause, Kind::SwitchSection])
 }
 
 /// `line` is the line of an enclosing statement that has been reported: moving that one comes first.
-fn collect(node: Node, line: Option<u32>, found: &mut Vec<Node>) {
+fn collect<'a>(node: Node<'a>, line: Option<u32>, found: &mut Vec<Node<'a>>) {
     let list = node.is_any(&[Kind::Block, Kind::SwitchSection, Kind::LabeledStatement]);
     for n in node.named() {
         let checked = if n.is(Kind::Block) {
@@ -118,17 +118,17 @@ fn collect(node: Node, line: Option<u32>, found: &mut Vec<Node>) {
     }
 }
 
-fn has_blank_line(ctx: &Ctx, from: u32, to: u32) -> bool {
+fn has_blank_line<'a>(ctx: &Ctx<'a, '_>, from: u32, to: u32) -> bool {
     from < to && ctx.file.slice(from..to).split('\n').skip(1).any(|l| l.trim().is_empty() && ctx.file.slice(from..to).matches('\n').count() > 1)
 }
 
 /// Closing braces with nothing but blank lines between them.
-fn closing_braces(ctx: &mut Ctx, root: Node) {
+fn closing_braces<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     if !forbids(ctx, "csharp_style_allow_blank_lines_between_consecutive_braces_experimental") {
         return;
     }
     let mut found = Vec::new();
-    let mut previous: Option<Node> = None;
+    let mut previous: Option<Node<'a>> = None;
     for leaf in root.leaves().filter(|l| l.start() < l.end()) {
         if let Some(p) = previous.replace(leaf).filter(|p| p.text() == "}" && leaf.text() == "}") {
             let gap = ctx.file.slice(p.end()..leaf.start());
@@ -146,7 +146,7 @@ fn closing_braces(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn after_block(ctx: &mut Ctx, node: Node) {
+fn after_block<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !forbids(ctx, "dotnet_style_allow_statement_immediately_after_block_experimental") {
         return;
     }
@@ -166,7 +166,7 @@ fn after_block(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn initializer_colon(ctx: &mut Ctx, node: Node) {
+fn initializer_colon<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let colon = node.first_leaf();
     let colon = if colon.text() == ":" { Some(colon) } else { node.prev_leaf().filter(|l| l.text() == ":") };
     let Some(colon) = colon.filter(|_| forbids(ctx, "csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental")) else { return };
@@ -175,7 +175,7 @@ fn initializer_colon(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn conditional_tokens(ctx: &mut Ctx, node: Node) {
+fn conditional_tokens<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !forbids(ctx, "csharp_style_allow_blank_line_after_token_in_conditional_expression_experimental") {
         return;
     }
@@ -192,7 +192,7 @@ fn conditional_tokens(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn arrow(ctx: &mut Ctx, node: Node) {
+fn arrow<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !forbids(ctx, "csharp_style_allow_blank_line_after_token_in_arrow_expression_clause_experimental") {
         return;
     }

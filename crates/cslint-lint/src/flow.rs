@@ -16,37 +16,37 @@ fn union(a: &mut Set, b: &Set) {
 }
 
 #[derive(Default)]
-pub struct Liveness {
+pub struct Liveness<'a> {
     /// Declarators and assignments whose value nothing reads.
-    pub dead: FxHashSet<Node>,
+    pub dead: FxHashSet<Node<'a>>,
     /// `out` arguments whose value nothing reads.
-    pub dead_out: FxHashSet<Node>,
+    pub dead_out: FxHashSet<Node<'a>>,
     /// Parameters whose argument is overwritten before anything reads it.
-    pub dead_parameters: FxHashSet<LocalRef>,
+    pub dead_parameters: FxHashSet<LocalRef<'a>>,
     /// Variables the analysis could follow.
-    pub tracked: FxHashSet<LocalRef>,
+    pub tracked: FxHashSet<LocalRef<'a>>,
 }
 
-struct Flow<'a> {
-    model: &'a Model,
-    index: FxHashMap<LocalRef, usize>,
+struct Flow<'a, 'm> {
+    model: &'m Model<'a>,
+    index: FxHashMap<LocalRef<'a>, usize>,
     breaks: Set,
     continues: Set,
     returns: Set,
     /// Live where an exception thrown here may land.
     handler: Set,
     /// Live at each label.
-    labels: FxHashMap<&'static str, Set>,
+    labels: FxHashMap<&'a str, Set>,
     record: bool,
-    dead: FxHashSet<Node>,
-    dead_out: FxHashSet<Node>,
+    dead: FxHashSet<Node<'a>>,
+    dead_out: FxHashSet<Node<'a>>,
 }
 
 /// Runs the analysis on every function in the file.
-pub fn liveness(model: &Model) -> Liveness {
+pub fn liveness<'a>(model: &Model<'a>) -> Liveness<'a> {
     let mut out = Liveness::default();
-    let mut excluded: FxHashSet<LocalRef> = FxHashSet::default();
-    let mut owners: FxHashMap<LocalRef, Option<Node>> = FxHashMap::default();
+    let mut excluded: FxHashSet<LocalRef<'a>> = FxHashSet::default();
+    let mut owners: FxHashMap<LocalRef<'a>, Option<Node<'a>>> = FxHashMap::default();
     for l in model.locals() {
         let owner = l.function();
         owners.insert(l, owner);
@@ -78,7 +78,7 @@ pub fn liveness(model: &Model) -> Liveness {
             excluded.insert(l);
         }
     }
-    let mut functions: FxHashMap<Node, Vec<LocalRef>> = FxHashMap::default();
+    let mut functions: FxHashMap<Node<'a>, Vec<LocalRef<'a>>> = FxHashMap::default();
     for (l, owner) in owners {
         if let Some(o) = owner.filter(|_| !excluded.contains(&l)) {
             functions.entry(o).or_default().push(l);
@@ -112,7 +112,7 @@ pub fn liveness(model: &Model) -> Liveness {
             flow.record = true;
         }
         let entry = flow.visit(body, empty);
-        let unread = |l: &&LocalRef| flow.local_index(l).is_some_and(|i| entry[i / 64] >> (i % 64) & 1 == 0);
+        let unread = |l: &&LocalRef<'a>| flow.local_index(l).is_some_and(|i| entry[i / 64] >> (i % 64) & 1 == 0);
         out.dead_parameters.extend(locals.iter().filter(|l| l.kind == LocalKind::Parameter).filter(unread));
         out.dead.extend(flow.dead);
         out.dead_out.extend(flow.dead_out);
@@ -121,12 +121,12 @@ pub fn liveness(model: &Model) -> Liveness {
     out
 }
 
-impl Flow<'_> {
-    fn local_index(&self, local: LocalRef) -> Option<usize> {
+impl<'a, 'm> Flow<'a, 'm> {
+    fn local_index(&self, local: LocalRef<'a>) -> Option<usize> {
         self.index.get(&local).copied()
     }
 
-    fn local(&self, node: Node) -> Option<usize> {
+    fn local(&self, node: Node<'a>) -> Option<usize> {
         let node = node.unparen();
         match self.model.sym(node) {
             Sym::Local(l) if node.is(Kind::Identifier) => self.index.get(&l).copied(),
@@ -140,7 +140,7 @@ impl Flow<'_> {
         state[local / 64] |= handler & (1 << (local % 64));
     }
 
-    fn write(&mut self, at: Node, local: usize, state: &mut Set) {
+    fn write(&mut self, at: Node<'a>, local: usize, state: &mut Set) {
         let live = (state[local / 64] | self.handler[local / 64]) >> (local % 64) & 1 == 1;
         if !live && self.record {
             self.dead.insert(at);
@@ -148,15 +148,15 @@ impl Flow<'_> {
         self.kill(local, state);
     }
 
-    fn opt(&mut self, node: Option<Node>, state: Set) -> Set {
+    fn opt(&mut self, node: Option<Node<'a>>, state: Set) -> Set {
         match node {
             Some(n) => self.visit(n, state),
             None => state,
         }
     }
 
-    fn sequence(&mut self, nodes: impl IntoIterator<Item = Node>, mut state: Set) -> Set {
-        let nodes: Vec<Node> = nodes.into_iter().collect();
+    fn sequence(&mut self, nodes: impl IntoIterator<Item = Node<'a>>, mut state: Set) -> Set {
+        let nodes: Vec<Node<'a>> = nodes.into_iter().collect();
         for n in nodes.into_iter().rev() {
             state = self.visit(n, state);
         }
@@ -166,7 +166,7 @@ impl Flow<'_> {
     /// A loop whose head runs `head`, then either leaves to `after` or runs the body and `step`.
     fn repeat(
         &mut self,
-        body: Option<Node>,
+        body: Option<Node<'a>>,
         after: Set,
         exits: bool,
         mut head: impl FnMut(&mut Self, Set) -> Set,
@@ -201,7 +201,7 @@ impl Flow<'_> {
     }
 
     /// Live before `node` when `after` is live behind it.
-    fn visit(&mut self, node: Node, after: Set) -> Set {
+    fn visit(&mut self, node: Node<'a>, after: Set) -> Set {
         if node.kind().is_statement() {
             let mut before = self.statement(node, after);
             union(&mut before, &self.handler);
@@ -210,8 +210,8 @@ impl Flow<'_> {
         self.expression(node, after)
     }
 
-    fn statement(&mut self, node: Node, after: Set) -> Set {
-        let always = |c: Option<Node>| c.is_none_or(|c| c.unparen().text() == "true");
+    fn statement(&mut self, node: Node<'a>, after: Set) -> Set {
+        let always = |c: Option<Node<'a>>| c.is_none_or(|c| c.unparen().text() == "true");
         match node.kind() {
             Kind::LocalFunctionStatement | Kind::EmptyStatement => after,
             Kind::IfStatement => {
@@ -259,8 +259,8 @@ impl Flow<'_> {
             }
             Kind::ForStatement => {
                 let condition = node.condition();
-                let updates: Vec<Node> = node.children().filter(|c| c.field() == Field::Update).collect();
-                let setup: Vec<Node> = node.named().filter(|c| !matches!(c.field(), Field::Update | Field::Condition | Field::Body)).collect();
+                let updates: Vec<Node<'a>> = node.children().filter(|c| c.field() == Field::Update).collect();
+                let setup: Vec<Node<'a>> = node.named().filter(|c| !matches!(c.field(), Field::Update | Field::Condition | Field::Body)).collect();
                 let state = self.repeat(node.body(), after, !always(condition), |me, s| me.opt(condition, s), |me, s| me.sequence(updates.iter().copied(), s));
                 self.sequence(setup, state)
             }
@@ -309,7 +309,7 @@ impl Flow<'_> {
         }
     }
 
-    fn try_statement(&mut self, node: Node, after: Set) -> Set {
+    fn try_statement(&mut self, node: Node<'a>, after: Set) -> Set {
         let outer = (self.breaks.clone(), self.continues.clone(), self.returns.clone(), self.handler.clone());
         let mut exit = after;
         if let Some(finally) = node.find(Kind::FinallyClause) {
@@ -334,7 +334,7 @@ impl Flow<'_> {
         state
     }
 
-    fn expression(&mut self, node: Node, mut after: Set) -> Set {
+    fn expression(&mut self, node: Node<'a>, mut after: Set) -> Set {
         match node.kind() {
             Kind::LambdaExpression | Kind::AnonymousMethodExpression => after,
             Kind::Identifier => {
@@ -376,7 +376,7 @@ impl Flow<'_> {
                     return self.visit(right, after);
                 }
                 if left.is(Kind::TupleExpression) && node.op() == "=" {
-                    let parts: Vec<Node> = left.find_all(Kind::Argument).filter_map(Node::expr).collect();
+                    let parts: Vec<Node<'a>> = left.find_all(Kind::Argument).filter_map(Node::expr).collect();
                     for p in &parts {
                         if let Some(l) = self.local(*p) {
                             self.kill(l, &mut after);
@@ -397,7 +397,7 @@ impl Flow<'_> {
             }
             Kind::ArgumentList | Kind::BracketedArgumentList => {
                 // `out` arguments are written after all arguments have been evaluated.
-                let args: Vec<Node> = node.find_all(Kind::Argument).collect();
+                let args: Vec<Node<'a>> = node.find_all(Kind::Argument).collect();
                 let mut rest = Vec::with_capacity(args.len());
                 for a in args {
                     let target = a.expr().filter(|_| a.has_modifier("out"));

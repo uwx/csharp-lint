@@ -5,7 +5,7 @@ mod output;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use cslint_core::lint::config::Config;
-use cslint_core::lint::{Diagnostic, REGISTRY, Safety, Severity, fix, run};
+use cslint_core::lint::{Bump, Diagnostic, REGISTRY, Safety, Severity, fix, run};
 use cslint_core::workspace::Workspace;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -184,26 +184,27 @@ fn lint(args: &LintArgs) -> Result<i32> {
     }
     let minimum = Severity::parse(&args.severity).with_context(|| format!("unknown severity `{}`", args.severity))?;
     let max = if args.fix_suggestions { Safety::Suggestion } else { Safety::Safe };
-    let mut workspace = Workspace::load(&paths, args.target_framework.as_deref())?;
+    let mut arena = Bump::new();
+    let mut workspace = Workspace::load(&arena, &paths, args.target_framework.as_deref())?;
     for p in &workspace.problems {
         eprintln!("warning: {p}");
     }
-    let lint = |workspace: &Workspace| -> Vec<Diagnostic> {
-        let mut found = run(workspace, &config);
-        found.retain(|d| d.severity >= minimum);
-        found
-    };
-    let mut found = lint(&workspace);
+    let mut found = run(&workspace, &config);
+    found.retain(|d| d.severity >= minimum);
     if args.fix || args.fix_suggestions || args.diff {
         let mut total = 0;
         for _ in 0..50 {
-            let (count, changed) = apply(&found, max, args.diff)?;
+            let (count, _changed) = apply(&found, max, args.diff)?;
             total += count;
             if count == 0 || args.diff {
                 break;
             }
-            workspace = workspace.reload(&changed)?;
-            found = lint(&workspace);
+            drop(found);
+            drop(workspace);
+            arena = Bump::new();
+            workspace = Workspace::load(&arena, &paths, args.target_framework.as_deref())?;
+            found = run(&workspace, &config);
+            found.retain(|d| d.severity >= minimum);
         }
         eprintln!("{total} fix(es) {}", if args.diff { "available" } else { "applied" });
         if args.diff {

@@ -38,11 +38,11 @@ pub const CHECKS: &[Check] = &[
     },
 ];
 
-fn statements(body: Node) -> Vec<Node> {
+fn statements<'a>(body: Node<'a>) -> Vec<Node<'a>> {
     if body.is(Kind::Block) { body.named().collect() } else { vec![body] }
 }
 
-fn single(body: Node) -> Option<Node> {
+fn single<'a>(body: Node<'a>) -> Option<Node<'a>> {
     match statements(body)[..] {
         [only] => Some(only),
         _ => None,
@@ -58,25 +58,25 @@ enum Query {
 }
 
 /// A loop read as a query: filters, projections and nested loops, then whatever consumes the elements.
-struct Pipeline {
+struct Pipeline<'a> {
     /// The loop itself, not one nested in it.
-    root: Node,
+    root: Node<'a>,
     /// What stands for the current element, and for the elements of the loops around it.
-    current: Vec<LocalRef>,
-    outer: Vec<LocalRef>,
+    current: Vec<LocalRef<'a>>,
+    outer: Vec<LocalRef<'a>>,
     /// The last filter; the element variable alone gives no reason for a query.
-    filter: Option<Node>,
+    filter: Option<Node<'a>>,
     operators: usize,
     /// Where the first operator ends. `Select((x, i) => ...)` knows the index, later operators do not.
     first_end: Option<u32>,
 }
 
-impl Pipeline {
-    fn mentions(ctx: &Ctx, nodes: &[Node], locals: &[LocalRef]) -> bool {
+impl<'a> Pipeline<'a> {
+    fn mentions(ctx: &Ctx<'a, '_>, nodes: &[Node<'a>], locals: &[LocalRef<'a>]) -> bool {
         nodes.iter().flat_map(|n| n.walk()).any(|n| n.is(Kind::Identifier) && ctx.model.local(n).is_some_and(|l| locals.contains(&l)))
     }
 
-    fn step(&mut self, expression: Node) {
+    fn step(&mut self, expression: Node<'a>) {
         self.operators += 1;
         // `var x = xs[i];` only names the element.
         if !expression.is(Kind::ElementAccessExpression) {
@@ -85,11 +85,11 @@ impl Pipeline {
     }
 
     /// The remaining statements stay in the loop, where only the last element variable is left.
-    fn stop(&self, ctx: &Ctx, rest: &[Node]) -> Query {
+    fn stop(&self, ctx: &Ctx<'a, '_>, rest: &[Node<'a>]) -> Query {
         if self.operators > 0 && !Self::mentions(ctx, rest, &self.outer) { Query::Partly } else { Query::No }
     }
 
-    fn run(&mut self, ctx: &Ctx, body: Node) -> Query {
+    fn run(&mut self, ctx: &Ctx<'a, '_>, body: Node<'a>) -> Query {
         let mut rest = statements(body);
         loop {
             if self.is_sink(ctx, &rest) {
@@ -101,7 +101,7 @@ impl Pipeline {
                     let mut all = first.find(Kind::VariableDeclaration).into_iter().flat_map(|d| d.find_all(Kind::VariableDeclarator));
                     let (Some(d), None) = (all.next(), all.next()) else { return self.stop(ctx, &rest) };
                     let (Some(value), Some(local)) = (d.child(Field::Value), ctx.model.declared(d)) else { return self.stop(ctx, &rest) };
-                    let uses: Vec<Node> =
+                    let uses: Vec<Node<'a>> =
                         after.iter().flat_map(|s| s.walk()).filter(|n| n.is(Kind::Identifier) && ctx.model.local(*n) == Some(local)).collect();
                     if first.has(Kind::KwUsing) || !fits_lambda(ctx, value) || uses.iter().any(|n| access_of(*n) != Use::Read) {
                         return self.stop(ctx, &rest);
@@ -157,9 +157,9 @@ impl Pipeline {
     }
 
     /// Statements that one LINQ operator at the end of the query replaces.
-    fn is_sink(&self, ctx: &Ctx, rest: &[Node]) -> bool {
+    fn is_sink(&self, ctx: &Ctx<'a, '_>, rest: &[Node<'a>]) -> bool {
         let Some(last) = rest.last() else { return false };
-        let mentions = |n: Node| Self::mentions(ctx, &[n], &self.current) || Self::mentions(ctx, &[n], &self.outer);
+        let mentions = |n: Node<'a>| Self::mentions(ctx, &[n], &self.current) || Self::mentions(ctx, &[n], &self.outer);
         let flat = self.outer.is_empty();
         let jumps = last.is_any(&[Kind::ReturnStatement, Kind::ThrowStatement]) || last.is(Kind::BreakStatement) && flat;
         // `if (xs.Any(...)) { ... }`
@@ -168,7 +168,7 @@ impl Pipeline {
         }
         match *rest {
             [s] if s.is(Kind::ReturnStatement) => {
-                let default = |n: Node| n.is_any(&[Kind::NullLiteral, Kind::DefaultExpression]) || matches!(n.text(), "0" | "false");
+                let default = |n: Node<'a>| n.is_any(&[Kind::NullLiteral, Kind::DefaultExpression]) || matches!(n.text(), "0" | "false");
                 let next = self.root.next_named().filter(|n| n.is(Kind::ReturnStatement)).and_then(Node::expr);
                 self.filter.is_some() && next.is_some_and(default)
             }
@@ -193,12 +193,12 @@ impl Pipeline {
     }
 
     /// A local that outlives the loop.
-    fn is_result(&self, ctx: &Ctx, n: Node) -> bool {
+    fn is_result(&self, ctx: &Ctx<'a, '_>, n: Node<'a>) -> bool {
         ctx.model.local(n).is_some_and(|l| l.kind == LocalKind::Local && !self.root.contains(l.decl))
     }
 
     /// `s += x`, `s++`, `ok = f(x) && ok`, `if (x > max) max = x`: the loop computes one value.
-    fn accumulates(&self, ctx: &Ctx, statement: Node) -> bool {
+    fn accumulates(&self, ctx: &Ctx<'a, '_>, statement: Node<'a>) -> bool {
         let Some(e) = statement.expr().filter(|_| statement.is(Kind::ExpressionStatement)) else { return false };
         match e.kind() {
             Kind::PostfixUnaryExpression | Kind::PrefixUnaryExpression => e.op() == "++" && e.expr().is_some_and(|l| self.is_result(ctx, l)),
@@ -206,7 +206,7 @@ impl Pipeline {
                 let (Some(l), Some(r)) = (e.left(), e.right()) else { return false };
                 let ty = ctx.model.ty(l);
                 let simple = ty.is_numeric() || ty.is_bool() || ty.is_string() || ty.is_value_type() && e.op() == "+=";
-                let again = |n: Node| n.walk().any(|n| n.is(Kind::Identifier) && n.text() == l.text());
+                let again = |n: Node<'a>| n.walk().any(|n| n.is(Kind::Identifier) && n.text() == l.text());
                 let combines = if e.op() == "=" { again(r) || self.filter.is_some_and(again) } else { matches!(e.op(), "+=" | "-=" | "*=" | "&=" | "|=") };
                 self.is_result(ctx, l) && simple && combines
             }
@@ -216,7 +216,7 @@ impl Pipeline {
 }
 
 /// Whether an expression can move into a lambda whose result is all that is left of it.
-fn fits_lambda(ctx: &Ctx, e: Node) -> bool {
+fn fits_lambda<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> bool {
     !e.walk().any(|n| match n.kind() {
         Kind::AwaitExpression | Kind::DeclarationExpression | Kind::RefExpression => true,
         // `is null` is the only pattern that an expression without patterns can say as well.
@@ -228,14 +228,14 @@ fn fits_lambda(ctx: &Ctx, e: Node) -> bool {
     })
 }
 
-fn adds_to_list(ctx: &Ctx, statement: Node) -> bool {
+fn adds_to_list<'a>(ctx: &Ctx<'a, '_>, statement: Node<'a>) -> bool {
     let Some(call) = statement.expr().filter(|e| statement.is(Kind::ExpressionStatement) && e.is(Kind::InvocationExpression)) else { return false };
     // A list in a field may be watched by others.
     let own = call.expr().and_then(Node::expr).is_some_and(|l| ctx.model.local(l).is_some());
     own && ctx.model.call(call).is_some_and(|m| m.name == "Add" && m.container.is_named("System.Collections.Generic", "List"))
 }
 
-fn foreach_to_query(ctx: &mut Ctx, node: Node) {
+fn foreach_to_query<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(source), Some(body), Some(keyword)) = (node.expr(), node.body(), node.find(Kind::KwForeach)) else { return };
     if node.has(Kind::KwAwait) || ctx.project.implements(ctx.model.ty(source), "System.Collections.Generic", "IEnumerable", 1).is_none() {
         return;
@@ -257,14 +257,14 @@ fn foreach_to_query(ctx: &mut Ctx, node: Node) {
 }
 
 /// LINQ would call the same enumerator as `foreach` does.
-fn enumerates_through_interface(ctx: &Ctx, source: Node) -> bool {
+fn enumerates_through_interface<'a>(ctx: &Ctx<'a, '_>, source: Node<'a>) -> bool {
     let ty = ctx.model.ty(source);
     ty.element().is_some()
         || ty.is_type_param()
         || ctx.project.lookup(ty, "GetEnumerator").iter().find(|f| f.member.params.is_empty()).is_none_or(|f| f.member.ty.is_interface())
 }
 
-fn counting_loop(ctx: &mut Ctx, node: Node) {
+fn counting_loop<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(body), Some(condition), Some(keyword)) = (node.body(), node.condition(), node.find(Kind::KwFor)) else { return };
     let Some(declaration) = node.find(Kind::VariableDeclaration) else { return };
     let mut declarators = declaration.find_all(Kind::VariableDeclarator);
@@ -277,7 +277,7 @@ fn counting_loop(ctx: &mut Ctx, node: Node) {
     let counted = limit.is(Kind::MemberAccessExpression) && limit.name().is_some_and(|n| matches!(n.text(), "Length" | "Count"));
     let Some(collection) = limit.expr().filter(|_| counted) else { return };
     let steps = node.named().filter(|n| n.field() == Field::Update).collect::<Vec<_>>();
-    let one = |n: Node| n.is_any(&[Kind::PostfixUnaryExpression, Kind::PrefixUnaryExpression]) && n.op() == "++";
+    let one = |n: Node<'a>| n.is_any(&[Kind::PostfixUnaryExpression, Kind::PrefixUnaryExpression]) && n.op() == "++";
     let collection_ty = ctx.model.ty(collection);
     let sequence = ctx.project.implements(collection_ty, "System.Collections.Generic", "IEnumerable", 1).is_some()
         || collection_ty.def().is_some_and(|d| d.namespace == "System" && matches!(d.name, "Span" | "ReadOnlySpan"));
@@ -286,7 +286,7 @@ fn counting_loop(ctx: &mut Ctx, node: Node) {
     if !matches!(steps[..], [s] if one(s)) || !sequence || !stable {
         return;
     }
-    let of_collection = |n: Node| n.is(Kind::ElementAccessExpression) && n.expr().is_some_and(|e| e.same_code(collection));
+    let of_collection = |n: Node<'a>| n.is(Kind::ElementAccessExpression) && n.expr().is_some_and(|e| e.same_code(collection));
     // Positions where the index is more than the way to the current element.
     let mut bare: Vec<u32> = Vec::new();
     for (n, _) in ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(index) && n.is(Kind::Identifier) && body.contains(*n)) {
@@ -329,14 +329,14 @@ fn counting_loop(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_collection(ctx: &Ctx, ty: Ty) -> bool {
+fn is_collection<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> bool {
     ty.element().is_some()
         || ty.def().is_some_and(|d| d.namespace == "System.Collections.Generic")
             && ctx.project.implements(ty, "System.Collections.Generic", "ICollection", 1).is_some()
 }
 
-fn variables(ctx: &mut Ctx, _: Node) {
-    let mut uses: FxHashMap<LocalRef, Vec<Node>> = FxHashMap::default();
+fn variables<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
+    let mut uses: FxHashMap<LocalRef<'a>, Vec<Node<'a>>> = FxHashMap::default();
     for (n, i) in ctx.model.nodes() {
         if let Sym::Local(l) = i.sym {
             if n.is(Kind::Identifier) && n != l.decl && l.decl.name() != Some(n) {
@@ -353,11 +353,11 @@ fn variables(ctx: &mut Ctx, _: Node) {
 }
 
 /// Everything done with the collection only fills it.
-fn never_queried(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
+fn never_queried<'a>(ctx: &mut Ctx<'a, '_>, local: LocalRef<'a>, uses: &[Node<'a>]) {
     if local.kind != LocalKind::Local || !local.decl.is(Kind::VariableDeclarator) || !is_collection(ctx, local.ty) {
         return;
     }
-    let created = |v: Node| {
+    let created = |v: Node<'a>| {
         v.is_any(&[
             Kind::ObjectCreationExpression,
             Kind::ImplicitObjectCreationExpression,
@@ -370,7 +370,7 @@ fn never_queried(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
     if local.decl.child(Field::Value).is_some_and(|v| !created(v)) {
         return;
     }
-    let fills = |n: &Node| {
+    let fills = |n: &Node<'a>| {
         let Some(p) = n.parent() else { return false };
         match p.kind() {
             Kind::AssignmentExpression => {
@@ -395,7 +395,7 @@ fn never_queried(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
 }
 
 /// Both nodes can run one after the other.
-fn both_run(a: Node, b: Node) -> bool {
+fn both_run<'a>(a: Node<'a>, b: Node<'a>) -> bool {
     for branch in a.ancestors().filter(|n| n.is_any(&[Kind::IfStatement, Kind::ConditionalExpression])) {
         if !branch.contains(b) {
             // The first one leaves the function from its own branch.
@@ -405,7 +405,7 @@ fn both_run(a: Node, b: Node) -> bool {
             }
             continue;
         }
-        let side = |n: Node| [Field::Consequence, Field::Alternative].into_iter().find(|f| branch.child(*f).is_some_and(|c| c.contains(n)));
+        let side = |n: Node<'a>| [Field::Consequence, Field::Alternative].into_iter().find(|f| branch.child(*f).is_some_and(|c| c.contains(n)));
         if side(a).zip(side(b)).is_some_and(|(x, y)| x != y) {
             return false;
         }
@@ -413,7 +413,7 @@ fn both_run(a: Node, b: Node) -> bool {
     true
 }
 
-fn enumerated_twice(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
+fn enumerated_twice<'a>(ctx: &mut Ctx<'a, '_>, local: LocalRef<'a>, uses: &[Node<'a>]) {
     if local.kind == LocalKind::BackingField
         || !(matches!(local.ty.special(), Special::IEnumerable | Special::IEnumerableT)
             || local.ty.is_named("System.Collections.Generic", "IAsyncEnumerable", 1))
@@ -423,7 +423,7 @@ fn enumerated_twice(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
     if uses.iter().any(|n| access_of(*n) != Use::Read) {
         return;
     }
-    let enumerates = |n: &Node| {
+    let enumerates = |n: &Node<'a>| {
         let Some(p) = n.parent() else { return false };
         if p.is(Kind::ForeachStatement) && p.expr() == Some(*n) {
             return true;
@@ -432,8 +432,8 @@ fn enumerated_twice(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
         call.and_then(|c| ctx.model.call(c))
             .is_some_and(|m| m.container.is_named("System.Linq", "Enumerable") || matches!(m.name, "GetEnumerator" | "GetAsyncEnumerator" | "WithCancellation"))
     };
-    let runs: Vec<Node> = uses.iter().copied().filter(enumerates).collect();
-    let repeated: Vec<Node> =
+    let runs: Vec<Node<'a>> = uses.iter().copied().filter(enumerates).collect();
+    let repeated: Vec<Node<'a>> =
         runs.iter().copied().filter(|a| runs.iter().any(|b| a != b && if a.start() < b.start() { both_run(*a, *b) } else { both_run(*b, *a) })).collect();
     let edits = (|| {
         if local.kind != LocalKind::Local || local.ty.special() != Special::IEnumerableT {
@@ -467,7 +467,7 @@ fn enumerated_twice(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
 }
 
 /// Runs its delegate before returning.
-fn runs_at_once(ctx: &Ctx, lambda: Node) -> bool {
+fn runs_at_once<'a>(ctx: &Ctx<'a, '_>, lambda: Node<'a>) -> bool {
     let call = lambda.parent().filter(|a| a.is(Kind::Argument)).and_then(|a| a.parent()?.parent());
     call.is_some_and(|c| {
         c.is(Kind::InvocationExpression)
@@ -481,7 +481,7 @@ fn runs_at_once(ctx: &Ctx, lambda: Node) -> bool {
     })
 }
 
-fn captured(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
+fn captured<'a>(ctx: &mut Ctx<'a, '_>, local: LocalRef<'a>, uses: &[Node<'a>]) {
     let owner = local.function();
     for n in uses {
         // The outermost closure between the use and the variable.
@@ -515,7 +515,7 @@ fn captured(ctx: &mut Ctx, local: LocalRef, uses: &[Node]) {
     }
 }
 
-fn dictionary(ctx: &mut Ctx, node: Node) {
+fn dictionary<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(c), Some(then)) = (node.condition().map(Node::unparen), node.child(Field::Consequence)) else { return };
     let missing = c.is(Kind::PrefixUnaryExpression) && c.op() == "!";
     let test = if missing { c.expr().map_or(c, Node::unparen) } else { c };
@@ -527,19 +527,19 @@ fn dictionary(ctx: &mut Ctx, node: Node) {
         return;
     }
     let Some(key) = test.args().next().and_then(Node::expr) else { return };
-    let same_entry = |e: Node| {
+    let same_entry = |e: Node<'a>| {
         e.is(Kind::ElementAccessExpression)
             && e.expr().is_some_and(|d| d.same_code(dictionary))
             && e.args().next().and_then(Node::expr).is_some_and(|k| k.same_code(key))
     };
-    let adds = |e: Node| {
+    let adds = |e: Node<'a>| {
         e.is(Kind::InvocationExpression)
             && e.expr().is_some_and(|a| {
                 a.is(Kind::MemberAccessExpression) && a.name().is_some_and(|n| n.text() == "Add") && a.expr().is_some_and(|d| d.same_code(dictionary))
             })
             && e.args().next().and_then(Node::expr).is_some_and(|k| k.same_code(key))
     };
-    let fills = |e: Node| {
+    let fills = |e: Node<'a>| {
         let made = e.right().is_some_and(|r| r.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression, Kind::CollectionExpression]));
         adds(e) || e.is(Kind::AssignmentExpression) && e.op() == "=" && e.left().is_some_and(same_entry) && !made
     };
@@ -571,7 +571,7 @@ fn dictionary(ctx: &mut Ctx, node: Node) {
     {
         ctx.report("CanSimplifyDictionaryLookupWithTryAdd", name, "`TryAdd` looks the key up once");
     } else if then.walk().any(|n| same_entry(n) && access_of(n) == Use::Read) {
-        let reads: Vec<Node> = then.walk().filter(|n| same_entry(*n)).collect();
+        let reads: Vec<Node<'a>> = then.walk().filter(|n| same_entry(*n)).collect();
         // Other uses of the dictionary in the branch might change it.
         let mentions =
             then.walk().filter(|n| n.same_code(dictionary) && !n.parent().is_some_and(|p| p.is(Kind::MemberAccessExpression) && p.name() == Some(*n))).count();

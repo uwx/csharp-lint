@@ -34,7 +34,7 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// `foreach` looks for `GetEnumerator` first and falls back to `IEnumerable`.
-fn enumerator(ctx: &mut Ctx, node: Node) {
+fn enumerator<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if foreach_pattern_ambiguous(ctx, node) {
         return;
     }
@@ -45,7 +45,7 @@ fn enumerator(ctx: &mut Ctx, node: Node) {
         return;
     }
     let named = t.members().named("GetEnumerator");
-    let method = |m: &&MemberRef| m.is_method() && m.explicit_interface.is_none() && m.params.iter().all(|p| p.is_optional());
+    let method = |m: &&MemberRef<'a>| m.is_method() && m.explicit_interface.is_none() && m.params.iter().all(|p| p.is_optional());
     if named.iter().any(|m| method(&m) && m.access == Access::Public && !m.is_static() && m.type_params.is_empty()) {
         return;
     }
@@ -56,11 +56,11 @@ fn enumerator(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn takes_no_required(params: &[Param]) -> bool {
+fn takes_no_required<'a>(params: &[Param<'a>]) -> bool {
     params.iter().enumerate().all(|(i, p)| p.is_optional() || (i + 1 == params.len() && p.is_params()))
 }
 
-fn extension_applies(ctx: &Ctx, ty: Ty, m: MemberRef) -> bool {
+fn extension_applies<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>, m: MemberRef<'a>) -> bool {
     if !m.is_method() || !m.is_extension() || m.flags.has(Flags::RECEIVER_STATIC) || !m.type_params.is_empty() {
         return false;
     }
@@ -72,7 +72,7 @@ fn extension_applies(ctx: &Ctx, ty: Ty, m: MemberRef) -> bool {
 }
 
 /// Several methods fit the collection pattern, so `foreach` cannot pick one.
-fn foreach_pattern_ambiguous(ctx: &mut Ctx, node: Node) -> bool {
+fn foreach_pattern_ambiguous<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) -> bool {
     let Some(e) = node.expr() else { return false };
     let ty = ctx.model.ty(e);
     if ty.has_error() {
@@ -80,7 +80,7 @@ fn foreach_pattern_ambiguous(ctx: &mut Ctx, node: Node) -> bool {
     }
     let asynchronous = node.has(Kind::KwAwait);
     let name = if asynchronous { "GetAsyncEnumerator" } else { "GetEnumerator" };
-    let mut instance: Vec<MemberRef> = Vec::new();
+    let mut instance: Vec<MemberRef<'a>> = Vec::new();
     if ty.def().is_some() {
         for found in ctx.project.lookup(ty, name) {
             let m = found.member;
@@ -109,12 +109,12 @@ fn foreach_pattern_ambiguous(ctx: &mut Ctx, node: Node) -> bool {
         if enumerable {
             return false;
         }
-        let applicable: Vec<MemberRef> =
+        let applicable: Vec<MemberRef<'a>> =
             cslint_rules_base::extensions::candidates(ctx, node, name).into_iter().filter(|m| extension_applies(ctx, ty, m)).collect();
         (applicable.len() > 1).then_some(applicable)
     };
     let Some(candidates) = ambiguous else { return false };
-    let show = |m: MemberRef| {
+    let show = |m: MemberRef<'a>| {
         let params: Vec<String> = m.params.iter().map(|p| p.ty.display()).collect();
         format!("`{}.{}({})`", m.container.name, m.name, params.join(", "))
     };
@@ -127,10 +127,10 @@ fn foreach_pattern_ambiguous(ctx: &mut Ctx, node: Node) -> bool {
 }
 
 /// A generic base class whose methods become the same once its type parameters are filled in.
-fn ambiguous_implementation(ctx: &mut Ctx, node: Node) {
+fn ambiguous_implementation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
-    let listed: Vec<(Node, Ty)> = node.find(Kind::BaseList).into_iter().flat_map(|l| l.named()).map(|n| (n, ctx.model.ty(n))).collect();
-    let bases: Vec<Ty> = ctx.project.base_chain(t.self_ty()).skip(1).filter(|b| b.def().is_some_and(|d| d.arity > 0 && d.is_source())).collect();
+    let listed: Vec<(Node<'a>, Ty<'a>)> = node.find(Kind::BaseList).into_iter().flat_map(|l| l.named()).map(|n| (n, ctx.model.ty(n))).collect();
+    let bases: Vec<Ty<'a>> = ctx.project.base_chain(t.self_ty()).skip(1).filter(|b| b.def().is_some_and(|d| d.arity > 0 && d.is_source())).collect();
     if bases.is_empty() {
         return;
     }
@@ -144,7 +144,7 @@ fn ambiguous_implementation(ctx: &mut Ctx, node: Node) {
                 }
                 let wanted = Found { member: m, owner: i };
                 bases.iter().any(|b| {
-                    let fits = |x: &&MemberRef| {
+                    let fits = |x: &&MemberRef<'a>| {
                         x.is_method()
                             && !x.is_static()
                             && x.access == Access::Public
@@ -153,8 +153,8 @@ fn ambiguous_implementation(ctx: &mut Ctx, node: Node) {
                     };
                     let all = b.def().map_or(&[][..], |d| d.members().named(m.name));
                     let mut candidates = all.iter().filter(fits);
-                    let same_result = |x: MemberRef, y: MemberRef| result_of(b, x).same(result_of(b, y));
-                    let implements = |x: &&MemberRef| {
+                    let same_result = |x: MemberRef<'a>, y: MemberRef<'a>| result_of(b, x).same(result_of(b, y));
+                    let implements = |x: &&MemberRef<'a>| {
                         let modes = x.params.iter().zip(m.params).all(|(p, q)| p.by_ref() == q.by_ref());
                         modes && Found { member: x, owner: *b }.map(x.ty).same(renamed(x, wanted))
                     };
@@ -173,33 +173,33 @@ fn ambiguous_implementation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn result_of(owner: &Ty, m: MemberRef) -> Ty {
+fn result_of<'a>(owner: &Ty<'a>, m: MemberRef<'a>) -> Ty<'a> {
     Found { member: m, owner: *owner }.map(m.ty)
 }
 
 /// The result of the interface method in terms of the type parameters of the other method.
-fn renamed(x: MemberRef, wanted: Found) -> Ty {
-    wanted.map(wanted.member.ty).substitute(&|tp| {
+fn renamed<'a>(x: MemberRef<'a>, wanted: Found<'a>) -> Ty<'a> {
+    wanted.map(wanted.member.ty).substitute(wanted.member.container.assembly.world, &|tp| {
         let i = wanted.member.type_params.iter().position(|p| *p == tp)?;
-        x.type_params.get(i).map(|p| Ty::param(p))
+        x.type_params.get(i).map(|p| Ty::param(x.container.assembly.world, p))
     })
 }
 
 /// The same parameter types; `ref` and `out` are one to the runtime.
-fn same_types(a: Found, b: Found) -> bool {
-    let kind = |p: &Param| (p.by_ref(), p.flags.has(Flags::IN));
+fn same_types<'a>(a: Found<'a>, b: Found<'a>) -> bool {
+    let kind = |p: &Param<'a>| (p.by_ref(), p.flags.has(Flags::IN));
     a.member.params.len() == b.member.params.len()
         && a.member.params.iter().zip(b.member.params).all(|(p, q)| {
-            let there = b.map(q.ty).substitute(&|tp| {
+            let there = b.map(q.ty).substitute(b.member.container.assembly.world, &|tp| {
                 let i = b.member.type_params.iter().position(|x| *x == tp)?;
-                a.member.type_params.get(i).map(|x| Ty::param(x))
+                a.member.type_params.get(i).map(|x| Ty::param(a.member.container.assembly.world, x))
             });
             kind(p) == kind(q) && a.map(p.ty).same(there)
         })
 }
 
 /// `[NotNullIfNotNull(nameof(a))] out string? b`
-fn null_output(ctx: &mut Ctx, node: Node) {
+fn null_output<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !(node.has_modifier("out") || node.has_modifier("ref")) || !ctx.model.nullable_at(node).warnings {
         return;
     }
@@ -215,7 +215,7 @@ fn null_output(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn co_class(ctx: &mut Ctx, node: Node) {
+fn co_class<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
     let interop = |name: &str| t.attributes().iter().find(|a| a.ty.def().is_some_and(|d| d.is_named("System.Runtime.InteropServices", name)));
     if let Some(at) = interop("CoClassAttribute").filter(|_| interop("ComImportAttribute").is_none()).and_then(|a| a.decl) {
@@ -224,13 +224,13 @@ fn co_class(ctx: &mut Ctx, node: Node) {
 }
 
 /// `new List { 1 }` calls `Add`.
-fn obsolete_add(ctx: &mut Ctx, node: Node) {
+fn obsolete_add<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.named().any(|e| e.is(Kind::AssignmentExpression)) {
         return;
     }
     let ty = match node.parent() {
         _ if node.is(Kind::CollectionExpression) => ctx.model.converted(node),
-        Some(p) if p.is(Kind::AssignmentExpression) => p.left().map_or_else(Ty::error, |l| ctx.model.ty(l)),
+        Some(p) if p.is(Kind::AssignmentExpression) => p.left().map_or_else(|| Ty::error(ctx.project.world), |l| ctx.model.ty(l)),
         Some(p) if p.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]) => {
             let own = ctx.model.ty(p);
             if own.is_known() { own } else { ctx.model.converted(p) }
@@ -266,9 +266,9 @@ fn obsolete_add(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn experimental(ctx: &mut Ctx, node: Node) {
+fn experimental<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let creation = node.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]);
-    let marked = |attributes: &[Attr]| attributes.iter().any(|a| a.is("Windows.Foundation.Metadata.ExperimentalAttribute"));
+    let marked = |attributes: &[Attr<'a>]| attributes.iter().any(|a| a.is("Windows.Foundation.Metadata.ExperimentalAttribute"));
     let found = match ctx.model.sym(node) {
         Sym::Type(t) if !creation => marked(t.attributes()),
         Sym::Member(m) if creation == (m.kind == MemberKind::Constructor) => m.kind != MemberKind::Event && marked(m.attributes()),
@@ -279,7 +279,7 @@ fn experimental(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn output_argument(ctx: &mut Ctx, node: Node) {
+fn output_argument<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.has_modifier("out") || !ctx.model.nullable_at(node).warnings {
         return;
     }
@@ -296,7 +296,7 @@ fn output_argument(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn differs(a: Ty, b: Ty) -> bool {
+fn differs<'a>(a: Ty<'a>, b: Ty<'a>) -> bool {
     match (a.kind, b.kind) {
         (TyKind::Tuple(x, _), TyKind::Tuple(y, _)) => x.iter().zip(y).any(|(x, y)| loses(*x, *y) || loses(*y, *x) || differs(*x, *y)),
         _ => annotations_differ(a, b),
@@ -304,13 +304,13 @@ fn differs(a: Ty, b: Ty) -> bool {
 }
 
 /// Whether overflow is ignored on purpose.
-fn unchecked(node: Node) -> bool {
+fn unchecked<'a>(node: Node<'a>) -> bool {
     let nearest = node.ancestors().find(|a| a.is_any(&[Kind::CheckedExpression, Kind::CheckedStatement]));
     nearest.is_some_and(|a| a.first_leaf().text() == "unchecked")
 }
 
 /// The values that fit on every processor.
-fn portable(ty: Ty) -> Option<std::ops::RangeInclusive<i128>> {
+fn portable<'a>(ty: Ty<'a>) -> Option<std::ops::RangeInclusive<i128>> {
     match ty.special() {
         Special::IntPtr => Some(i32::MIN as i128..=i32::MAX as i128),
         Special::UIntPtr => Some(0..=u32::MAX as i128),
@@ -318,7 +318,7 @@ fn portable(ty: Ty) -> Option<std::ops::RangeInclusive<i128>> {
     }
 }
 
-fn native_constant(ctx: &mut Ctx, node: Node) {
+fn native_constant<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(ty), Some(e)) = (node.ty(), node.expr()) else { return };
     let Some(range) = portable(ctx.model.ty(ty)) else { return };
     let value = ctx.model.constant(e).and_then(|c| match c {
@@ -330,14 +330,14 @@ fn native_constant(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn operators(ctx: &mut Ctx, node: Node) {
+fn operators<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     if right.is(Kind::QueryExpression) {
         ctx.report("CS8848", right.first_leaf(), "Put parentheses around the query");
         return;
     }
     let (l, r) = (ctx.model.ty(left), ctx.model.ty(right));
-    let function = |t: Ty| matches!(t.kind, TyKind::FnPointer(_));
+    let function = |t: Ty<'a>| matches!(t.kind, TyKind::FnPointer(_));
     if function(l) && function(r) {
         if let Some(at) = node.operator() {
             ctx.report("CS8909", at, "Two pointers to one function may differ");
@@ -363,7 +363,7 @@ fn apply(op: &str, a: i128, b: i128) -> Option<i128> {
 }
 
 /// The result of an overflow is no constant, so the operator around it cannot be checked.
-fn computed(ctx: &Ctx, e: Node) -> Option<i128> {
+fn computed<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<i128> {
     let e = e.unparen();
     if let (Kind::BinaryExpression, Some(range)) = (e.kind(), portable(ctx.model.ty(e))) {
         let value = apply(e.op(), computed(ctx, e.left()?)?, computed(ctx, e.right()?)?)?;
@@ -372,7 +372,7 @@ fn computed(ctx: &Ctx, e: Node) -> Option<i128> {
     ctx.model.constant(e).and_then(Const::as_int)
 }
 
-fn negated(ctx: &mut Ctx, node: Node) {
+fn negated<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().filter(|_| node.op() == "-") else { return };
     let Some(range) = portable(ctx.model.ty(e)) else { return };
     if ctx.model.constant(e).and_then(Const::as_int).is_some_and(|n| !range.contains(&-n)) && !unchecked(node) {
@@ -380,7 +380,7 @@ fn negated(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn attributes(ctx: &mut Ctx, node: Node) {
+fn attributes<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if attribute_is(node, "MarshalAs") {
         let array = node.args().next().and_then(Node::expr).and_then(|e| ctx.model.constant(e)).and_then(Const::as_int) == Some(30);
         let sized = node.args().any(|a| a.text().trim_start().starts_with("SizeConst"));
@@ -394,7 +394,7 @@ fn attributes(ctx: &mut Ctx, node: Node) {
     }
     let Some(parameter) = node.ancestor(Kind::Parameter) else { return };
     let Some(owner) = parameter.parent().and_then(Node::parent) else { return };
-    let text = |e: Node| ctx.model.constant(e).and_then(Const::as_str);
+    let text = |e: Node<'a>| ctx.model.constant(e).and_then(Const::as_str);
     let names: Vec<&str> = node.args().filter_map(Node::expr).filter_map(text).collect();
     if owner.params().skip_while(|p| *p != parameter).skip(1).any(|p| p.name().is_some_and(|n| names.contains(&n.text()))) {
         ctx.report("CS8947", node, "Callers have to name the arguments, as the handler needs a later one");
@@ -404,13 +404,13 @@ fn attributes(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn obsolete_required(ctx: &mut Ctx, node: Node) {
+fn obsolete_required<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let declaration = if node.is(Kind::VariableDeclarator) { node.ancestor(Kind::FieldDeclaration) } else { Some(node) };
     if !declaration.is_some_and(|d| d.has_modifier("required")) {
         return;
     }
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
-    let old = |attributes: &[Attr]| attributes.iter().any(|a| a.is("System.ObsoleteAttribute"));
+    let old = |attributes: &[Attr<'a>]| attributes.iter().any(|a| a.is("System.ObsoleteAttribute"));
     if !old(m.attributes()) || old(m.container.attributes()) {
         return;
     }
@@ -420,7 +420,7 @@ fn obsolete_required(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn spread_to_span(ctx: &mut Ctx, node: Node) {
+fn spread_to_span<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let target = ctx.model.converted(node);
     let span = target.is_named("System", "Span", 1) || target.is_named("System", "ReadOnlySpan", 1);
     if span && node.has(Kind::SpreadElement) {
@@ -435,20 +435,20 @@ enum Scope {
     Ref,
 }
 
-fn ref_like(ty: Ty) -> bool {
+fn ref_like<'a>(ty: Ty<'a>) -> bool {
     ty.strip_nullable().def().is_some_and(|d| d.flags.has(Flags::REF_LIKE))
 }
 
-fn has_unscoped_param(p: &Param) -> bool {
+fn has_unscoped_param<'a>(p: &Param<'a>) -> bool {
     p.attributes.iter().any(|a| a.is("UnscopedRefAttribute"))
         || p.decl.is_some_and(|d| d.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute)).any(|a| attribute_is(a, "UnscopedRef")))
 }
 
-fn has_unscoped_node(node: Node) -> bool {
+fn has_unscoped_node<'a>(node: Node<'a>) -> bool {
     node.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute)).any(|a| attribute_is(a, "UnscopedRef"))
 }
 
-fn param_scope(p: &Param, updated: bool) -> Scope {
+fn param_scope<'a>(p: &Param<'a>, updated: bool) -> Scope {
     let scoped = p.flags.has(Flags::SCOPED) || p.decl.is_some_and(|d| d.has_modifier("scoped"));
     let mut scope = if scoped {
         if p.by_ref() { Scope::Ref } else { Scope::Value }
@@ -465,7 +465,7 @@ fn param_scope(p: &Param, updated: bool) -> Scope {
     scope
 }
 
-fn node_scope(node: Node, updated: bool) -> Scope {
+fn node_scope<'a>(node: Node<'a>, updated: bool) -> Scope {
     let by_ref = node.has_modifier("ref") || node.has_modifier("in") || node.has_modifier("out");
     let scoped = node.has_modifier("scoped");
     let mut scope = if scoped {
@@ -485,7 +485,7 @@ fn scoped_mismatch(base: (Scope, bool), own: (Scope, bool)) -> bool {
     if base.0 == own.0 { base.1 != own.1 && own.1 } else { base.0 != Scope::None }
 }
 
-fn requires_scoped_check(updated: bool, params: &[Param], types: &[Ty], result: Ty, ref_return: bool) -> bool {
+fn requires_scoped_check<'a>(updated: bool, params: &[Param<'a>], types: &[Ty<'a>], result: Ty<'a>, ref_return: bool) -> bool {
     if params.iter().zip(types).any(|(p, ty)| {
         let scope = param_scope(p, updated);
         ((scope == Scope::None && p.flags.has(Flags::REF)) || (scope == Scope::Ref && p.flags.has(Flags::OUT))) && ref_like(*ty)
@@ -503,15 +503,15 @@ fn requires_scoped_check(updated: bool, params: &[Param], types: &[Ty], result: 
     ref_params >= required || params.iter().zip(types).any(|(p, ty)| !p.by_ref() && ref_like(*ty))
 }
 
-fn delegate_invoke(ctx: &Ctx, node: Node) -> Option<(MemberRef, Vec<Ty>)> {
+fn delegate_invoke<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<(MemberRef<'a>, Vec<Ty<'a>>)> {
     let TyKind::Named(d, args) = ctx.model.converted(node).kind else { return None };
     let invoke = d.invoke()?;
-    let types = invoke.params.iter().map(|p| cslint_lint::semantic::relations::substitute(p.ty, d, args)).collect();
+    let types = invoke.params.iter().map(|p| cslint_lint::semantic::relations::substitute(ctx.project.world, p.ty, d, args)).collect();
     Some((invoke, types))
 }
 
 /// A lambda or method group whose scoped parameters do not match the delegate.
-fn delegate_target_scoped(ctx: &mut Ctx, root: Node) {
+fn delegate_target_scoped<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     if super::compiler_checks::supports_updated_escape_rules(ctx) {
         return;
     }
@@ -520,7 +520,7 @@ fn delegate_target_scoped(ctx: &mut Ctx, root: Node) {
     for n in root.walk() {
         if n.kind().is_lambda() {
             let Some((invoke, types)) = delegate_invoke(ctx, n) else { continue };
-            let own: Vec<Node> = n.params().collect();
+            let own: Vec<Node<'a>> = n.params().collect();
             if own.len() != invoke.params.len() || !requires_scoped_check(updated, invoke.params, &types, invoke.ty, invoke.flags.has(Flags::REF_RETURN)) {
                 continue;
             }
@@ -558,7 +558,7 @@ fn delegate_target_scoped(ctx: &mut Ctx, root: Node) {
 }
 
 /// An override or implementation whose scoped parameters do not match its contract.
-fn scoped_contracts(ctx: &mut Ctx, node: Node) {
+fn scoped_contracts<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if super::compiler_checks::supports_updated_escape_rules(ctx) {
         return;
     }
@@ -568,7 +568,7 @@ fn scoped_contracts(ctx: &mut Ctx, node: Node) {
     let bases = if !overridden.is_empty() { overridden } else { ctx.project.implemented(m) };
     for b in bases {
         let base = b.member;
-        let types: Vec<Ty> = base.params.iter().map(|p| b.map(p.ty)).collect();
+        let types: Vec<Ty<'a>> = base.params.iter().map(|p| b.map(p.ty)).collect();
         if base.params.len() != m.params.len() || !requires_scoped_check(updated, base.params, &types, b.map(base.ty), base.flags.has(Flags::REF_RETURN)) {
             continue;
         }

@@ -23,7 +23,7 @@ pub const CHECKS: &[Check] = &[
 
 /// Arrays convert to spans implicitly since C# 14, so extension calls in expression trees moved from
 /// `Enumerable` to `MemoryExtensions`, which query providers and the interpreter may not support.
-fn span_overload(ctx: &mut Ctx, node: Node) {
+fn span_overload<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named("System", "MemoryExtensions")) else { return };
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let (Some(target), Some(name)) = (callee.expr(), callee.name()) else { return };
@@ -38,7 +38,7 @@ fn span_overload(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn embedded(statement: Node) -> Option<Node> {
+fn embedded<'a>(statement: Node<'a>) -> Option<Node<'a>> {
     match statement.kind() {
         Kind::IfStatement => match statement.child(Field::Alternative) {
             Some(other) => other.named().last(),
@@ -53,16 +53,16 @@ fn width(indent: &str) -> usize {
     indent.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum()
 }
 
-fn following_statements(ctx: &mut Ctx, block: Node) {
-    let statements: Vec<Node> = block.named().collect();
+fn following_statements<'a>(ctx: &mut Ctx<'a, '_>, block: Node<'a>) {
+    let statements: Vec<Node<'a>> = block.named().collect();
     for s in &statements {
         child_indent(ctx, *s);
     }
     for pair in statements.windows(2) {
         let (first, next) = (pair[0], pair[1]);
-        let starts_line = |n: Node| ctx.file.line_col(n.start()).1 as usize == ctx.file.indent_at(n.start()).len();
-        let indent = |n: Node| width(ctx.file.indent_at(n.start()));
-        let whitespace = |n: Node| ctx.file.line_range(n.line()).start..n.start();
+        let starts_line = |n: Node<'a>| ctx.file.line_col(n.start()).1 as usize == ctx.file.indent_at(n.start()).len();
+        let indent = |n: Node<'a>| width(ctx.file.indent_at(n.start()));
+        let whitespace = |n: Node<'a>| ctx.file.line_range(n.line()).start..n.start();
         let same_line = next.line() == first.end_line();
         if ctx.file.comments_in(first.end()..next.start()).next().is_some() {
             continue;
@@ -95,13 +95,13 @@ fn following_statements(ctx: &mut Ctx, block: Node) {
 }
 
 /// A body on its own line that is not indented.
-fn child_indent(ctx: &mut Ctx, statement: Node) {
+fn child_indent<'a>(ctx: &mut Ctx<'a, '_>, statement: Node<'a>) {
     let body = if statement.is(Kind::DoStatement) { statement.body() } else { embedded(statement) };
     let Some(body) = body.filter(|b| !b.is_any(&[Kind::Block, Kind::EmptyStatement])) else { return };
     let line = ctx.file.line_range(body.line()).start;
     let on_its_own = ctx.file.slice(line..body.start()).trim().is_empty() && body.line() > statement.line();
     // Stacked loops or `using` statements of one kind share a level by convention.
-    let stacks = |n: Node| n.is_any(&[Kind::ForStatement, Kind::ForeachStatement, Kind::WhileStatement, Kind::UsingStatement, Kind::LockStatement]);
+    let stacks = |n: Node<'a>| n.is_any(&[Kind::ForStatement, Kind::ForeachStatement, Kind::WhileStatement, Kind::UsingStatement, Kind::LockStatement]);
     let nested = statement.kind() == body.kind() && stacks(body) || ctx.file.has_trivia(statement.start()..body.start());
     if on_its_own && !nested && width(ctx.file.indent_at(body.start())) <= width(ctx.file.indent_at(statement.start())) {
         let indent = ctx.file.indent_at(statement.start());
@@ -111,7 +111,7 @@ fn child_indent(ctx: &mut Ctx, statement: Node) {
     }
 }
 
-fn constant_compound(ctx: &mut Ctx, node: Node) {
+fn constant_compound<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     let Some(Const::Bool(value)) = ctx.model.constant(right) else { return };
     let absorbs = match node.op() {
@@ -133,7 +133,7 @@ fn constant_compound(ctx: &mut Ctx, node: Node) {
     ctx.report_fix(&format!("RemoveRedundantOrStatement.{suffix}"), statement, "This assignment changes nothing", Safety::Safe, edits);
 }
 
-fn declared_then_set(ctx: &mut Ctx, node: Node) {
+fn declared_then_set<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let mut declarators = node.descendants().filter(|n| n.is(Kind::VariableDeclarator));
     let (Some(declarator), None) = (declarators.next(), declarators.next()) else { return };
     let (Some(value), Some(local)) = (declarator.child(Field::Value), ctx.model.declared(declarator)) else { return };
@@ -167,12 +167,12 @@ fn declared_then_set(ctx: &mut Ctx, node: Node) {
 
 /// ReSharper weighs all fields of a class against each other. This only covers the plain case: the locks of
 /// the class guard a single field, and at least as many members use it with a lock as without.
-fn half_locked(ctx: &mut Ctx, node: Node) {
+fn half_locked<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.descendants().any(|n| n.is(Kind::LockStatement)) {
         return;
     }
     let Some(t) = ctx.model.type_at(node) else { return };
-    let fields: FxHashSet<MemberRef> = t
+    let fields: FxHashSet<MemberRef<'a>> = t
         .members()
         .all
         .iter()
@@ -183,9 +183,9 @@ fn half_locked(ctx: &mut Ctx, node: Node) {
             m.is_field() && !m.flags.has(Flags::CONST) && !fixed
         })
         .collect();
-    let mut guarded: FxHashSet<MemberRef> = FxHashSet::default();
-    let mut with: FxHashMap<MemberRef, FxHashSet<Node>> = FxHashMap::default();
-    let mut without: FxHashMap<MemberRef, Vec<(Node, Node)>> = FxHashMap::default();
+    let mut guarded: FxHashSet<MemberRef<'a>> = FxHashSet::default();
+    let mut with: FxHashMap<MemberRef<'a>, FxHashSet<Node<'a>>> = FxHashMap::default();
+    let mut without: FxHashMap<MemberRef<'a>, Vec<(Node<'a>, Node<'a>)>> = FxHashMap::default();
     for n in node.descendants().filter(|n| n.is(Kind::Identifier)) {
         let Some(m) = ctx.model.member(n) else { continue };
         let Some(member) = n.ancestors().find(|a| a.is(Kind::AccessorDeclaration) || a.kind().is_member_declaration()) else { continue };
@@ -224,7 +224,7 @@ fn half_locked(ctx: &mut Ctx, node: Node) {
         return;
     }
     let Some(open) = without.remove(&field) else { return };
-    let members: FxHashSet<Node> = open.iter().map(|(m, _)| *m).collect();
+    let members: FxHashSet<Node<'a>> = open.iter().map(|(m, _)| *m).collect();
     if members.len() > with[&field].len() {
         return;
     }

@@ -30,26 +30,26 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA2356"], kinds: &[Kind::MethodDeclaration], run: web_method_data },
 ];
 
-fn is_xml_reader(ctx: &Ctx, ty: Ty) -> bool {
+fn is_xml_reader<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> bool {
     ctx.project.base_chain(ty).any(|b| b.is_named("System.Xml", "XmlReader", 0))
 }
 
-fn is_data(ty: Ty) -> bool {
+fn is_data<'a>(ty: Ty<'a>) -> bool {
     let ty = ty.strip_nullable();
     ty.is_named("System.Data", "DataSet", 0) || ty.is_named("System.Data", "DataTable", 0)
 }
 
-pub fn receiver(call: Node) -> Option<Node> {
+pub fn receiver<'a>(call: Node<'a>) -> Option<Node<'a>> {
     call.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr).map(Node::unparen)
 }
 
-pub fn local_of(ctx: &Ctx, e: Node) -> Option<LocalRef> {
+pub fn local_of<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<LocalRef<'a>> {
     ctx.model.local(e.unparen())
 }
 
 /// Which of the values, in source order, may still hold at `at`, and whether each one was set on every path.
-pub fn possible_values(values: Vec<Node>, at: Node) -> Vec<(Node, bool)> {
-    let mut found: Vec<(Node, bool)> = Vec::new();
+pub fn possible_values<'a>(values: Vec<Node<'a>>, at: Node<'a>) -> Vec<(Node<'a>, bool)> {
+    let mut found: Vec<(Node<'a>, bool)> = Vec::new();
     for v in values {
         let block = v.ancestors().find(|a| a.is_any(&[Kind::Block, Kind::IfStatement, Kind::SwitchSection, Kind::GlobalStatement]));
         let certain = block.is_none_or(|b| b.contains(at));
@@ -62,20 +62,20 @@ pub fn possible_values(values: Vec<Node>, at: Node) -> Vec<(Node, bool)> {
 }
 
 /// What an argument may be: itself, or the values of a variable.
-fn argument_values(ctx: &Ctx, e: Node) -> Vec<Node> {
+fn argument_values<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Vec<Node<'a>> {
     let Some(local) = local_of(ctx, e).filter(|l| !l.is_parameter()) else { return vec![e] };
     let assigned = ctx
         .model
         .nodes()
         .filter(|(n, i)| i.sym == Sym::Local(local) && n.start() < e.start())
         .filter_map(|(n, _)| n.parent().filter(|p| p.is(Kind::AssignmentExpression) && p.op() == "=" && p.left() == Some(n)).and_then(Node::right));
-    let mut all: Vec<Node> = local.decl.child(Field::Value).into_iter().chain(assigned).collect();
+    let mut all: Vec<Node<'a>> = local.decl.child(Field::Value).into_iter().chain(assigned).collect();
     all.sort_by_key(|n| n.start());
     possible_values(all, e).into_iter().map(|(v, _)| v).collect()
 }
 
 /// Whether the type is a data set, or serializes one along with it.
-fn holds_data(ty: Ty, depth: u8) -> bool {
+fn holds_data<'a>(ty: Ty<'a>, depth: u8) -> bool {
     is_data(ty)
         || depth > 0
             && ty
@@ -85,10 +85,10 @@ fn holds_data(ty: Ty, depth: u8) -> bool {
 }
 
 /// What was stored in a property of the variable, in source order, up to the node.
-pub fn stored<'a>(ctx: &'a Ctx, local: LocalRef, property: &'a str, before: Node) -> Vec<Node> {
+pub fn stored<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>, property: &str, before: Node<'a>) -> Vec<Node<'a>> {
     let initial = local.decl.child(Field::Value).and_then(|v| v.child(Field::Initializer)).into_iter().flat_map(|i| i.find_all(Kind::AssignmentExpression));
-    let mut found: Vec<Node> = initial.filter(|a| a.left().is_some_and(|l| l.text() == property)).filter_map(Node::right).collect();
-    let mut later: Vec<Node> = ctx
+    let mut found: Vec<Node<'a>> = initial.filter(|a| a.left().is_some_and(|l| l.text() == property)).filter_map(Node::right).collect();
+    let mut later: Vec<Node<'a>> = ctx
         .model
         .nodes()
         .filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && n.start() < before.start())
@@ -101,7 +101,7 @@ pub fn stored<'a>(ctx: &'a Ctx, local: LocalRef, property: &'a str, before: Node
     found
 }
 
-fn web_method_data(ctx: &mut Ctx, node: Node) {
+fn web_method_data<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node) else { return };
     if m.attribute("WebMethodAttribute").is_none() && m.attribute("OperationContractAttribute").is_none() {
         return;
@@ -111,7 +111,7 @@ fn web_method_data(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     if m.container.is_source() && !m.container.is_named("System.Security.Cryptography", "SymmetricAlgorithm") {
         return;
@@ -157,7 +157,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
             }
         }
         (("System.Xml.Xsl", "XslCompiledTransform"), "Load") => {
-            let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+            let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
             let [_, settings, resolver] = args[..] else { return };
             let trusted = settings.unparen().is(Kind::MemberAccessExpression) && settings.unparen().name().is_some_and(|n| n.text() == "TrustedXslt");
             if trusted && ctx.model.constant(resolver) != Some(&Const::Null) {
@@ -165,7 +165,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
             }
         }
         (("System", "AppContext"), "SetSwitch") => {
-            let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+            let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
             let [name, value] = args[..] else { return };
             if ctx.model.constant(value) != Some(&Const::Bool(true)) {
                 return;
@@ -193,7 +193,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
         (("System.Security.Cryptography.X509Certificates", "X509Store"), "Add") => {
             let creation = receiver(node).and_then(|r| local_of(ctx, r)).and_then(|l| l.decl.child(Field::Value)).filter(|v| v.is_any(CREATIONS));
             let Some(store) = creation.and_then(|c| c.args().next()).and_then(Node::expr) else { return };
-            let is_root = |a: &Node| {
+            let is_root = |a: &Node<'a>| {
                 a.unparen().text().ends_with("StoreName.Root") || ctx.model.constant(*a).and_then(Const::as_str).is_some_and(|s| s.eq_ignore_ascii_case("root"))
             };
             let stores = argument_values(ctx, store);
@@ -216,7 +216,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
             }
             // The default is 1000.
             let values = given.and_then(|(_, a)| a.expr()).map(|e| argument_values(ctx, e)).unwrap_or_default();
-            let low = |v: &Node| ctx.model.constant(*v).and_then(Const::as_int).is_some_and(|n| n < 100_000);
+            let low = |v: &Node<'a>| ctx.model.constant(*v).and_then(Const::as_int).is_some_and(|n| n < 100_000);
             if values.iter().all(low) {
                 ctx.report("CA5387", node, "Use at least 100,000 iterations to slow down guessing");
             } else if values.iter().any(low) {
@@ -239,7 +239,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
 }
 
 /// The name of an archive entry used as the path of a new file.
-fn archive_path(ctx: &mut Ctx, node: Node) {
+fn archive_path<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let raw = node.args().take(2).filter_map(Node::expr).flat_map(Node::walk).any(|n| {
         n.is(Kind::MemberAccessExpression)
             && ctx.model.member(n).is_some_and(|m| m.name == "FullName" && m.container.is_named("System.IO.Compression", "ZipArchiveEntry"))
@@ -249,7 +249,7 @@ fn archive_path(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn creations(ctx: &mut Ctx, node: Node) {
+fn creations<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let first = node.args().next().and_then(Node::expr);
     let Some(d) = ty.def() else { return };
@@ -332,7 +332,7 @@ fn creations(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn serialized_members(ctx: &mut Ctx, node: Node) {
+fn serialized_members<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if m.is_static() || !(m.is_field() || m.is_property()) {
         return;
@@ -350,7 +350,7 @@ fn serialized_members(ctx: &mut Ctx, node: Node) {
         ctx.report(id, if m.is_property() { node } else { name }, "Untrusted data can make this type create objects of its choice");
         return;
     }
-    let xml = |x: &cslint_lint::semantic::symbol::Attr| {
+    let xml = |x: &cslint_lint::semantic::symbol::Attr<'a>| {
         x.ty.def().is_some_and(|d| d.namespace == "System.Xml.Serialization" || matches!(d.name, "DataContractAttribute" | "DataMemberAttribute"))
     };
     if owner.attributes().iter().any(xml) || m.attributes().iter().any(xml) {
@@ -359,7 +359,7 @@ fn serialized_members(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn weak_values(ctx: &mut Ctx, node: Node) {
+fn weak_values<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let Some(d) = ty.def().filter(|d| d.is_enum() && !d.is_source()) else { return };
     let Some(value) = ctx.model.constant(node).and_then(Const::as_int) else { return };
@@ -387,18 +387,18 @@ fn weak_values(ctx: &mut Ctx, node: Node) {
 }
 
 /// The only value a function body can return.
-pub fn single_result(body: Node) -> Option<Node> {
+pub fn single_result<'a>(body: Node<'a>) -> Option<Node<'a>> {
     if !body.is(Kind::Block) {
         return Some(body);
     }
-    let statements: Vec<Node> = body.named().collect();
+    let statements: Vec<Node<'a>> = body.named().collect();
     match statements[..] {
         [only] if only.is(Kind::ReturnStatement) => only.expr(),
         _ => None,
     }
 }
 
-fn accepting_callback(ctx: &mut Ctx, node: Node) {
+fn accepting_callback<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.converted(node).is_named("System.Net.Security", "RemoteCertificateValidationCallback", 0) {
         return;
     }
@@ -408,7 +408,7 @@ fn accepting_callback(ctx: &mut Ctx, node: Node) {
 }
 
 /// Calls that damage the machine when an attacker chooses their arguments.
-fn is_dangerous(m: MemberRef) -> bool {
+fn is_dangerous<'a>(m: MemberRef<'a>) -> bool {
     match (m.container.namespace, m.container.name) {
         ("System.IO", "File") => {
             matches!(m.name, "Copy" | "Create" | "Delete" | "Move" | "Replace") || m.name.starts_with("Write") || m.name.starts_with("Append")
@@ -420,7 +420,7 @@ fn is_dangerous(m: MemberRef) -> bool {
     }
 }
 
-fn dangerous_callback(ctx: &mut Ctx, node: Node) {
+fn dangerous_callback<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.enclosing_type(node), node.name()) else { return };
     if t.attribute("SerializableAttribute").is_none() {
         return;
@@ -440,12 +440,12 @@ fn dangerous_callback(ctx: &mut Ctx, node: Node) {
 }
 
 /// The text is a constant, or a variable that starts as one.
-fn is_settled(ctx: &Ctx, e: Node) -> bool {
-    let fixed = |e: Node| ctx.model.constant(e).is_some();
+fn is_settled<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> bool {
+    let fixed = |e: Node<'a>| ctx.model.constant(e).is_some();
     fixed(e) || local_of(ctx, e).is_some_and(|l| l.decl.child(Field::Value).is_some_and(fixed) && !l.is_parameter())
 }
 
-fn assignments(ctx: &mut Ctx, node: Node) {
+fn assignments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     let Some(m) = ctx.model.member(left).filter(|m| m.kind == MemberKind::Property) else { return };
     let within = |namespace: &str, name: &str| ctx.project.base_chain(m.container.self_ty()).any(|b| b.is_named(namespace, name, 0));
@@ -467,7 +467,7 @@ fn assignments(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn search_path(ctx: &mut Ctx, node: Node) {
+fn search_path<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let paths = m.attribute("DefaultDllImportSearchPathsAttribute").and_then(|a| a.const_arg(0)).and_then(Const::as_int);
     // `AssemblyDirectory`, `UseDllDirectoryForDependencies`, `ApplicationDirectory`, `UserDirectories` or none at all.

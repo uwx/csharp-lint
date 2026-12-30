@@ -79,28 +79,28 @@ struct State {
 }
 
 /// Where a line belongs.
-enum Place {
+enum Place<'a> {
     /// `{` or a keyword such as `else`, lined up with the start of its construct.
-    Level { of: Reference, region: Option<&'static str> },
+    Level { of: Reference<'a>, region: Option<&'static str> },
     /// The end of a construct.
-    Close { of: Reference, region: &'static str },
+    Close { of: Reference<'a>, region: &'static str },
     /// One of several parts, usually a step deeper than the construct.
-    Part { of: Reference, group: Group, region: &'static str },
+    Part { of: Reference<'a>, group: Group, region: &'static str },
     /// Not checked.
     Free,
 }
 
 #[derive(Clone, Copy)]
-enum Reference {
+enum Reference<'a> {
     /// Some steps deeper than the line of this position.
     Line(u32, u32),
     /// Some steps deeper than this token.
-    Column(Node, u32),
+    Column(Node<'a>, u32),
     /// Not indented.
     Root,
 }
 
-fn indentation(ctx: &mut Ctx, root: Node) {
+fn indentation<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     let step = ctx.option("indent_size").and_then(|v| v.parse().ok()).unwrap_or(4);
     let tabs = ctx.option("indent_style").is_some_and(|v| v == "tab");
     let mut directives: Vec<Range<u32>> = Vec::new();
@@ -120,7 +120,7 @@ fn indentation(ctx: &mut Ctx, root: Node) {
     let mut movable: Vec<u32> = root.leaves().map(Node::start).chain(ctx.file.comments.iter().map(|c| c.start)).collect();
     movable.sort_unstable();
     let mut state = State::default();
-    let mut previous: Option<(u32, Node)> = None;
+    let mut previous: Option<(u32, Node<'a>)> = None;
     let mut tabbed: Vec<&str> = Vec::new();
     for token in root.leaves() {
         let line = ctx.file.line_col(token.start()).0;
@@ -234,7 +234,7 @@ fn check(ctx: &Ctx, state: &mut State, place: Place, line: u32, actual: u32, ste
         let column = ctx.file.line_col(at).1;
         [column, (column + wanted).saturating_sub(actual)]
     };
-    let resolve = |state: &State, of: Reference| match of {
+    let resolve = |state: &State, of: Reference<'a>| match of {
         Reference::Line(at, steps) => {
             let found = columns(state, at);
             (found.map(|c| c + steps * step), found[0])
@@ -309,7 +309,7 @@ fn check(ctx: &Ctx, state: &mut State, place: Place, line: u32, actual: u32, ste
 }
 
 /// Moves a construct with all of its lines.
-fn shift(ctx: &Ctx, movable: &[u32], token: Node, end: u32, actual: u32, wanted: u32) -> Vec<Edit> {
+fn shift<'a>(ctx: &Ctx<'a, '_>, movable: &[u32], token: Node<'a>, end: u32, actual: u32, wanted: u32) -> Vec<Edit> {
     let mut whole = token;
     while let Some(parent) = whole.parent().filter(|p| p.start() == token.start() && !p.is(Kind::CompilationUnit)) {
         whole = parent;
@@ -333,9 +333,9 @@ fn shift(ctx: &Ctx, movable: &[u32], token: Node, end: u32, actual: u32, wanted:
     edits
 }
 
-fn brace_region(node: Node) -> &'static str {
+fn brace_region<'a>(node: Node<'a>) -> &'static str {
     let parent = node.parent();
-    let owned = |f: &dyn Fn(Node) -> bool| parent.is_some_and(f);
+    let owned = |f: &dyn Fn(Node<'a>) -> bool| parent.is_some_and(f);
     match node.kind() {
         Kind::SwitchStatement => SWITCH,
         Kind::Block if owned(&|p| p.is_any(&[Kind::LambdaExpression, Kind::AnonymousMethodExpression])) => EXPRESSION,
@@ -348,18 +348,18 @@ fn brace_region(node: Node) -> &'static str {
 }
 
 /// The construct whose start the braces line up with.
-fn brace_owner(node: Node) -> u32 {
+fn brace_owner<'a>(node: Node<'a>) -> u32 {
     let own = [Kind::SwitchStatement, Kind::SwitchExpression, Kind::EnumDeclaration, Kind::AnonymousObjectCreationExpression];
     if node.is_any(&own) { node.start() } else { node.parent().map_or(node.start(), declaration_start) }
 }
 
 /// A declarator stands for its whole declaration, whose type may take several lines.
-fn declaration_start(node: Node) -> u32 {
+fn declaration_start<'a>(node: Node<'a>) -> u32 {
     let declaration = node.parent().filter(|p| node.is(Kind::VariableDeclarator) && p.first_named().is_some());
     declaration.map_or(node.start(), Node::start)
 }
 
-fn has_braces(node: Node) -> bool {
+fn has_braces<'a>(node: Node<'a>) -> bool {
     node.is_any(&[
         Kind::Block,
         Kind::DeclarationList,
@@ -373,12 +373,12 @@ fn has_braces(node: Node) -> bool {
     ])
 }
 
-fn statement_like(node: Node) -> bool {
+fn statement_like<'a>(node: Node<'a>) -> bool {
     node.parent().is_some_and(|p| p.is_any(&[Kind::Block, Kind::SwitchSection, Kind::GlobalStatement])) && node.kind().is_statement()
 }
 
 /// Places the first token of a line.
-fn place(token: Node) -> Place {
+fn place<'a>(token: Node<'a>) -> Place<'a> {
     let Some(parent) = token.parent() else { return Place::Free };
     if token.ancestors().any(|a| a.is(Kind::InterpolatedStringExpression) && a.start() < token.start()) {
         return Place::Free;
@@ -430,7 +430,7 @@ fn place(token: Node) -> Place {
         let Some(next) = outer.parent() else { return Place::Free };
         outer = next;
     }
-    let key = |n: Node, kind: u8| (n.start(), n.end(), kind);
+    let key = |n: Node<'a>, kind: u8| (n.start(), n.end(), kind);
     match outer.kind() {
         Kind::CompilationUnit | Kind::FileScopedNamespaceDeclaration => {
             return Place::Part { of: Reference::Root, group: (0, 0, 0), region: SIBLING };
@@ -511,7 +511,7 @@ fn place(token: Node) -> Place {
     {
         return Place::Free;
     }
-    let operates = |n: Node| is_aligned(n) || n.is(Kind::ConditionalExpression);
+    let operates = |n: Node<'a>| is_aligned(n) || n.is(Kind::ConditionalExpression);
     let mut whole = outer;
     while let Some(up) = whole.parent().filter(|p| is_aligned(whole) && is_aligned(*p) && p.start() == whole.start()) {
         whole = up;
@@ -536,14 +536,14 @@ fn place(token: Node) -> Place {
     Place::Part { of, group: key(chain, if outer.is_any(&[Kind::MemberAccessExpression, Kind::BaseList]) { LINKS } else { 4 }), region: CONTINUATION }
 }
 
-fn section(switch: Node) -> Place {
+fn section<'a>(switch: Node<'a>) -> Place<'a> {
     let open = switch.find(Kind::LBrace).filter(|o| starts_line(*o));
     let of = open.map_or(switch.start(), Node::start);
     Place::Part { of: Reference::Line(of, 1), group: (switch.start(), switch.end(), SECTIONS), region: SWITCH }
 }
 
 /// `[1, 2]` and the clauses of a query.
-fn listed(outer: Node) -> Place {
+fn listed<'a>(outer: Node<'a>) -> Place<'a> {
     let query = outer.ancestors().take_while(|a| a.is_any(&[Kind::QueryExpression, Kind::QueryContinuation])).last().unwrap_or(outer);
     let query = if outer.is(Kind::CollectionExpression) { outer } else { query };
     if query.is(Kind::CollectionExpression) {
@@ -556,25 +556,25 @@ fn listed(outer: Node) -> Place {
 }
 
 /// Whether two tokens are on different lines.
-fn apart(a: Node, b: Node) -> bool {
+fn apart<'a>(a: Node<'a>, b: Node<'a>) -> bool {
     b.file().slice(a.end()..b.start()).contains('\n')
 }
 
-fn starts_line(token: Node) -> bool {
+fn starts_line<'a>(token: Node<'a>) -> bool {
     token.prev_leaf().is_none_or(|p| p.end() > token.start() || apart(p, token))
 }
 
 /// Operators whose operands are lined up. Comparisons for equality are not.
-fn is_aligned(node: Node) -> bool {
+fn is_aligned<'a>(node: Node<'a>) -> bool {
     node.is(Kind::BinaryExpression) && node.find(Kind::KwIs).is_none() && node.find(Kind::KwAs).is_none()
 }
 
-fn operator_of(binary: Node) -> Option<Kind> {
+fn operator_of<'a>(binary: Node<'a>) -> Option<Kind> {
     binary.first_named().and_then(|l| l.last_leaf().next_leaf()).map(Node::kind)
 }
 
 /// `a.B().C()`: all links of a chain are lined up.
-fn chain_top(node: Node) -> Node {
+fn chain_top<'a>(node: Node<'a>) -> Node<'a> {
     let links = [Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ElementAccessExpression, Kind::ConditionalAccessExpression];
     let mut top = node;
     let patterns = [Kind::AndPattern, Kind::OrPattern];
@@ -589,7 +589,7 @@ fn chain_top(node: Node) -> Node {
     top
 }
 
-fn header_paren(statement: Node) -> Option<(Node, Node)> {
+fn header_paren<'a>(statement: Node<'a>) -> Option<(Node<'a>, Node<'a>)> {
     let headed = [
         Kind::IfStatement,
         Kind::WhileStatement,
@@ -609,7 +609,7 @@ fn header_paren(statement: Node) -> Option<(Node, Node)> {
 }
 
 /// For a token directly in `for (…)` and the like: where its line should start.
-fn control_header(outer: Node, token: Node) -> Option<Reference> {
+fn control_header<'a>(outer: Node<'a>, token: Node<'a>) -> Option<Reference<'a>> {
     let (open, close) = header_paren(outer)?;
     if token.start() <= open.start() || token.start() >= close.start() {
         return None;
@@ -620,7 +620,7 @@ fn control_header(outer: Node, token: Node) -> Option<Reference> {
 
 /// The level of an expression, some steps deeper: that of its line, plus what the constructs around it add
 /// that start on the same line and go on below.
-fn level(node: Node, steps: u32) -> Reference {
+fn level<'a>(node: Node<'a>, steps: u32) -> Reference<'a> {
     let start = node.first_leaf();
     let line = start.line();
     let mut steps = steps;
@@ -662,7 +662,7 @@ fn level(node: Node, steps: u32) -> Reference {
     Reference::Line(node.start(), steps)
 }
 
-fn deeper(of: Reference) -> Reference {
+fn deeper<'a>(of: Reference<'a>) -> Reference<'a> {
     match of {
         Reference::Line(at, steps) => Reference::Line(at, steps + 1),
         Reference::Column(node, steps) => Reference::Column(node, steps + 1),
@@ -671,7 +671,7 @@ fn deeper(of: Reference) -> Reference {
 }
 
 /// The level of the construct that braces belong to.
-fn owner_level(node: Node) -> Reference {
+fn owner_level<'a>(node: Node<'a>) -> Reference<'a> {
     let start = brace_owner(node);
     let owner = if node.start() == start { Some(node) } else { node.parent() };
     match owner.filter(|o| brace_region(node) == EXPRESSION && o.start() == start) {

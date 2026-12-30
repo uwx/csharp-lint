@@ -19,62 +19,62 @@ type Set = u64;
 const NEVER: Set = u64::MAX;
 
 /// A field, or a field of a struct in one.
-struct Slot {
-    member: MemberRef,
+struct Slot<'a> {
+    member: MemberRef<'a>,
     parent: Option<usize>,
     /// The bits of the innermost fields it consists of.
     bits: Set,
 }
 
-struct Walk<'a> {
-    model: &'a Model,
-    owner: TypeRef,
-    slots: Vec<Slot>,
+struct Walk<'a, 'm> {
+    model: &'m Model<'a>,
+    owner: TypeRef<'a>,
+    slots: Vec<Slot<'a>>,
     breaks: Set,
     continues: Set,
     /// Returns that still run a `finally` block.
-    pending: Option<Vec<(Node, Set)>>,
+    pending: Option<Vec<(Node<'a>, Set)>>,
     /// Fields and `this` are reported once.
     seen: FxHashSet<usize>,
     seen_this: bool,
-    found: Vec<(&'static str, Node, String)>,
+    found: Vec<(&'a str, Node<'a>, String)>,
 }
 
-fn is_reference(m: MemberRef) -> bool {
+fn is_reference<'a>(m: MemberRef<'a>) -> bool {
     m.is_field() && m.decl.is_some_and(is_reference_field)
 }
 
 /// `set => field = value;`
-fn custom_setter(property: Node) -> bool {
+fn custom_setter<'a>(property: Node<'a>) -> bool {
     let setter = property.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration));
     setter.into_iter().any(|a| matches!(a.name().map(Node::text), Some("set" | "init")) && (a.body().is_some() || a.has(Kind::ArrowExpressionClause)))
 }
 
 /// An accessor uses the `field` keyword.
-fn keeps_value(property: Node) -> bool {
-    let named = |n: Node| n.text() == "field" && n.first_leaf() == n && n.field() != Field::Name;
+fn keeps_value<'a>(property: Node<'a>) -> bool {
+    let named = |n: Node<'a>| n.text() == "field" && n.first_leaf() == n && n.field() != Field::Name;
     property.is(Kind::PropertyDeclaration) && property.child(Field::Accessors).is_some_and(|l| l.descendants().any(named))
 }
 
 /// Takes up space in the struct.
-fn fills(m: &MemberRef) -> bool {
+fn fills<'a>(m: &MemberRef<'a>) -> bool {
     let event = m.kind == MemberKind::Event && m.decl.is_some_and(|d| d.is(Kind::VariableDeclarator));
     (m.is_field() && !m.is_const() || m.is_property() && (m.flags.has(Flags::AUTO) || m.decl.is_some_and(keeps_value)) || event) && !m.is_static() && !empty(m)
 }
 
 /// Structs without fields need no assignment.
-fn empty(m: MemberRef) -> bool {
-    let fields = |t: TypeRef| t.members().all.iter().any(|f| !f.is_static() && (f.is_field() || f.flags.has(Flags::AUTO)));
+fn empty<'a>(m: MemberRef<'a>) -> bool {
+    let fields = |t: TypeRef<'a>| t.members().all.iter().any(|f| !f.is_static() && (f.is_field() || f.flags.has(Flags::AUTO)));
     m.ty.def().is_some_and(|t| t.is_source() && t.is_struct() && !fields(t))
 }
 
-fn stored(m: &MemberRef) -> bool {
+fn stored<'a>(m: &MemberRef<'a>) -> bool {
     let initialized = m.decl.is_some_and(|d| d.child(Field::Value).is_some() || d.is(Kind::Parameter));
     fills(m) && !initialized
 }
 
 /// Adds the fields of the struct, each followed by its own. `None` when there are too many.
-fn layout(t: TypeRef, parent: Option<usize>, depth: u8, next: &mut u32, slots: &mut Vec<Slot>) -> Option<()> {
+fn layout<'a>(t: TypeRef<'a>, parent: Option<usize>, depth: u8, next: &mut u32, slots: &mut Vec<Slot<'a>>) -> Option<()> {
     for m in t.members().all.iter().map(|m| &**m).filter(|m| if parent.is_some() { fills(m) } else { stored(m) }) {
         let at = slots.len();
         slots.push(Slot { member: m, parent, bits: 0 });
@@ -93,7 +93,7 @@ fn layout(t: TypeRef, parent: Option<usize>, depth: u8, next: &mut u32, slots: &
     Some(())
 }
 
-fn constructor(ctx: &mut Ctx, node: Node) {
+fn constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let primary = node.is_any(&[Kind::StructDeclaration, Kind::RecordDeclaration]);
     let owner = if primary { ctx.model.type_at(node) } else { ctx.model.enclosing_type(node) };
     let Some(owner) = owner.filter(|t| t.is_struct()) else { return };
@@ -137,8 +137,8 @@ fn constructor(ctx: &mut Ctx, node: Node) {
     }
 }
 
-impl Walk<'_> {
-    fn leave(&mut self, at: Node, set: Set) {
+impl<'a, 'm> Walk<'a, 'm> {
+    fn leave(&mut self, at: Node<'a>, set: Set) {
         for (id, property) in [("CS9021", true), ("CS9022", false)] {
             let open = self.slots.iter().filter(|f| f.parent.is_none() && set & f.bits != f.bits && f.member.is_property() == property);
             let names: Vec<String> = open.map(|f| format!("`{}`", f.member.name)).collect();
@@ -149,7 +149,7 @@ impl Walk<'_> {
     }
 
     /// The field or field of a field that `X`, `this.X` or `X.Y` names.
-    fn slot(&self, node: Node) -> Option<usize> {
+    fn slot(&self, node: Node<'a>) -> Option<usize> {
         let node = node.unparen();
         let parent = match node.kind() {
             Kind::Identifier => None,
@@ -168,7 +168,7 @@ impl Walk<'_> {
     }
 
     /// The closest slot that holds the variable, and whether it is the whole of it.
-    fn holder(&self, node: Node) -> Option<(usize, bool)> {
+    fn holder(&self, node: Node<'a>) -> Option<(usize, bool)> {
         let mut e = node.unparen();
         let mut whole = true;
         loop {
@@ -181,7 +181,7 @@ impl Walk<'_> {
         }
     }
 
-    fn read(&mut self, at: Node, i: usize, set: Set) {
+    fn read(&mut self, at: Node<'a>, i: usize, set: Set) {
         let f = &self.slots[i];
         if set & f.bits == f.bits || !self.seen.insert(i) {
             return;
@@ -194,7 +194,7 @@ impl Walk<'_> {
         self.found.push((id, at, f.member.name.to_string()));
     }
 
-    fn whole(&mut self, at: Node, set: Set) {
+    fn whole(&mut self, at: Node<'a>, set: Set) {
         let missing = self.slots.iter().any(|f| set & f.bits != f.bits);
         if missing && !self.seen_this {
             self.seen_this = true;
@@ -203,7 +203,7 @@ impl Walk<'_> {
     }
 
     /// Assigns whatever a deconstruction, `out` or `=` writes to.
-    fn assign(&mut self, target: Node, set: Set) -> Set {
+    fn assign(&mut self, target: Node<'a>, set: Set) -> Set {
         let target = target.unparen();
         if target.is(Kind::TupleExpression) {
             return target.find_all(Kind::Argument).filter_map(Node::expr).fold(set, |s, e| self.assign(e, s));
@@ -221,15 +221,15 @@ impl Walk<'_> {
         set | f.bits
     }
 
-    fn each(&mut self, node: Node, set: Set) -> Set {
+    fn each(&mut self, node: Node<'a>, set: Set) -> Set {
         node.named().fold(set, |s, n| self.any(n, s))
     }
 
-    fn any(&mut self, node: Node, set: Set) -> Set {
+    fn any(&mut self, node: Node<'a>, set: Set) -> Set {
         if node.kind().is_statement() || node.is(Kind::Block) { self.statement(node, set) } else { self.expression(node, set) }
     }
 
-    fn optional(&mut self, node: Option<Node>, set: Set) -> Set {
+    fn optional(&mut self, node: Option<Node<'a>>, set: Set) -> Set {
         node.map_or(set, |n| self.any(n, set))
     }
 
@@ -242,7 +242,7 @@ impl Walk<'_> {
         end
     }
 
-    fn statement(&mut self, node: Node, set: Set) -> Set {
+    fn statement(&mut self, node: Node<'a>, set: Set) -> Set {
         match node.kind() {
             Kind::IfStatement => {
                 let Some(c) = node.condition() else { return set };
@@ -327,7 +327,7 @@ impl Walk<'_> {
         }
     }
 
-    fn returns(&mut self, at: Node, set: Set) {
+    fn returns(&mut self, at: Node<'a>, set: Set) {
         match &mut self.pending {
             Some(p) => p.push((at, set)),
             None => self.leave(at, set),
@@ -335,7 +335,7 @@ impl Walk<'_> {
     }
 
     /// What holds when the condition does and when it does not.
-    fn condition(&mut self, node: Node, set: Set) -> (Set, Set) {
+    fn condition(&mut self, node: Node<'a>, set: Set) -> (Set, Set) {
         let node = node.unparen();
         if let Some(Const::Bool(b)) = self.model.constant(node) {
             return if *b { (set, NEVER) } else { (NEVER, set) };
@@ -363,7 +363,7 @@ impl Walk<'_> {
         }
     }
 
-    fn expression(&mut self, node: Node, set: Set) -> Set {
+    fn expression(&mut self, node: Node<'a>, set: Set) -> Set {
         if node.kind().is_type() && !node.is(Kind::Identifier) || node.kind().is_lambda() {
             return set;
         }
@@ -445,12 +445,12 @@ impl Walk<'_> {
                     self.read(node, i, set);
                     return set;
                 }
-                let own = |m: MemberRef| {
+                let own = |m: MemberRef<'a>| {
                     !m.is_static()
                         && !matches!(m.kind, MemberKind::Constructor | MemberKind::Field)
                         && m.decl.is_none_or(|d| !d.is(Kind::LocalFunctionStatement))
                 };
-                let inherited = |m: MemberRef| std::ptr::eq(m.container, self.owner) || !m.container.is_source();
+                let inherited = |m: MemberRef<'a>| std::ptr::eq(m.container, self.owner) || !m.container.is_source();
                 let used = self.model.member(node).filter(|m| own(m) && inherited(m) && !self.unused(m));
                 let Some(m) = used else { return set };
                 self.whole(node, set);
@@ -461,7 +461,7 @@ impl Walk<'_> {
     }
 
     /// A member of a struct gets a reference to it, which counts as assigning it.
-    fn called(&self, receiver: Node, access: Node, set: Set) -> Set {
+    fn called(&self, receiver: Node<'a>, access: Node<'a>, set: Set) -> Set {
         let by_reference = self.model.member(access).is_some_and(|m| !m.is_static() && !m.is_field() && m.container.is_struct());
         match self.holder(receiver) {
             _ if !by_reference => set,
@@ -472,7 +472,7 @@ impl Walk<'_> {
     }
 
     /// Stored members that the analysis leaves out do not need the rest of `this`.
-    fn unused(&self, m: MemberRef) -> bool {
+    fn unused(&self, m: MemberRef<'a>) -> bool {
         m.is_field() || m.flags.has(Flags::AUTO)
     }
 }

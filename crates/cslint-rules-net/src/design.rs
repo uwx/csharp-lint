@@ -23,15 +23,15 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1070"], kinds: &[Kind::EventFieldDeclaration], run: events },
 ];
 
-fn is_exception(ctx: &Ctx, t: TypeRef) -> bool {
+fn is_exception<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
     ctx.project.is_exception(t.self_ty())
 }
 
-fn derives(ctx: &Ctx, t: TypeRef, base: Special) -> bool {
+fn derives<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>, base: Special) -> bool {
     ctx.project.base_chain(t.self_ty()).skip(1).any(|b| b.is(base))
 }
 
-fn types(ctx: &mut Ctx, node: Node) {
+fn types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -165,7 +165,7 @@ fn types(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn enums(ctx: &mut Ctx, node: Node) {
+fn enums<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     let values: Vec<_> = t.members().all.iter().filter(|m| m.kind == MemberKind::EnumMember).collect();
     let flags = t.attribute("FlagsAttribute").is_some();
@@ -212,7 +212,7 @@ fn enums(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn obsolete(ctx: &mut Ctx, node: Node) {
+fn obsolete<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     if ctx.model.ty(name).is_named("System", "ObsoleteAttribute", 0) && node.args().next().is_none() {
         let owner = node.parent().and_then(Node::parent);
@@ -225,20 +225,20 @@ fn obsolete(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn underscore(ctx: &mut Ctx, name: Node, visible: bool) {
+fn underscore<'a>(ctx: &mut Ctx<'a, '_>, name: Node<'a>, visible: bool) {
     if visible && name.text().trim_start_matches('_').contains('_') {
         ctx.report("CA1707", name, format!("Remove the underscores from `{}`", name.text()));
     }
 }
 
 /// The analyzers have CA1047 for this, but leave C# to the compiler warning.
-fn protected_in_sealed(ctx: &mut Ctx, m: MemberRef, name: Node) {
+fn protected_in_sealed<'a>(ctx: &mut Ctx<'a, '_>, m: MemberRef<'a>, name: Node<'a>) {
     if m.container.is_class() && m.container.is_sealed() && m.access == Access::Protected && !m.is_override() {
         ctx.report("CS0628", name, format!("Nothing can derive from `{}`, so `protected` has no effect", m.container.name));
     }
 }
 
-fn exposed_list(ctx: &mut Ctx, m: MemberRef, name: Node) {
+fn exposed_list<'a>(ctx: &mut Ctx<'a, '_>, m: MemberRef<'a>, name: Node<'a>) {
     if is_list(m.ty) {
         ctx.report("CA1002", name, format!("`{}` exposes `List<T>`; prefer a collection interface", m.name));
     }
@@ -250,19 +250,19 @@ fn exposed_list(ctx: &mut Ctx, m: MemberRef, name: Node) {
 }
 
 /// `[LibraryImport]` declares a plain extern method when no argument needs marshalling.
-fn forwards(m: MemberRef, import: &cslint_lint::semantic::symbol::Attr) -> bool {
-    let plain = |t: Ty| {
+fn forwards<'a>(m: MemberRef<'a>, import: &cslint_lint::semantic::symbol::Attr<'a>) -> bool {
+    let plain = |t: Ty<'a>| {
         t.is_void() || t.is_pointer() || t.is_enum() || t.is_numeric() && !t.is(Special::Char) || matches!(t.special(), Special::IntPtr | Special::UIntPtr)
     };
     let last_error = import.named.iter().any(|(n, _)| *n == "SetLastError");
     !last_error && plain(m.ty) && m.params.iter().all(|p| !p.by_ref() && plain(p.ty))
 }
 
-fn is_list(t: Ty) -> bool {
+fn is_list<'a>(t: Ty<'a>) -> bool {
     t.is_named("System.Collections.Generic", "List", 1)
 }
 
-fn methods(ctx: &mut Ctx, node: Node) {
+fn methods<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let visible = m.is_externally_visible();
     let contract = ctx.project.is_contract(m);
@@ -287,10 +287,10 @@ fn methods(ctx: &mut Ctx, node: Node) {
         }
     }
     protected_in_sealed(ctx, m, name);
-    let token = |t: Ty| t.is_named("System.Threading", "CancellationToken", 0);
+    let token = |t: Ty<'a>| t.is_named("System.Threading", "CancellationToken", 0);
     if !contract {
         if let Some(i) = m.params.iter().position(|p| token(p.ty) && !p.flags.any(Flags::REF | Flags::OUT)) {
-            let progress = |t: Ty| t.is_named("System", "IProgress", 1);
+            let progress = |t: Ty<'a>| t.is_named("System", "IProgress", 1);
             let rest = &m.params[i + 1..];
             // Tokens may be followed by parameters that have to come last themselves.
             if !rest
@@ -307,7 +307,7 @@ fn methods(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn constructors(ctx: &mut Ctx, node: Node) {
+fn constructors<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     protected_in_sealed(ctx, m, name);
     if m.is_externally_visible() {
@@ -315,7 +315,7 @@ fn constructors(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn properties(ctx: &mut Ctx, node: Node) {
+fn properties<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     protected_in_sealed(ctx, m, name);
     protected_in_sealed(ctx, m, name);
@@ -345,7 +345,7 @@ fn properties(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn fields(ctx: &mut Ctx, node: Node) {
+fn fields<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node).filter(|m| m.is_field()), node.name()) else { return };
     protected_in_sealed(ctx, m, name);
     if !m.is_externally_visible() {
@@ -364,7 +364,7 @@ fn fields(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn events(ctx: &mut Ctx, node: Node) {
+fn events<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if let Some(v) = node.modifiers().find(|m| m.text() == "virtual") {
         let name = node.descendants().find(|n| n.is(Kind::VariableDeclarator)).and_then(Node::name).unwrap_or(node);
         let overridden = ctx.model.enclosing_type(node).is_none_or(|t| ctx.usage.ty(t).derived > 0 || ctx.foreign.ty(t).derived > 0);

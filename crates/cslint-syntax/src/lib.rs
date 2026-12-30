@@ -49,8 +49,8 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
-    /// Parses `text` with the given preprocessor symbols and leaks the result.
-    pub fn parse(path: PathBuf, text: String, defines: &FxHashSet<String>) -> &'static SourceFile {
+    /// Parses `text` with the given preprocessor symbols.
+    pub fn parse(path: PathBuf, text: String, defines: &FxHashSet<String>) -> SourceFile {
         let lexed = lexer::lex(&text, defines);
         let (nodes, errors) = parser::parse(&text, &lexed.tokens);
         let line_starts = std::iter::once(0).chain(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i as u32 + 1)).collect();
@@ -68,11 +68,11 @@ impl SourceFile {
         }))
     }
 
-    pub fn root(&'static self) -> Node {
+    pub fn root(&self) -> Node<'_> {
         Node::new(self, 0)
     }
 
-    pub fn node(&'static self, id: u32) -> Node {
+    pub fn node(&self, id: u32) -> Node<'_> {
         Node::new(self, id)
     }
 

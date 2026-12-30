@@ -2,39 +2,39 @@
 
 use super::*;
 use crate::relations::Conversion;
-use crate::ty::leak;
+use crate::ty::alloc_slice;
 
 #[derive(Clone)]
-pub(super) struct Arg {
-    pub node: Node,
-    pub ty: Ty,
-    pub name: Option<&'static str>,
+pub(super) struct Arg<'a> {
+    pub node: Node<'a>,
+    pub ty: Ty<'a>,
+    pub name: Option<&'a str>,
     /// `ref`, `out`, `in` or empty.
-    pub modifier: &'static str,
+    pub modifier: &'a str,
 }
 
-pub(super) struct Resolved {
-    pub found: Found,
-    pub type_args: Vec<Ty>,
+pub(super) struct Resolved<'a> {
+    pub found: Found<'a>,
+    pub type_args: Vec<Ty<'a>>,
     /// Parameter index for each argument, receiver excluded.
     mapping: Vec<usize>,
     pub expanded: bool,
     pub guess: bool,
     conversions: Vec<Conversion>,
     /// Parameter types after substitution, by argument.
-    targets: Vec<Ty>,
+    targets: Vec<Ty<'a>>,
     /// 1 when the first parameter is an extension receiver.
     skip: usize,
     /// Substituted type of the extension receiver parameter.
-    receiver: Option<Ty>,
+    receiver: Option<Ty<'a>>,
 }
 
-impl Resolved {
-    pub fn param_ty(&self, ty: Ty) -> Ty {
+impl<'a> Resolved<'a> {
+    pub fn param_ty(&self, ty: Ty<'a>) -> Ty<'a> {
         let member = self.found.member;
         self.found.map(ty).substitute(&|p| member.type_params.iter().position(|q| *q == p).and_then(|i| self.type_args.get(i).copied()))
     }
-    pub fn result_type(&self) -> Ty {
+    pub fn result_type(&self) -> Ty<'a> {
         self.param_ty(self.found.member.ty)
     }
 }
@@ -46,15 +46,15 @@ enum Bound {
     Upper,
 }
 
-impl Binder {
-    pub(super) fn arguments(&mut self, args: impl Iterator<Item = Node>) -> Vec<Arg> {
-        let nodes: Vec<Node> = args.collect();
+impl<'a> Binder<'a> {
+    pub(super) fn arguments(&mut self, args: impl Iterator<Item = Node<'a>>) -> Vec<Arg<'a>> {
+        let nodes: Vec<Node<'a>> = args.collect();
         nodes
             .into_iter()
             .filter_map(|a| {
                 let node = a.expr()?;
                 let discard = node.is(Kind::Identifier) && node.text() == "_" && a.has_modifier("out") && self.find_local("_").is_none();
-                let ty = if discard { self.set(node, Ty::typeless(), Sym::None) } else { self.value(node) };
+                let ty = if discard { self.set(node, Ty::typeless(self.project.world), Sym::None) } else { self.value(node) };
                 let ty = self.settled(node, ty);
                 Some(Arg { node, ty, name: a.name().map(identifier), modifier: a.modifiers().next().map_or("", Node::text) })
             })
@@ -62,19 +62,19 @@ impl Binder {
     }
 
     /// `var x = <not null>` declares a nullable variable, but type arguments follow the value it holds.
-    fn settled(&self, node: Node, ty: Ty) -> Ty {
+    fn settled(&self, node: Node<'a>, ty: Ty<'a>) -> Ty<'a> {
         let local = self.info(node).and_then(|i| i.sym.local()).filter(|_| ty.ann == Ann::Nullable);
         let value = local.and_then(|l| l.decl.child(Field::Value).filter(|_| l.decl.is(Kind::VariableDeclarator)));
         let certain = value.and_then(|v| self.info(v)).is_some_and(|i| i.ty.is_known() && i.ty.ann == Ann::NotNull);
-        if certain { ty.with_ann(Ann::NotNull) } else { ty }
+        if certain { ty.with_ann(self.project.world, Ann::NotNull) } else { ty }
     }
 
-    pub(super) fn expressions(&mut self, nodes: &[Node]) -> Vec<Arg> {
+    pub(super) fn expressions(&mut self, nodes: &[Node<'a>]) -> Vec<Arg<'a>> {
         nodes.iter().map(|n| Arg { node: *n, ty: self.value(*n), name: None, modifier: "" }).collect()
     }
 
     /// Whether the expression contains parts that are typed by their target.
-    pub(super) fn needs_target(&self, node: Node) -> bool {
+    pub(super) fn needs_target(&self, node: Node<'a>) -> bool {
         let ty = self.known_ty(node);
         match ty.kind {
             TyKind::Typeless | TyKind::Null | TyKind::Default => true,
@@ -84,7 +84,7 @@ impl Binder {
     }
 
     /// Implicit conversion of a bound expression to `to`, without committing to it.
-    pub(super) fn classify(&mut self, node: Node, to: Ty) -> Option<Conversion> {
+    pub(super) fn classify(&mut self, node: Node<'a>, to: Ty<'a>) -> Option<Conversion> {
         use Conversion as C;
         let ty = self.known_ty(node);
         if to.is_error() || ty.is_error() {
@@ -92,7 +92,7 @@ impl Binder {
         }
         if !ty.is_typeless() {
             if let (Kind::TupleExpression, TyKind::Tuple(targets, _)) = (node.kind(), to.strip_nullable().kind) {
-                let parts: Vec<Node> = node.find_all(Kind::Argument).filter_map(Node::expr).collect();
+                let parts: Vec<Node<'a>> = node.find_all(Kind::Argument).filter_map(Node::expr).collect();
                 if parts.len() != targets.len() {
                     return None;
                 }
@@ -165,7 +165,7 @@ impl Binder {
     }
 
     /// Runs `f` with the pattern variables of a switch expression arm in scope.
-    fn in_arm<T>(&mut self, arm: Node, f: impl FnOnce(&mut Self) -> T) -> T {
+    fn in_arm<T>(&mut self, arm: Node<'a>, f: impl FnOnce(&mut Self) -> T) -> T {
         self.scoped(|b| {
             for n in arm.descendants() {
                 if let Some(l) = b.locals.get(&n.id()).copied() {
@@ -178,14 +178,14 @@ impl Binder {
         })
     }
 
-    fn delegate_invoke(&self, ty: Ty) -> Option<Found> {
+    fn delegate_invoke(&self, ty: Ty<'a>) -> Option<Found<'a>> {
         // `Expression<TDelegate>` converts like its delegate.
         let ty = if ty.is_named("System.Linq.Expressions", "Expression", 1) { ty.args()[0] } else { ty };
         ty.def().and_then(|d| d.invoke()).map(|member| Found { member, owner: ty })
     }
 
     /// Element type of a collection-expression target.
-    fn collection_element(&self, to: Ty) -> Option<Ty> {
+    fn collection_element(&self, to: Ty<'a>) -> Option<Ty<'a>> {
         let to = to.strip_nullable();
         if let TyKind::Array(e, 1) = to.kind {
             return Some(e);
@@ -201,7 +201,7 @@ impl Binder {
     }
 
     /// Commits the conversion of a bound expression to its context's type.
-    pub(super) fn coerce(&mut self, node: Node, to: Ty) {
+    pub(super) fn coerce(&mut self, node: Node<'a>, to: Ty<'a>) {
         if to.is_typeless() {
             return;
         }
@@ -246,7 +246,7 @@ impl Binder {
                 match self.delegate_invoke(to) {
                     Some(invoke) => self.commit_lambda(node, invoke),
                     None => {
-                        let params = vec![Ty::error(); node.params().count()];
+                        let params = vec![Ty::error(self.project.world); node.params().count()];
                         let params = self.lambda_params(node, &params);
                         self.lambda(node, &params);
                     }
@@ -269,7 +269,7 @@ impl Binder {
                 self.retype(node, to);
             }
             Kind::ImplicitObjectCreationExpression => {
-                let ty = to.strip_nullable().with_ann(if to.is_reference_type() { Ann::NotNull } else { Ann::Oblivious });
+                let ty = to.strip_nullable().with_ann(self.project.world, if to.is_reference_type() { Ann::NotNull } else { Ann::Oblivious });
                 self.creation_call(node, ty);
                 self.slot(node).target = to;
                 if let Some(init) = node.child(Field::Initializer) {
@@ -277,7 +277,7 @@ impl Binder {
                 }
             }
             Kind::CollectionExpression => {
-                let element = self.collection_element(to).unwrap_or_else(Ty::error);
+                let element = self.collection_element(to).unwrap_or_else(|| Ty::error(self.project.world));
                 for e in node.named().filter(|e| !e.is_any(&[Kind::SpreadElement, Kind::WithElement])).collect::<Vec<_>>() {
                     self.coerce(e, element);
                 }
@@ -285,7 +285,7 @@ impl Binder {
             }
             Kind::TupleExpression => {
                 if let TyKind::Tuple(targets, _) = to.strip_nullable().kind {
-                    let parts: Vec<Node> = node.find_all(Kind::Argument).filter_map(Node::expr).collect();
+                    let parts: Vec<Node<'a>> = node.find_all(Kind::Argument).filter_map(Node::expr).collect();
                     for (p, t) in parts.iter().zip(targets) {
                         self.coerce(*p, *t);
                     }
@@ -313,11 +313,12 @@ impl Binder {
                         if found.member.is_extension() && flags & REDUCED != 0 {
                             self.mark_extension(found.member);
                         }
+                        let arena = self.project.world.arena;
                         for n in [node, name] {
                             let slot = self.slot(n);
                             slot.sym = Sym::Member(found.member);
                             slot.owner = found.owner;
-                            slot.type_args = leak(&type_args);
+                            slot.type_args = alloc_slice(arena, &type_args);
                         }
                     }
                     self.slot(node).target = to;
@@ -330,7 +331,7 @@ impl Binder {
         }
     }
 
-    fn retype(&mut self, node: Node, to: Ty) {
+    fn retype(&mut self, node: Node<'a>, to: Ty<'a>) {
         let slot = self.slot(node);
         if !slot.ty.is_known() {
             slot.ty = to;
@@ -340,17 +341,17 @@ impl Binder {
 
     // ---- lambdas ----
 
-    fn lambda_params(&mut self, node: Node, given: &[Ty]) -> Vec<Ty> {
+    fn lambda_params(&mut self, node: Node<'a>, given: &[Ty<'a>]) -> Vec<Ty<'a>> {
         node.params()
             .enumerate()
             .map(|(i, p)| match p.ty() {
                 Some(t) if !t.is(Kind::ImplicitType) => self.env().ty(t),
-                _ => given.get(i).copied().unwrap_or_else(Ty::error),
+                _ => given.get(i).copied().unwrap_or_else(|| Ty::error(self.project.world)),
             })
             .collect()
     }
 
-    fn lambda_conversion(&mut self, node: Node, to: Ty) -> Option<Conversion> {
+    fn lambda_conversion(&mut self, node: Node<'a>, to: Ty<'a>) -> Option<Conversion> {
         if to.is(Special::Delegate) || to.is_object() {
             return Some(Conversion::Lambda);
         }
@@ -360,7 +361,7 @@ impl Binder {
         if count != invoke.member.params.len() && !any_params {
             return None;
         }
-        let targets: Vec<Ty> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
+        let targets: Vec<Ty<'a>> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
         let params = self.lambda_params(node, &targets);
         if !any_params && params.iter().zip(&targets).any(|(p, t)| !p.has_error() && !t.has_error() && !p.same(*t)) {
             return None;
@@ -390,7 +391,7 @@ impl Binder {
     }
 
     /// Makes the parameters and locals of an already bound lambda visible again.
-    fn with_lambda_scope<T>(&mut self, node: Node, f: impl FnOnce(&mut Self) -> T) -> T {
+    fn with_lambda_scope<T>(&mut self, node: Node<'a>, f: impl FnOnce(&mut Self) -> T) -> T {
         let Some(body) = node.body() else { return f(self) };
         self.scoped(|b| {
             let mut locals: Vec<LocalRef> = node.params().map(Node::id).chain(body.walk().map(Node::id)).filter_map(|id| b.locals.get(&id).copied()).collect();
@@ -400,13 +401,13 @@ impl Binder {
         })
     }
 
-    fn is_task_like(&self, ty: Ty) -> bool {
+    fn is_task_like(&self, ty: Ty<'a>) -> bool {
         matches!(ty.special(), Special::Task | Special::TaskT | Special::ValueTask | Special::ValueTaskT)
             || ty.def().is_some_and(|d| d.attribute("AsyncMethodBuilderAttribute").is_some())
     }
 
     /// Binds a lambda body for the given parameter types, reusing earlier results.
-    fn lambda(&mut self, node: Node, params: &[Ty]) -> Rc<LambdaResult> {
+    fn lambda(&mut self, node: Node<'a>, params: &[Ty<'a>]) -> Rc<LambdaResult<'a>> {
         let key = (node.id(), params.to_vec());
         if self.lambda_state.get(&node.id()).is_some_and(|p| p == params) {
             if let Some(r) = self.lambdas.get(&key) {
@@ -472,8 +473,8 @@ impl Binder {
         result
     }
 
-    fn commit_lambda(&mut self, node: Node, invoke: Found) {
-        let targets: Vec<Ty> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
+    fn commit_lambda(&mut self, node: Node<'a>, invoke: Found<'a>) {
+        let targets: Vec<Ty<'a>> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
         let params = self.lambda_params(node, &targets);
         let result = self.lambda(node, &params);
         if let Some(t) = node.ty() {
@@ -488,7 +489,7 @@ impl Binder {
     }
 
     /// `Func`/`Action` for `var f = (int x) => x;` or a method group with one candidate.
-    pub(super) fn natural_delegate(&mut self, node: Node) -> Option<Ty> {
+    pub(super) fn natural_delegate(&mut self, node: Node<'a>) -> Option<Ty<'a>> {
         let node = node.unparen();
         let (params, ret) = match node.kind() {
             Kind::LambdaExpression => {
@@ -526,23 +527,23 @@ impl Binder {
         } else {
             "Action"
         };
-        self.project.world.find("System", name, args.len()).map(|d| Ty::named(d, &args))
+        self.project.world.find("System", name, args.len()).map(|d| Ty::named(self.project.world, d, &args))
     }
 
     /// Picks the method of a group that matches a delegate signature.
-    fn resolve_group(&mut self, node: Node, invoke: Found) -> Option<(Found, Vec<Ty>)> {
+    fn resolve_group(&mut self, node: Node<'a>, invoke: Found<'a>) -> Option<(Found<'a>, Vec<Ty<'a>>)> {
         let info = self.info(node).copied()?;
         let first = info.sym.member()?;
         let receiver = if info.flags & REDUCED != 0 { Some(info.owner) } else { None };
-        let candidates: Vec<Found> = if receiver.is_some() {
-            self.extension_candidates(first.name).into_iter().map(|member| Found { member, owner: Ty::error() }).collect()
+        let candidates: Vec<Found<'a>> = if receiver.is_some() {
+            self.extension_candidates(first.name).into_iter().map(|member| Found { member, owner: Ty::error(self.project.world) }).collect()
         } else {
             self.project_group(first, info.owner)
         };
-        let mut wanted: Vec<Ty> = receiver.into_iter().collect();
+        let mut wanted: Vec<Ty<'a>> = receiver.into_iter().collect();
         wanted.extend(invoke.member.params.iter().map(|p| invoke.map(p.ty)));
         let ret = invoke.ty();
-        let mut best: Option<(u32, Found, Vec<Ty>)> = None;
+        let mut best: Option<(u32, Found<'a>, Vec<Ty<'a>>)> = None;
         for c in candidates {
             if c.member.params.len() != wanted.len() {
                 continue;
@@ -553,7 +554,7 @@ impl Binder {
                     self.bound(*w, c.map(p.ty), c.member, Bound::Lower, &mut bounds);
                 }
             }
-            let type_args: Vec<Ty> = if info.type_args.is_empty() {
+            let type_args: Vec<Ty<'a>> = if info.type_args.is_empty() {
                 let Some(fixed) = bounds.iter().map(|b| self.fix(b)).collect::<Option<Vec<_>>>() else { continue };
                 fixed
             } else {
@@ -583,34 +584,34 @@ impl Binder {
         best.map(|(_, f, a)| (f, a))
     }
 
-    fn project_group(&self, first: MemberRef, owner: Ty) -> Vec<Found> {
+    fn project_group(&self, first: MemberRef<'a>, owner: Ty<'a>) -> Vec<Found<'a>> {
         if first.decl.is_some_and(|d| d.is(Kind::LocalFunctionStatement)) {
-            return vec![Found { member: first, owner: Ty::error() }];
+            return vec![Found { member: first, owner: Ty::error(self.project.world) }];
         }
         self.project.lookup(owner, first.name).into_iter().filter(|f| f.member.is_method()).collect()
     }
 
     // ---- overload resolution ----
 
-    pub(super) fn resolve(&mut self, candidates: &[Found], args: &[Arg], type_args: &[Ty]) -> Option<Resolved> {
+    pub(super) fn resolve(&mut self, candidates: &[Found<'a>], args: &[Arg<'a>], type_args: &[Ty<'a>]) -> Option<Resolved<'a>> {
         self.resolve_with(candidates, args, type_args, None)
     }
 
-    pub(super) fn resolve_extension(&mut self, name: &str, receiver: Ty, is_type: bool, args: &[Arg], type_args: &[Ty]) -> Option<Resolved> {
+    pub(super) fn resolve_extension(&mut self, name: &str, receiver: Ty<'a>, is_type: bool, args: &[Arg<'a>], type_args: &[Ty<'a>]) -> Option<Resolved<'a>> {
         if !receiver.is_known() {
             return None;
         }
-        let candidates: Vec<Found> = self
+        let candidates: Vec<Found<'a>> = self
             .extension_candidates(name)
             .into_iter()
             .filter(|m| m.is_method() && m.flags.has(Flags::RECEIVER_STATIC) == is_type)
-            .map(|member| Found { member, owner: Ty::error() })
+            .map(|member| Found { member, owner: Ty::error(self.project.world) })
             .collect();
         self.resolve_with(&candidates, args, type_args, Some(receiver))
     }
 
-    fn resolve_with(&mut self, candidates: &[Found], args: &[Arg], type_args: &[Ty], receiver: Option<Ty>) -> Option<Resolved> {
-        let mut applicable: Vec<Resolved> = Vec::new();
+    fn resolve_with(&mut self, candidates: &[Found<'a>], args: &[Arg<'a>], type_args: &[Ty<'a>], receiver: Option<Ty<'a>>) -> Option<Resolved<'a>> {
+        let mut applicable: Vec<Resolved<'a>> = Vec::new();
         for c in candidates {
             for expanded in [false, true] {
                 if expanded && !c.member.params.last().is_some_and(|p| p.is_params()) {
@@ -624,7 +625,7 @@ impl Binder {
         }
         // Methods of a derived class hide applicable ones of its bases.
         if applicable.len() > 1 && receiver.is_none() {
-            let owners: Vec<Ty> = applicable.iter().map(|r| r.found.owner).collect();
+            let owners: Vec<Ty<'a>> = applicable.iter().map(|r| r.found.owner).collect();
             let project = self.project;
             applicable.retain(|r| {
                 !owners.iter().any(|o| !o.same(r.found.owner) && !o.is_interface() && !r.found.owner.is_interface() && project.derives_from(*o, r.found.owner))
@@ -644,7 +645,7 @@ impl Binder {
                 .filter(|_| unknown || candidates.len() == 1)?;
             return Some(Resolved {
                 found: *pick,
-                type_args: if type_args.is_empty() { vec![Ty::error(); pick.member.type_params.len()] } else { type_args.to_vec() },
+                type_args: if type_args.is_empty() { vec![Ty::error(self.project.world); pick.member.type_params.len()] } else { type_args.to_vec() },
                 mapping: (0..args.len()).collect(),
                 expanded: false,
                 guess: true,
@@ -663,7 +664,7 @@ impl Binder {
         Some(applicable.swap_remove(best))
     }
 
-    fn applicable(&mut self, found: Found, args: &[Arg], type_args: &[Ty], receiver: Option<Ty>, expanded: bool) -> Option<Resolved> {
+    fn applicable(&mut self, found: Found<'a>, args: &[Arg<'a>], type_args: &[Ty<'a>], receiver: Option<Ty<'a>>, expanded: bool) -> Option<Resolved<'a>> {
         let member = found.member;
         let skip = usize::from(receiver.is_some());
         let params = member.params;
@@ -691,22 +692,22 @@ impl Binder {
         }
         let param_ty = |i: usize| {
             let t = found.map(params[i].ty);
-            if expanded && i == params.len() - 1 { params_element(t) } else { t }
+            if expanded && i == params.len() - 1 { params_element(self.project.world, t) } else { t }
         };
         let type_args = if !type_args.is_empty() {
             type_args.to_vec()
         } else if member.type_params.is_empty() {
             Vec::new()
         } else {
-            let wanted: Vec<Ty> = mapping.iter().map(|i| param_ty(*i)).collect();
+            let wanted: Vec<Ty<'a>> = mapping.iter().map(|i| param_ty(*i)).collect();
             let receiver_param = receiver.map(|r| (r, found.map(params[0].ty)));
             self.infer(member, args, &wanted, receiver_param)?
         };
-        let substitute = |t: Ty| {
+        let substitute = |t: Ty<'a>| {
             if type_args.is_empty() {
                 return t;
             }
-            t.substitute(&|p| member.type_params.iter().position(|q| *q == p).and_then(|i| type_args.get(i).copied()))
+            t.substitute(self.project.world, &|p| member.type_params.iter().position(|q| *q == p).and_then(|i| type_args.get(i).copied()))
         };
         if !type_args.is_empty() && !self.satisfies(member, &type_args) {
             return None;
@@ -746,7 +747,7 @@ impl Binder {
         Some(Resolved { found, type_args, mapping, expanded, guess: false, conversions, targets, skip, receiver: receiver_target })
     }
 
-    fn satisfies(&self, member: MemberRef, type_args: &[Ty]) -> bool {
+    fn satisfies(&self, member: MemberRef<'a>, type_args: &[Ty<'a>]) -> bool {
         member.type_params.iter().zip(type_args).all(|(p, t)| {
             if t.has_error() {
                 return true;
@@ -759,7 +760,7 @@ impl Binder {
                 return false;
             }
             c.types.iter().all(|k| {
-                let k = k.substitute(&|p| member.type_params.iter().position(|q| *q == p).and_then(|i| type_args.get(i).copied()));
+                let k = k.substitute(self.project.world, &|p| member.type_params.iter().position(|q| *q == p).and_then(|i| type_args.get(i).copied()));
                 k.has_error()
                     || matches!(
                         self.project.implicit(*t, None, k),
@@ -770,8 +771,8 @@ impl Binder {
     }
 
     /// Whether `a` is a better candidate than `b`.
-    fn better(&mut self, a: &Resolved, b: &Resolved, args: &[Arg]) -> bool {
-        let priority = |r: &Resolved| r.found.member.attribute("OverloadResolutionPriorityAttribute").and_then(|a| a.const_arg(0)?.as_int()).unwrap_or(0);
+    fn better(&mut self, a: &Resolved<'a>, b: &Resolved<'a>, args: &[Arg<'a>]) -> bool {
+        let priority = |r: &Resolved<'a>| r.found.member.attribute("OverloadResolutionPriorityAttribute").and_then(|a| a.const_arg(0)?.as_int()).unwrap_or(0);
         if std::ptr::eq(a.found.member.container, b.found.member.container) {
             let (x, y) = (priority(a), priority(b));
             if x != y {
@@ -781,7 +782,7 @@ impl Binder {
         let (mut wins, mut losses) = (0, 0);
         if let (Some(x), Some(y)) = (a.receiver, b.receiver) {
             // First-class spans beat other conversions of the receiver, too.
-            let is_span = |t: Ty| matches!(t.special(), Special::ReadOnlySpan | Special::Span);
+            let is_span = |t: Ty<'a>| matches!(t.special(), Special::ReadOnlySpan | Special::Span);
             let exact = x.element().is_some() || y.element().is_some();
             let order = if exact || is_span(x) == is_span(y) { self.better_target(x, y) } else { is_span(x).cmp(&is_span(y)) };
             match order {
@@ -800,19 +801,19 @@ impl Binder {
         if wins != losses && (wins == 0 || losses == 0) {
             return wins > 0;
         }
-        let generic = |r: &Resolved| !r.found.member.type_params.is_empty();
+        let generic = |r: &Resolved<'a>| !r.found.member.type_params.is_empty();
         if generic(a) != generic(b) {
             return generic(b);
         }
         if a.expanded != b.expanded {
             return b.expanded;
         }
-        let defaults = |r: &Resolved| r.found.member.params.len() - r.skip > args.len() && !r.expanded;
+        let defaults = |r: &Resolved<'a>| r.found.member.params.len() - r.skip > args.len() && !r.expanded;
         if defaults(a) != defaults(b) {
             return defaults(b);
         }
         // More specific declared parameter types.
-        let specificity = |r: &Resolved| r.found.member.params.iter().map(|p| depth(p.ty)).sum::<usize>();
+        let specificity = |r: &Resolved<'a>| r.found.member.params.iter().map(|p| depth(p.ty)).sum::<usize>();
         let (x, y) = (specificity(a), specificity(b));
         if x != y {
             return x > y;
@@ -820,13 +821,13 @@ impl Binder {
         a.found.member.params.len() < b.found.member.params.len() && a.expanded
     }
 
-    fn better_conversion(&mut self, arg: &Arg, a: (Ty, Conversion), b: (Ty, Conversion)) -> std::cmp::Ordering {
+    fn better_conversion(&mut self, arg: &Arg<'a>, a: (Ty<'a>, Conversion), b: (Ty<'a>, Conversion)) -> std::cmp::Ordering {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let (x, y) = (a.0, b.0);
         if x.same(y) {
             return Equal;
         }
-        let exact = |t: Ty| arg.ty.is_known() && arg.ty.same(t);
+        let exact = |t: Ty<'a>| arg.ty.is_known() && arg.ty.same(t);
         match (exact(x), exact(y)) {
             (true, false) => return Greater,
             (false, true) => return Less,
@@ -859,7 +860,7 @@ impl Binder {
             return self.better_target(r, s);
         }
         if arg.node.unparen().is(Kind::CollectionExpression) {
-            let rank = |t: Ty| match t.special() {
+            let rank = |t: Ty<'a>| match t.special() {
                 Special::ReadOnlySpan => 3,
                 Special::Span => 2,
                 _ if t.element().is_some() => 1,
@@ -878,7 +879,7 @@ impl Binder {
         self.better_target(x, y)
     }
 
-    fn better_target(&self, x: Ty, y: Ty) -> std::cmp::Ordering {
+    fn better_target(&self, x: Ty<'a>, y: Ty<'a>) -> std::cmp::Ordering {
         use std::cmp::Ordering::{Equal, Greater, Less};
         if x.same(y) {
             return Equal;
@@ -912,11 +913,11 @@ impl Binder {
         }
     }
 
-    pub(super) fn coerce_arguments(&mut self, r: &Resolved, args: &[Arg]) {
+    pub(super) fn coerce_arguments(&mut self, r: &Resolved<'a>, args: &[Arg<'a>]) {
         for (i, a) in args.iter().enumerate() {
             if r.guess {
-                let ty = r.found.member.params.get(r.mapping[i]).map_or_else(Ty::error, |p| r.param_ty(p.ty));
-                let ty = if ty.has_error() || a.ty.is_typeless() && self.classify(a.node, ty).is_none() { Ty::error() } else { ty };
+                let ty = r.found.member.params.get(r.mapping[i]).map_or_else(|| Ty::error(self.project.world), |p| r.param_ty(p.ty));
+                let ty = if ty.has_error() || a.ty.is_typeless() && self.classify(a.node, ty).is_none() { Ty::error(self.project.world) } else { ty };
                 self.coerce(a.node, ty);
             } else {
                 self.coerce(a.node, r.targets[i]);
@@ -924,25 +925,26 @@ impl Binder {
         }
     }
 
-    pub(super) fn commit_call(&mut self, node: Node, r: &Resolved, args: &[Arg], ty: Ty) {
+    pub(super) fn commit_call(&mut self, node: Node<'a>, r: &Resolved<'a>, args: &[Arg<'a>], ty: Ty<'a>) {
         self.coerce_arguments(r, args);
+        let arena = self.project.world.arena;
         let slot = self.slot(node);
         slot.ty = ty;
         slot.target = ty;
         slot.sym = Sym::Member(r.found.member);
         slot.owner = r.found.owner;
-        slot.type_args = leak(&r.type_args);
+        slot.type_args = alloc_slice(arena, &r.type_args);
         slot.flags = if r.guess { GUESS } else { 0 } | if r.expanded { EXPANDED } else { 0 };
     }
 
     // ---- inference ----
 
     /// Type arguments that make the first parameter of an extension accept `receiver`.
-    pub(super) fn infer_receiver(&self, member: MemberRef, param: Ty, receiver: Ty) -> Option<Vec<Ty>> {
+    pub(super) fn infer_receiver(&self, member: MemberRef<'a>, param: Ty<'a>, receiver: Ty<'a>) -> Option<Vec<Ty<'a>>> {
         let mut bounds = vec![Vec::new(); member.type_params.len()];
         self.bound(receiver, param, member, Bound::Lower, &mut bounds);
-        let args: Vec<Ty> = bounds.iter().map(|b| self.fix(b).unwrap_or_else(Ty::error)).collect();
-        let target = param.substitute(&|p| member.type_params.iter().position(|q| *q == p).map(|i| args[i]));
+        let args: Vec<Ty<'a>> = bounds.iter().map(|b| self.fix(b).unwrap_or_else(|| Ty::error(self.project.world))).collect();
+        let target = param.substitute(self.project.world, &|p| member.type_params.iter().position(|q| *q == p).map(|i| args[i]));
         let ok = matches!(
             self.project.implicit(receiver, None, target)?,
             Conversion::Identity | Conversion::Reference | Conversion::Boxing | Conversion::Span | Conversion::Unknown | Conversion::Tuple
@@ -952,10 +954,10 @@ impl Binder {
         (ok && shape && (args.is_empty() || self.satisfies(member, &args))).then_some(args)
     }
 
-    fn infer(&mut self, member: MemberRef, args: &[Arg], params: &[Ty], receiver: Option<(Ty, Ty)>) -> Option<Vec<Ty>> {
+    fn infer(&mut self, member: MemberRef<'a>, args: &[Arg<'a>], params: &[Ty<'a>], receiver: Option<(Ty<'a>, Ty<'a>)>) -> Option<Vec<Ty<'a>>> {
         let count = member.type_params.len();
-        let mut bounds: Vec<Vec<(Ty, Bound)>> = vec![Vec::new(); count];
-        let mut fixed: Vec<Option<Ty>> = vec![None; count];
+        let mut bounds: Vec<Vec<(Ty<'a>, Bound)>> = vec![Vec::new(); count];
+        let mut fixed: Vec<Option<Ty<'a>>> = vec![None; count];
         if let Some((from, to)) = receiver {
             self.bound(from, to, member, Bound::Lower, &mut bounds);
         }
@@ -1006,7 +1008,7 @@ impl Binder {
         Some(out)
     }
 
-    fn expression_bound(&self, node: Node, to: Ty, member: MemberRef, kind: Bound, bounds: &mut Vec<Vec<(Ty, Bound)>>) {
+    fn expression_bound(&self, node: Node<'a>, to: Ty<'a>, member: MemberRef<'a>, kind: Bound, bounds: &mut Vec<Vec<(Ty<'a>, Bound)>>) {
         let node = node.unparen();
         if let (Kind::TupleExpression, TyKind::Tuple(targets, _)) = (node.kind(), to.strip_nullable().kind) {
             for (p, t) in node.find_all(Kind::Argument).filter_map(Node::expr).zip(targets) {
@@ -1021,20 +1023,20 @@ impl Binder {
     }
 
     /// Fixes the parameters `ty` mentions and returns the substituted type.
-    fn fix_all(&self, ty: Ty, member: MemberRef, bounds: &[Vec<(Ty, Bound)>], fixed: &mut [Option<Ty>]) -> Option<Ty> {
+    fn fix_all(&self, ty: Ty<'a>, member: MemberRef<'a>, bounds: &[Vec<(Ty<'a>, Bound)>], fixed: &mut [Option<Ty<'a>>]) -> Option<Ty<'a>> {
         for (i, p) in member.type_params.iter().enumerate() {
             if fixed[i].is_none() && ty.contains_param(&|q| q == *p) {
                 fixed[i] = Some(self.fix(&bounds[i])?);
             }
         }
-        Some(ty.substitute(&|p| member.type_params.iter().position(|q| *q == p).and_then(|i| fixed[i])))
+        Some(ty.substitute(self.project.world, &|p| member.type_params.iter().position(|q| *q == p).and_then(|i| fixed[i])))
     }
 
     fn infer_lambda(&mut self, node: Node, to: Ty, member: MemberRef, bounds: &mut Vec<Vec<(Ty, Bound)>>, fixed: &mut [Option<Ty>]) -> bool {
         let Some(invoke) = self.delegate_invoke(to) else {
             return true;
         };
-        let inputs: Vec<Ty> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
+        let inputs: Vec<Ty<'a>> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
         if node.params().count() != inputs.len() && !(node.is(Kind::AnonymousMethodExpression) && node.child(Field::Parameters).is_none()) {
             return true;
         }
@@ -1075,11 +1077,11 @@ impl Binder {
         true
     }
 
-    fn infer_group(&mut self, node: Node, to: Ty, member: MemberRef, bounds: &mut Vec<Vec<(Ty, Bound)>>, fixed: &mut [Option<Ty>]) -> bool {
+    fn infer_group(&mut self, node: Node<'a>, to: Ty<'a>, member: MemberRef<'a>, bounds: &mut Vec<Vec<(Ty<'a>, Bound)>>, fixed: &mut [Option<Ty<'a>>]) -> bool {
         let Some(info) = self.info(node).copied().filter(|i| i.flags & METHOD_GROUP != 0) else { return true };
         let Some(invoke) = self.delegate_invoke(to) else { return true };
         let Some(first) = info.sym.member() else { return true };
-        let inputs: Vec<Ty> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
+        let inputs: Vec<Ty<'a>> = invoke.member.params.iter().map(|p| invoke.map(p.ty)).collect();
         let mut resolved = Vec::new();
         for i in &inputs {
             match self.fix_all(*i, member, bounds, fixed) {
@@ -1125,12 +1127,12 @@ impl Binder {
     }
 
     /// Collects bounds on the type parameters of `member` from a conversion `from -> to`.
-    fn bound(&self, from: Ty, to: Ty, member: MemberRef, kind: Bound, bounds: &mut Vec<Vec<(Ty, Bound)>>) {
+    fn bound(&self, from: Ty<'a>, to: Ty<'a>, member: MemberRef<'a>, kind: Bound, bounds: &mut Vec<Vec<(Ty<'a>, Bound)>>) {
         match to.kind {
             TyKind::Param(p) => {
                 if let Some(i) = member.type_params.iter().position(|q| *q == p) {
                     // `T?` strips the annotation or Nullable wrapper it matches.
-                    let from = if to.ann == Ann::Nullable && from.is_reference_type() { from.with_ann(Ann::NotNull) } else { from };
+                    let from = if to.ann == Ann::Nullable && from.is_reference_type() { from.with_ann(self.project.world, Ann::NotNull) } else { from };
                     if !bounds[i].contains(&(from, kind)) {
                         bounds[i].push((from, kind));
                     }
@@ -1200,18 +1202,18 @@ impl Binder {
         }
     }
 
-    fn fix(&self, bounds: &[(Ty, Bound)]) -> Option<Ty> {
+    fn fix(&self, bounds: &[(Ty<'a>, Bound)]) -> Option<Ty<'a>> {
         if bounds.iter().any(|(t, _)| t.is_error()) {
-            return Some(Ty::error());
+            return Some(Ty::error(self.project.world));
         }
-        let ok = |c: Ty| {
+        let ok = |c: Ty<'a>| {
             bounds.iter().all(|(t, k)| match k {
                 Bound::Exact => t.same(c),
-                Bound::Lower => t.same(c) || self.project.implicit(*t, None, c).is_some_and(|v| !matches!(v, Conversion::User(_))),
-                Bound::Upper => t.same(c) || self.project.implicit(c, None, *t).is_some_and(|v| !matches!(v, Conversion::User(_))),
+                Bound::Lower => t.same(c) || self.project.implicit(*t, None, c).is_some_and(|v| !matches!(v, Conversion::User)),
+                Bound::Upper => t.same(c) || self.project.implicit(c, None, *t).is_some_and(|v| !matches!(v, Conversion::User)),
             })
         };
-        let mut best: Option<Ty> = None;
+        let mut best: Option<Ty<'a>> = None;
         for (c, _) in bounds {
             if ok(*c) {
                 best = match best {
@@ -1226,21 +1228,21 @@ impl Binder {
     }
 }
 
-fn is_handler(ty: Ty) -> bool {
+fn is_handler<'a>(ty: Ty<'a>) -> bool {
     ty.def().is_some_and(|d| d.attribute("InterpolatedStringHandlerAttribute").is_some())
 }
 
 /// Element type of a `params` collection.
-fn params_element(ty: Ty) -> Ty {
+fn params_element<'a>(world: &'a World<'a>, ty: Ty<'a>) -> Ty<'a> {
     match ty.kind {
         TyKind::Array(e, _) => e,
         TyKind::Named(_, args) if args.len() == 1 => args[0],
-        _ => Ty::error(),
+        _ => Ty::error(world),
     }
 }
 
 /// Structural size, used to prefer `IEnumerable<T>` over `T`.
-fn depth(ty: Ty) -> usize {
+fn depth<'a>(ty: Ty<'a>) -> usize {
     match ty.kind {
         TyKind::Param(_) => 0,
         TyKind::Named(_, args) | TyKind::Tuple(args, _) => 1 + args.iter().map(|a| depth(*a)).sum::<usize>(),

@@ -24,7 +24,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["UseNullPropagation", "IDE0031"], kinds: &[Kind::IfStatement], run: null_propagation },
 ];
 
-fn use_var(ctx: &mut Ctx, node: Node) {
+fn use_var<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(ty_node) = node.ty().filter(|t| !t.is_any(&[Kind::ImplicitType, Kind::RefType, Kind::ScopedType])) else { return };
     let ty = ctx.model.ty(ty_node);
     match node.kind() {
@@ -35,7 +35,7 @@ fn use_var(ctx: &mut Ctx, node: Node) {
             {
                 return;
             }
-            let declarators: Vec<Node> = node.find_all(Kind::VariableDeclarator).collect();
+            let declarators: Vec<Node<'a>> = node.find_all(Kind::VariableDeclarator).collect();
             let [declarator] = declarators[..] else { return };
             let Some(value) = declarator.child(Field::Value) else { return };
             // `var` must infer exactly the written type.
@@ -99,7 +99,7 @@ fn use_var(ctx: &mut Ctx, node: Node) {
     suggest(ctx, node, ty_node, ty);
 }
 
-fn suggest(ctx: &mut Ctx, node: Node, ty_node: Node, ty: Ty) {
+fn suggest<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, ty_node: Node<'a>, ty: Ty<'a>) {
     let mut core = ty;
     while let Some(element) = core.element().or(match core.kind {
         TyKind::Pointer(e) => Some(e),
@@ -130,7 +130,7 @@ fn suggest(ctx: &mut Ctx, node: Node, ty_node: Node, ty: Ty) {
 }
 
 /// Whether two otherwise identical types also give their tuple elements the same names.
-fn same_names(a: Ty, b: Ty) -> bool {
+fn same_names<'a>(a: Ty<'a>, b: Ty<'a>) -> bool {
     match (a.kind, b.kind) {
         (TyKind::Tuple(xs, n), TyKind::Tuple(ys, m)) => {
             (0..xs.len()).all(|i| n.get(i).copied().flatten() == m.get(i).copied().flatten()) && xs.iter().zip(ys).all(|(x, y)| same_names(*x, *y))
@@ -142,7 +142,7 @@ fn same_names(a: Ty, b: Ty) -> bool {
 }
 
 /// `Func<int, int> f = (int x) => x;`: the function determines its own type.
-fn is_natural_delegate(ctx: &Ctx, function: Node, ty: Ty) -> bool {
+fn is_natural_delegate<'a>(ctx: &Ctx<'a, '_>, function: Node<'a>, ty: Ty<'a>) -> bool {
     let anonymous = function.is(Kind::AnonymousMethodExpression);
     if !anonymous && !function.kind().is_lambda() || !ctx.project.info.lang_version.at_least(10) {
         return false;
@@ -153,7 +153,7 @@ fn is_natural_delegate(ctx: &Ctx, function: Node, ty: Ty) -> bool {
         _ => (ty.args(), None),
     };
     let list = function.find(Kind::ParameterList);
-    let written: Vec<Node> = list.into_iter().flat_map(|l| l.find_all(Kind::Parameter)).collect();
+    let written: Vec<Node<'a>> = list.into_iter().flat_map(|l| l.find_all(Kind::Parameter)).collect();
     // `x => x` and `delegate { }` take their parameters from the target.
     let typed = list.is_some()
         && written.len() == inputs.len()
@@ -167,7 +167,7 @@ fn is_natural_delegate(ctx: &Ctx, function: Node, ty: Ty) -> bool {
     } else {
         output
     };
-    let fits = |e: Node| match wanted {
+    let fits = |e: Node<'a>| match wanted {
         Some(w) => natural_type(ctx, e).is_some_and(|t| t.same(w)),
         None => ctx.model.ty(e).is_void(),
     };
@@ -182,7 +182,7 @@ fn is_natural_delegate(ctx: &Ctx, function: Node, ty: Ty) -> bool {
 }
 
 /// The type an expression has without help from its context.
-fn natural_type(ctx: &Ctx, value: Node) -> Option<Ty> {
+fn natural_type<'a>(ctx: &Ctx<'a, '_>, value: Node<'a>) -> Option<Ty<'a>> {
     let value = value.unparen();
     match value.kind() {
         Kind::ConditionalExpression => {
@@ -190,7 +190,7 @@ fn natural_type(ctx: &Ctx, value: Node) -> Option<Ty> {
             common_type(ctx, &[a, b])
         }
         Kind::SwitchExpression => {
-            let arms: Vec<Node> = value
+            let arms: Vec<Node<'a>> = value
                 .descendants()
                 .filter(|n| n.is(Kind::SwitchExpressionArm) && n.ancestor(Kind::SwitchExpression) == Some(value))
                 .filter_map(Node::expr)
@@ -212,14 +212,14 @@ fn natural_type(ctx: &Ctx, value: Node) -> Option<Ty> {
 }
 
 /// The one type all values have; literals that fit any type of that sort do not count against it.
-pub fn common_type(ctx: &Ctx, values: &[Node]) -> Option<Ty> {
-    let flexible = |n: Node| {
+pub fn common_type<'a>(ctx: &Ctx<'a, '_>, values: &[Node<'a>]) -> Option<Ty<'a>> {
+    let flexible = |n: Node<'a>| {
         let n = n.unparen();
         let n = if n.is(Kind::PostfixUnaryExpression) && n.op() == "!" { n.expr().map_or(n, Node::unparen) } else { n };
         n.is_any(&[Kind::NullLiteral, Kind::ThrowExpression]) || n.is(Kind::DefaultExpression) && n.ty().is_none()
     };
-    let converts = |v: Node, from: Ty, to: Ty| from.same(to) || ctx.project.implicit(from, ctx.model.constant(v), to).is_some();
-    let mut best: Option<(Node, Ty)> = None;
+    let converts = |v: Node<'a>, from: Ty<'a>, to: Ty<'a>| from.same(to) || ctx.project.implicit(from, ctx.model.constant(v), to).is_some();
+    let mut best: Option<(Node<'a>, Ty<'a>)> = None;
     for v in values.iter().copied().filter(|v| !flexible(*v)) {
         let t = natural_type(ctx, v)?;
         best = match best {
@@ -238,7 +238,7 @@ pub fn common_type(ctx: &Ctx, values: &[Node]) -> Option<Ty> {
     (!null || ty.is_reference_type() || ty.nullable_underlying().is_some()).then_some(ty)
 }
 
-fn namespace_body(ctx: &mut Ctx, node: Node) {
+fn namespace_body<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let root = node.file().root();
     let alone = node.parent() == Some(root)
         && root.named().all(|n| n == node || n.is_any(&[Kind::UsingDirective, Kind::ExternAlias, Kind::AttributeList]))
@@ -267,9 +267,9 @@ fn namespace_body(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("ArrangeNamespaceBody", open, "Use a file-scoped namespace", Safety::Safe, edits);
 }
 
-fn accessor_body(ctx: &mut Ctx, node: Node) {
+fn accessor_body<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(body) = node.body().filter(|b| b.is(Kind::Block)) else { return };
-    let statements: Vec<Node> = body.named().collect();
+    let statements: Vec<Node<'a>> = body.named().collect();
     let [only] = statements[..] else { return };
     let expression = match only.kind() {
         Kind::ReturnStatement | Kind::ExpressionStatement | Kind::ThrowStatement => only.expr(),
@@ -295,7 +295,7 @@ fn accessor_body(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("ArrangeAccessorOwnerBody", only, "Use an expression body", Safety::Safe, edits);
 }
 
-fn ternary(ctx: &mut Ctx, node: Node) {
+fn ternary<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(c), Some(a), Some(b)) = (node.condition(), node.child(Field::Consequence), node.child(Field::Alternative)) else { return };
     if !a.is(Kind::BooleanLiteral) || !b.is(Kind::BooleanLiteral) || a.text() == b.text() || !ctx.model.ty(c).is_bool() {
         return;
@@ -315,12 +315,12 @@ fn ternary(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn built_in(ctx: &mut Ctx, node: Node) {
+fn built_in<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Sym::Type(t) = ctx.model.sym(node) else { return };
     // An alias or a member that merely has this type keeps its name.
     let Some(keyword) = t.special.keyword().filter(|_| t.name == node.text()) else { return };
     let whole = node.parent().filter(|p| p.is(Kind::QualifiedName) && p.name() == Some(node)).unwrap_or(node);
-    // Member access through a type name is a separate preference; `nint` and `IntPtr` are not interchangeable in style.
+    // Member<'a> access through a type name is a separate preference; `nint` and `IntPtr` are not interchangeable in style.
     if whole.parent().is_some_and(|p| p.is_any(&[Kind::MemberAccessExpression, Kind::UsingDirective, Kind::QualifiedName, Kind::Attribute]))
         || matches!(t.special, Special::IntPtr | Special::UIntPtr)
         || node.ancestors().any(|a| a.is(Kind::InvocationExpression) && a.expr().is_some_and(|e| e.text() == "nameof"))
@@ -331,13 +331,13 @@ fn built_in(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether the bare name would bind to the same member at `node`.
-fn unqualified_is_same(ctx: &Ctx, node: Node, name: Node) -> bool {
+fn unqualified_is_same<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, name: Node<'a>) -> bool {
     let text = name.text();
     let hidden = ctx.model.locals().any(|l| l.name == text && l.function().is_none_or(|f| f.contains(node)));
     !hidden && !name.is(Kind::GenericName)
 }
 
-fn this_qualifier(ctx: &mut Ctx, node: Node) {
+fn this_qualifier<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(name)) = (node.expr().filter(|e| e.is(Kind::This)), node.name()) else { return };
     // Extension methods need their receiver.
     if ctx.model.member(node).is_some_and(|m| !m.is_extension()) && unqualified_is_same(ctx, node, name) {
@@ -345,7 +345,7 @@ fn this_qualifier(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn static_qualifier(ctx: &mut Ctx, node: Node) {
+fn static_qualifier<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(name)) = (node.expr().filter(|e| e.is(Kind::Identifier)), node.name()) else { return };
     let Some(m) = ctx.model.member(node).filter(|m| m.is_static()) else { return };
     // Only a qualifier that names the immediately enclosing type is redundant.
@@ -366,14 +366,14 @@ fn static_qualifier(ctx: &mut Ctx, node: Node) {
 }
 
 /// A `using static` already brings the member into scope.
-fn imported_statically(ctx: &Ctx, node: Node, m: MemberRef) -> bool {
+fn imported_statically<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>) -> bool {
     let own_member = ctx.model.enclosing_type(node).is_some_and(|t| !ctx.project.lookup(t.self_ty(), m.name).is_empty());
     let local = ctx.project.scopes_of(node.file()).iter().filter(|s| s.node.contains(node)).flat_map(|s| s.usings.get().into_iter().flatten());
     let global = ctx.project.global_usings.get().into_iter().flatten();
     !own_member && local.chain(global).any(|u| u.alias.is_none() && matches!(u.target, UsingTarget::Type(t) if t.def() == Some(m.container)))
 }
 
-fn target_typed_new(ctx: &mut Ctx, node: Node) {
+fn target_typed_new<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.info.lang_version.at_least(9) {
         return;
     }
@@ -400,14 +400,14 @@ fn target_typed_new(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn float_equality(ctx: &mut Ctx, node: Node) {
+fn float_equality<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     if !matches!(node.op(), "==" | "!=") {
         return;
     }
-    let float = |n: Node| ctx.model.ty(n).strip_nullable().is_floating();
+    let float = |n: Node<'a>| ctx.model.ty(n).strip_nullable().is_floating();
     // Comparing with an exactly representable constant such as 0 is deliberate more often than not.
-    let exact = |n: Node| ctx.model.constant(n).is_some_and(|c| c.is_zero());
+    let exact = |n: Node<'a>| ctx.model.constant(n).is_some_and(|c| c.is_zero());
     if (float(l) || float(r)) && ctx.model.member(node).is_none() && !exact(l) && !exact(r) {
         let plain = ctx.model.ty(l).is_floating() || ctx.model.ty(r).is_floating();
         let edits = if plain {
@@ -426,7 +426,7 @@ fn float_equality(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn null_propagation(ctx: &mut Ctx, node: Node) {
+fn null_propagation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(c), Some(body), None) = (node.condition(), node.child(Field::Consequence), node.child(Field::Alternative)) else { return };
     let (subject, sign) = match (c.kind(), c.left().or_else(|| c.expr()), c.right().or_else(|| c.child(Field::Pattern))) {
         (Kind::BinaryExpression, Some(l), Some(r)) if c.op() == "!=" && ctx.model.member(c).is_none() => {

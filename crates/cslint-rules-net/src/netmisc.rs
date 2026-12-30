@@ -25,7 +25,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA2153"], kinds: &[Kind::CatchClause], run: corrupted_state },
 ];
 
-fn reference_equality(ctx: &mut Ctx, node: Node) {
+fn reference_equality<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.name == "op_Equality" && m.container.is_class() && m.container.is_externally_visible()) else {
         return;
     };
@@ -37,7 +37,7 @@ fn reference_equality(ctx: &mut Ctx, node: Node) {
 }
 
 /// `cref="T:System.String"`, which the compiler does not check.
-fn prefixed_references(ctx: &mut Ctx, node: Node) {
+fn prefixed_references<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.info.documentation {
         return;
     }
@@ -61,13 +61,13 @@ fn prefixed_references(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn marshalling_is_off(ctx: &Ctx, node: Node) -> bool {
+fn marshalling_is_off<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     ctx.model
         .enclosing_type(node)
         .is_some_and(|t| t.assembly.attributes().iter().any(|a| a.ty.is_named("System.Runtime.CompilerServices", "DisableRuntimeMarshallingAttribute", 0)))
 }
 
-fn marshalled_import(ctx: &mut Ctx, node: Node) {
+fn marshalled_import<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let Some(import) = m.attribute("DllImportAttribute").filter(|_| marshalling_is_off(ctx, node)) else { return };
     let set = |name: &str, value: bool| import.named_arg(name).is_some_and(|v| matches!(v, AttrValue::Const(Const::Bool(b)) if *b == value));
@@ -88,12 +88,12 @@ fn marshalled_import(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_vector(ty: Ty) -> bool {
+fn is_vector<'a>(ty: Ty<'a>) -> bool {
     ty.def().is_some_and(|d| d.namespace == "System.Runtime.Intrinsics" && d.name.starts_with("Vector"))
 }
 
 /// The operand as text, in parentheses unless it binds tighter than any operator.
-fn operand(node: Node) -> String {
+fn operand<'a>(node: Node<'a>) -> String {
     let simple = node.is_any(&[
         Kind::Identifier,
         Kind::MemberAccessExpression,
@@ -104,9 +104,9 @@ fn operand(node: Node) -> String {
     if simple { node.text().to_string() } else { format!("({})", node.text()) }
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.is_static()) else { return };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let reads = matches!(m.name, "SizeOf" | "OffsetOf" | "StructureToPtr" | "PtrToStructure");
     if reads && m.container.is_named("System.Runtime.InteropServices", "Marshal") && marshalling_is_off(ctx, node) {
         let message = format!("`{}` still marshals, although the assembly turns that off", m.name);
@@ -178,7 +178,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn public_in_application(ctx: &mut Ctx, node: Node) {
+fn public_in_application<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if !ctx.project.info.is_executable || t.access != Access::Public || t.attribute("GeneratedCodeAttribute").is_some() {
         return;
@@ -189,7 +189,7 @@ fn public_in_application(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("CA1515", name, message, Safety::Suggestion, edits.into_iter().collect());
 }
 
-fn overridable_internal(ctx: &mut Ctx, node: Node) {
+fn overridable_internal<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let open = m.is_overridable() && m.access.is_external() && m.container.is_externally_visible() && !m.container.is_sealed();
     if open && ctx.project.implemented(m).iter().any(|f| f.member.container.is_source() && !f.member.container.is_externally_visible()) {
@@ -213,7 +213,7 @@ fn overridable_internal(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn corrupted_state(ctx: &mut Ctx, node: Node) {
+fn corrupted_state<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.enclosing_member(node).filter(|m| m.attribute("HandleProcessCorruptedStateExceptionsAttribute").is_some()) else { return };
     let caught = node.find(Kind::CatchDeclaration).and_then(Node::ty).map(|t| ctx.model.ty(t));
     let general = caught.is_none_or(|t| t.is_named("System", "Exception", 0) || t.is_named("System", "SystemException", 0) || t.is_object());

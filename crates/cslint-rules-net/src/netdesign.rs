@@ -138,7 +138,7 @@ const TYPE_NAMES: &[&str] = &[
     "uint", "uint16", "uint32", "uint64", "ulong", "unsigned", "ushort", "guid", "pointer", "ptr", "intptr",
 ];
 
-fn types(ctx: &mut Ctx, node: Node) {
+fn types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -193,7 +193,7 @@ fn types(ctx: &mut Ctx, node: Node) {
         ctx.report_fix("CA1036", name, format!("`{}` is ordered; override `Equals` and the comparison operators", t.name), Safety::Suggestion, edits);
     }
     if t.is_enum() {
-        let members: Vec<MemberRef> = t.members().all.iter().copied().filter(|m| m.kind == MemberKind::EnumMember).collect();
+        let members: Vec<MemberRef<'a>> = t.members().all.iter().copied().filter(|m| m.kind == MemberKind::EnumMember).collect();
         if t.attribute("FlagsAttribute").is_some() {
             let values: Vec<i128> =
                 members.iter().filter_map(|m| m.constant().and_then(cslint_lint::semantic::symbol::Const::as_int)).map(|v| v & i128::from(u64::MAX)).collect();
@@ -210,7 +210,7 @@ fn types(ctx: &mut Ctx, node: Node) {
                 ctx.report_fix("CA2217", name, message, Safety::Suggestion, edits);
             }
         }
-        let prefixed = |m: &MemberRef| {
+        let prefixed = |m: &MemberRef<'a>| {
             m.name.get(..t.name.len()).is_some_and(|p| p.eq_ignore_ascii_case(t.name)) && m.name[t.name.len()..].starts_with(|c: char| !c.is_lowercase())
         };
         if !members.is_empty() && members.iter().filter(|m| prefixed(m)).count() * 4 >= members.len() * 3 {
@@ -256,17 +256,17 @@ fn types(ctx: &mut Ctx, node: Node) {
 }
 
 /// The type declares an interface that is or extends `IDisposable`.
-fn brings_disposable(ctx: &Ctx, t: TypeRef) -> bool {
+fn brings_disposable<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
     t.interfaces().iter().any(|i| i.is_named("System", "IDisposable", 0) || ctx.project.implements(*i, "System", "IDisposable", 0).is_some())
 }
 
 /// Whether this type assigns the field an object of its own.
 /// Implements `IDisposable` by disposing the fields this type created.
-fn disposable_fix(ctx: &Ctx, t: TypeRef, node: Node, name: Node) -> Vec<cslint_lint::Edit> {
+fn disposable_fix<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>, node: Node<'a>, name: Node<'a>) -> Vec<cslint_lint::Edit> {
     if t.base().is_some_and(|b| !b.is_object()) || t.members().named("Dispose").iter().any(|m| m.params.is_empty()) {
         return vec![];
     }
-    let fields: Vec<MemberRef> = t
+    let fields: Vec<MemberRef<'a>> = t
         .members()
         .all
         .iter()
@@ -305,15 +305,15 @@ fn disposable_fix(ctx: &Ctx, t: TypeRef, node: Node, name: Node) -> Vec<cslint_l
     edits
 }
 
-fn creates(ctx: &Ctx, t: TypeRef, field: MemberRef) -> bool {
-    let made = |v: Node| v.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]);
+fn creates<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>, field: MemberRef<'a>) -> bool {
+    let made = |v: Node<'a>| v.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]);
     field.decl.and_then(|d| d.child(Field::Value)).is_some_and(made)
         || t.decls.get().into_iter().flatten().any(|d| {
             d.walk().any(|n| n.is(Kind::AssignmentExpression) && n.right().is_some_and(made) && n.left().and_then(|l| ctx.model.member(l)) == Some(field))
         })
 }
 
-fn shares_namespace_name(ctx: &Ctx, t: TypeRef) -> bool {
+fn shares_namespace_name<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
     let suffix = format!(".{}", t.name);
     let own = ctx.project.namespaces.get().is_some_and(|n| n.keys().any(|k| k.rsplit('.').next() == Some(t.name)));
     own || ["System", "Microsoft"].iter().any(|root| ctx.project.is_namespace(&format!("{root}.{}", t.name)))
@@ -323,7 +323,7 @@ fn shares_namespace_name(ctx: &Ctx, t: TypeRef) -> bool {
 }
 
 /// A read-only property for an attribute constructor argument, set in the constructor.
-fn attribute_property(ctx: &Ctx, t: TypeRef, ctor: MemberRef, param: &cslint_lint::semantic::symbol::Param) -> Vec<cslint_lint::Edit> {
+fn attribute_property<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>, ctor: MemberRef<'a>, param: &cslint_lint::semantic::symbol::Param<'a>) -> Vec<cslint_lint::Edit> {
     let (Some(ty_node), Some(owner)) = (param.decl.and_then(Node::ty), t.decls.get().and_then(|d| d.first()).copied()) else {
         return vec![];
     };
@@ -373,7 +373,7 @@ fn attribute_property(ctx: &Ctx, t: TypeRef, ctor: MemberRef, param: &cslint_lin
     edits
 }
 
-fn attribute_positional(ctx: &mut Ctx, t: TypeRef, name: Node) {
+fn attribute_positional<'a>(ctx: &mut Ctx<'a, '_>, t: TypeRef<'a>, name: Node<'a>) {
     let attribute = ctx.project.base_chain(t.self_ty()).skip(1).filter_map(Ty::def).any(|b| b.special == Special::Attribute);
     if !attribute {
         return;
@@ -407,7 +407,7 @@ fn attribute_positional(ctx: &mut Ctx, t: TypeRef, name: Node) {
     }
 }
 
-fn explicit_contract(ctx: &Ctx, m: MemberRef, node: Node) -> bool {
+fn explicit_contract<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>, node: Node<'a>) -> bool {
     if m.explicit_interface.is_none_or(|i| i.def().is_none_or(|d| d.is_source()))
         || !m.container.is_class()
         || m.container.is_sealed()
@@ -426,7 +426,7 @@ fn explicit_contract(ctx: &Ctx, m: MemberRef, node: Node) -> bool {
     !counterpart
 }
 
-fn finalizer(ctx: &mut Ctx, node: Node) {
+fn finalizer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.enclosing_type(node), node.name()) else { return };
     if !t.is_externally_visible() || t.is_sealed() || !brings_disposable(ctx, t) {
         return;
@@ -438,11 +438,11 @@ fn finalizer(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn methods(ctx: &mut Ctx, node: Node) {
+fn methods<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if explicit_contract(ctx, m, node) {
         let specifier = node.find(Kind::ExplicitInterfaceSpecifier);
-        let access: Vec<Node> = node.modifiers().filter(|x| matches!(x.text(), "public" | "private" | "protected" | "internal")).collect();
+        let access: Vec<Node<'a>> = node.modifiers().filter(|x| matches!(x.text(), "public" | "private" | "protected" | "internal")).collect();
         let edits = match (specifier, node.ty()) {
             (Some(spec), Some(ty)) => {
                 let mut edits = vec![delete(spec.start()..name.start())];
@@ -509,7 +509,7 @@ fn methods(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn parameter_names(ctx: &mut Ctx, node: Node) {
+fn parameter_names<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(name) = node.name() else { return };
     let owner = node.parent().and_then(Node::parent);
     let Some(m) = owner.and_then(|o| ctx.model.member_at(o)).filter(|m| m.is_externally_visible() && !ctx.project.is_contract(m)) else { return };
@@ -521,7 +521,7 @@ fn parameter_names(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn keyword_member(ctx: &mut Ctx, node: Node) {
+fn keyword_member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let overridable = m.is_overridable() || m.container.is_interface();
     if overridable && !m.is_override() && m.is_externally_visible() && KEYWORDS.contains(&m.name.to_ascii_lowercase().as_str()) {
@@ -530,8 +530,8 @@ fn keyword_member(ctx: &mut Ctx, node: Node) {
 }
 
 /// A method after the operator that does the same.
-fn alternate(ctx: &Ctx, node: Node, name: &str) -> Vec<cslint_lint::Edit> {
-    let params: Vec<Node> = node.params().collect();
+fn alternate<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, name: &str) -> Vec<cslint_lint::Edit> {
+    let params: Vec<Node<'a>> = node.params().collect();
     let names: Vec<&str> = params.iter().filter_map(|p| p.name()).map(Node::text).collect();
     let owner = node.parent().and_then(|p| if p.kind().is_type_declaration() { Some(p) } else { p.parent() });
     let (Some(ty), Some(owner), Some(list)) = (node.ty(), owner.filter(|o| !o.is(Kind::InterfaceDeclaration)), node.child(Field::Parameters)) else {
@@ -557,7 +557,7 @@ fn alternate(ctx: &Ctx, node: Node, name: &str) -> Vec<cslint_lint::Edit> {
     vec![insert(node.end(), format!("{nl}{nl}{}{head} => {value};", ctx.file.indent_at(node.start())))]
 }
 
-fn operators(ctx: &mut Ctx, node: Node) {
+fn operators<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.is_externally_visible()) else { return };
     let target;
     let alternates: &[&str] = match m.name {
@@ -601,7 +601,7 @@ fn operators(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn unexpected_throw(ctx: &mut Ctx, node: Node) {
+fn unexpected_throw<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(thrown) = node.expr() else { return };
     let Some(exception) = ctx.model.ty(thrown).def() else { return };
     let function = node.ancestors().find(|a| a.kind().is_member_declaration() || a.kind().is_function_boundary() || a.is(Kind::AccessorDeclaration));
@@ -665,7 +665,7 @@ fn is_balanced(template: &str) -> bool {
     true
 }
 
-fn logging(ctx: &mut Ctx, node: Node) {
+fn logging<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let extension = m.container.is_named("Microsoft.Extensions.Logging", "LoggerExtensions");
     let scope = extension && m.name == "BeginScope" || m.container.is_named("Microsoft.Extensions.Logging", "LoggerMessage");
@@ -675,7 +675,7 @@ fn logging(ctx: &mut Ctx, node: Node) {
     if extension {
         ctx.report("CA1848", node, "A `[LoggerMessage]` delegate logs without boxing or parsing");
     }
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let Some(at) = m.params.iter().position(|p| matches!(p.name, "message" | "messageFormat" | "formatString")) else { return };
     // The receiver of an extension call is not among the arguments.
     let offset = m.params.len() - m.params.iter().skip_while(|p| p.name == "logger").count();
@@ -710,9 +710,9 @@ fn logging(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let callee = node.expr().filter(|e| e.is(Kind::MemberAccessExpression));
     let receiver = callee.and_then(Node::expr);
     if m.is("System.Linq", "Enumerable", m.name) && matches!(m.name, "Last" | "First" | "LastOrDefault" | "FirstOrDefault") && args.is_empty() {
@@ -744,7 +744,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
         });
         let wanted = node.expr().and_then(Node::name).and_then(|n| n.find(Kind::TypeArgumentList)).and_then(|l| l.named().next()).map(|t| ctx.model.ty(t));
         if let (Some(from), Some(to)) = (source, wanted) {
-            let closed = |t: Ty| t.is_value_type() || t.def().is_some_and(|d| d.is_sealed());
+            let closed = |t: Ty<'a>| t.is_value_type() || t.def().is_some_and(|d| d.is_sealed());
             if closed(from) && closed(to) && !from.same(to) && from.nullable_underlying().is_none() && to.nullable_underlying().is_none() {
                 ctx.report("CA2021", node, "No element of this type can ever convert");
             }
@@ -774,7 +774,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether `F<T>()` compiles in place of `F(typeof(T))`: `T` meets the constraints and the result is as useful.
-fn generic_result_fits(ctx: &Ctx, call: Node, plain: MemberRef, generic: MemberRef, arg: Node) -> bool {
+fn generic_result_fits<'a>(ctx: &Ctx<'a, '_>, call: Node<'a>, plain: MemberRef<'a>, generic: MemberRef<'a>, arg: Node<'a>) -> bool {
     let ty = ctx.model.ty(arg);
     // `typeof(List<>)` has no generic counterpart.
     if !ty.is_known() || ty.has_error() || arg.walk().any(|n| n.is(Kind::TypeArgumentList) && n.named().next().is_none()) {
@@ -788,12 +788,12 @@ fn generic_result_fits(ctx: &Ctx, call: Node, plain: MemberRef, generic: MemberR
         && (!c.class || ty.is_reference_type())
         && (!c.new || !ty.is_type_param() || ty.is_value_type() || own(|c| c.new))
         && c.types.iter().all(|t| ctx.project.implicit(ty, None, *t).is_some());
-    let result = generic.ty.substitute(&|p| (p == param).then_some(ty));
+    let result = generic.ty.substitute(ctx.project.world, &|p| (p == param).then_some(ty));
     if !met || !result.same(plain.ty) && ctx.project.implicit(result, None, plain.ty).is_none() {
         return false;
     }
     // The remaining arguments must still convert to the substituted parameters.
-    let plain_args: Vec<Node> = call.args().collect();
+    let plain_args: Vec<Node<'a>> = call.args().collect();
     if plain_args.iter().any(|a| a.name().is_some()) || plain.is_extension() {
         return false;
     }
@@ -804,7 +804,7 @@ fn generic_result_fits(ctx: &Ctx, call: Node, plain: MemberRef, generic: MemberR
             }
             return false;
         };
-        let expected = p.ty.substitute(&|q| (q == param).then_some(ty));
+        let expected = p.ty.substitute(ctx.project.world, &|q| (q == param).then_some(ty));
         let given = ctx.model.ty(arg);
         if given.is_known() && !given.has_error() && ctx.project.implicit(given, ctx.model.constant(arg), expected).is_none() {
             return false;
@@ -821,7 +821,7 @@ fn generic_result_fits(ctx: &Ctx, call: Node, plain: MemberRef, generic: MemberR
 }
 
 /// `a[1..]` copies the array or string although only a view is needed.
-fn range_copy(ctx: &mut Ctx, node: Node) {
+fn range_copy<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ranged = node.args().filter_map(Node::expr).next().is_some_and(|a| a.is(Kind::RangeExpression));
     let Some(receiver) = node.expr().filter(|_| ranged) else { return };
     let (from, to) = (ctx.model.ty(receiver), ctx.model.converted(node));
@@ -839,7 +839,7 @@ fn range_copy(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn continuation_state(ctx: &mut Ctx, node: Node) {
+fn continuation_state<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let source = ty.def().is_some_and(|d| d.namespace == "System.Threading.Tasks" && d.name == "TaskCompletionSource");
     let wrong = node.args().filter_map(Node::expr).find(|a| ctx.model.ty(*a).is_named("System.Threading.Tasks", "TaskContinuationOptions", 0));
@@ -852,11 +852,11 @@ fn continuation_state(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn compare_to_zero(ctx: &mut Ctx, node: Node) {
+fn compare_to_zero<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r), "==" | "!=") = (node.left(), node.right(), node.op()) else { return };
     let compare = ctx.model.call(l).filter(|c| c.container.special == Special::String && matches!(c.name, "Compare" | "CompareOrdinal"));
     if compare.is_some() && ctx.model.constant(r).and_then(Const::as_int) == Some(0) && !ctx.in_expression_tree(node) {
-        let args: Vec<Node> = l.unparen().args().filter_map(Node::expr).collect();
+        let args: Vec<Node<'a>> = l.unparen().args().filter_map(Node::expr).collect();
         let comparison = cslint_rules_base::edits::type_name(ctx, node, "System", "StringComparison");
         let given = args.get(2).map(|a| (a, ctx.model.ty(*a)));
         let mode = match (compare.map(|c| c.name), args.len(), given) {
@@ -872,11 +872,11 @@ fn compare_to_zero(ctx: &mut Ctx, node: Node) {
 }
 
 /// `[EnumeratorCancellation]` connects the token given to `WithCancellation`.
-fn async_iterator(ctx: &mut Ctx, node: Node, m: MemberRef) {
+fn async_iterator<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>) {
     if !node.has_modifier("async") || !m.ty.is_named("System.Collections.Generic", "IAsyncEnumerable", 1) {
         return;
     }
-    let token = |t: Ty| t.is_named("System.Threading", "CancellationToken", 0);
+    let token = |t: Ty<'a>| t.is_named("System.Threading", "CancellationToken", 0);
     if m.params.iter().any(|p| token(p.ty)) && !m.params.iter().any(|p| p.attributes.iter().any(|a| a.is("EnumeratorCancellationAttribute"))) {
         if let Some(name) = node.name() {
             ctx.report("CS8425", name, "Mark the token `[EnumeratorCancellation]` so `WithCancellation` reaches it");

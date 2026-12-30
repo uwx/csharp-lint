@@ -19,12 +19,12 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// The value may hold `null` where the target excludes it.
-pub fn loses(from: Ty, to: Ty) -> bool {
+pub fn loses<'a>(from: Ty<'a>, to: Ty<'a>) -> bool {
     from.ann == Ann::Nullable && to.ann == Ann::NotNull && from.is_reference_type() && to.is_reference_type()
 }
 
 /// Whether annotations inside the types rule the conversion out, whatever the outermost ones say.
-pub fn disagree(project: &Project, from: Ty, to: Ty) -> bool {
+pub fn disagree<'a>(project: &Project<'a>, from: Ty<'a>, to: Ty<'a>) -> bool {
     match (from.kind, to.kind) {
         (TyKind::Array(a, i), TyKind::Array(b, j)) => i == j && (loses(a, b) || disagree(project, a, b)),
         (TyKind::Tuple(a, _), TyKind::Tuple(b, _)) => a.len() == b.len() && a.iter().zip(b).any(|(x, y)| loses(*x, *y) || disagree(project, *x, *y)),
@@ -45,7 +45,7 @@ pub fn disagree(project: &Project, from: Ty, to: Ty) -> bool {
 }
 
 /// The declared type of the expression is also what the compiler works with.
-fn has_declared_type(ctx: &Ctx, node: Node) -> bool {
+fn has_declared_type<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let node = node.unparen();
     match node.kind() {
         Kind::Identifier | Kind::MemberAccessExpression => match ctx.model.sym(node) {
@@ -63,9 +63,9 @@ fn has_declared_type(ctx: &Ctx, node: Node) -> bool {
     }
 }
 
-fn conversions(ctx: &mut Ctx, root: Node) {
-    let mut found: Vec<(&str, Node, String)> = Vec::new();
-    let mut check = |ctx: &Ctx, id: &'static str, value: Node, to: Ty, at: Node| {
+fn conversions<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
+    let mut found: Vec<(&str, Node<'a>, String)> = Vec::new();
+    let mut check = |ctx: &Ctx<'a, '_>, id: &'static str, value: Node<'a>, to: Ty<'a>, at: Node<'a>| {
         if !ctx.model.nullable_at(value).warnings || !has_declared_type(ctx, value) || to.has_error() {
             return;
         }
@@ -128,7 +128,7 @@ fn conversions(ctx: &mut Ctx, root: Node) {
 }
 
 /// What the function around a `return` declares, without a task.
-fn result_type(ctx: &Ctx, node: Node) -> Option<Ty> {
+fn result_type<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<Ty<'a>> {
     let owner = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::AccessorDeclaration))?;
     if owner.kind().is_lambda() {
         return None;
@@ -138,7 +138,7 @@ fn result_type(ctx: &Ctx, node: Node) -> Option<Ty> {
     if owner.has_modifier("async") { ty.args().first().copied() } else { Some(ty) }
 }
 
-fn delegates(ctx: &mut Ctx, root: Node) {
+fn delegates<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     for n in root.walk() {
         if n.kind().is_lambda() {
             explicit_lambda(ctx, n);
@@ -165,22 +165,22 @@ fn delegates(ctx: &mut Ctx, root: Node) {
 }
 
 /// Result and parameter types of a delegate, with its type arguments filled in.
-fn delegate_signature(ty: Ty) -> Option<(Ty, Vec<Ty>)> {
+fn delegate_signature<'a>(ty: Ty<'a>) -> Option<(Ty<'a>, Vec<Ty<'a>>)> {
     let TyKind::Named(d, args) = ty.kind else { return None };
     let invoke = d.invoke()?;
-    let map = |t: Ty| cslint_lint::semantic::relations::substitute(t, d, args);
+    let map = |t: Ty<'a>| cslint_lint::semantic::relations::substitute(d.assembly.world, t, d, args);
     Some((map(invoke.ty), invoke.params.iter().map(|p| map(p.ty)).collect()))
 }
 
-fn explicit_lambda(ctx: &mut Ctx, node: Node) {
+fn explicit_lambda<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.nullable_at(node).warnings {
         return;
     }
     let Some((_, expected)) = delegate_signature(ctx.model.converted(node)) else { return };
-    let own: Vec<Node> = node.params().collect();
+    let own: Vec<Node<'a>> = node.params().collect();
     let differs = own.len() == expected.len()
         && own.iter().zip(expected).any(|(p, e)| {
-            let ty = p.ty().map_or_else(Ty::error, |t| ctx.model.ty(t));
+            let ty = p.ty().map_or_else(|| Ty::error(ctx.project.world), |t| ctx.model.ty(t));
             ty.is_known() && (loses(ty, e) || loses(e, ty) || disagree(ctx.project, ty, e) || disagree(ctx.project, e, ty))
         });
     if differs {
@@ -189,7 +189,7 @@ fn explicit_lambda(ctx: &mut Ctx, node: Node) {
 }
 
 /// The rule a nullable type argument breaks.
-fn broken(c: &Constraints, argument: Ty) -> Option<(&'static str, &'static str)> {
+fn broken<'a>(c: &Constraints, argument: Ty<'a>) -> Option<(&'static str, &'static str)> {
     let reference = argument.ann == Ann::Nullable && argument.is_reference_type();
     if c.not_null && (reference || argument.nullable_underlying().is_some()) {
         return Some(("CS8714", "notnull"));
@@ -203,9 +203,9 @@ fn broken(c: &Constraints, argument: Ty) -> Option<(&'static str, &'static str)>
     c.types.iter().any(|t| t.ann == Ann::NotNull && t.is_reference_type()).then_some(("CS8631", "type"))
 }
 
-fn constraints(ctx: &mut Ctx, node: Node) {
+fn constraints<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(generic) = node.parent().filter(|p| p.is(Kind::GenericName) && ctx.model.nullable_at(*p).warnings) else { return };
-    let arguments: Vec<Node> = node.named().collect();
+    let arguments: Vec<Node<'a>> = node.named().collect();
     let whole =
         generic.parent().filter(|p| p.is_any(&[Kind::MemberAccessExpression, Kind::QualifiedName]) && p.last_named() == Some(generic)).unwrap_or(generic);
     let method = whole.parent().filter(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(whole)).and_then(|c| ctx.model.call(c));
@@ -229,13 +229,13 @@ fn constraints(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn repeated_interface(ctx: &mut Ctx, node: Node) {
+fn repeated_interface<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) || !ctx.model.nullable_at(name).warnings {
         return;
     }
-    let listed: Vec<Ty> = node.find(Kind::BaseList).into_iter().flat_map(|l| l.named()).map(|n| ctx.model.ty(n)).filter(|t| t.is_interface()).collect();
-    let differs = |a: Ty, b: Ty| disagree(ctx.project, a, b) || disagree(ctx.project, b, a);
+    let listed: Vec<Ty<'a>> = node.find(Kind::BaseList).into_iter().flat_map(|l| l.named()).map(|n| ctx.model.ty(n)).filter(|t| t.is_interface()).collect();
+    let differs = |a: Ty<'a>, b: Ty<'a>| disagree(ctx.project, a, b) || disagree(ctx.project, b, a);
     let repeated = listed.iter().enumerate().find(|(i, a)| listed[..*i].iter().any(|b| a.same(*b) && (differs(**a, *b) || annotations_differ(**a, *b))));
     if let Some((_, i)) = repeated {
         ctx.report("CS8645", name, format!("`{}` is listed twice with different annotations", i.display()));
@@ -243,26 +243,26 @@ fn repeated_interface(ctx: &mut Ctx, node: Node) {
 }
 
 /// Unlike a conversion, a comparison ignores variance.
-pub fn annotations_differ(a: Ty, b: Ty) -> bool {
+pub fn annotations_differ<'a>(a: Ty<'a>, b: Ty<'a>) -> bool {
     a.args().iter().zip(b.args()).any(|(x, y)| loses(*x, *y) || loses(*y, *x) || annotations_differ(*x, *y))
 }
 
-fn partial_methods(ctx: &mut Ctx, node: Node) {
+fn partial_methods<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let implements = node.body().is_some() || node.has(Kind::ArrowExpressionClause);
     if !implements || !node.has_modifier("partial") {
         return;
     }
     let (Some(name), Some(owner)) = (node.name(), ctx.model.enclosing_type(node)) else { return };
     let Some(other) = declaration_of(ctx, node, owner) else { return };
-    let types = |n: Node| n.params().filter_map(Node::ty).map(|t| ctx.model.ty(t)).collect::<Vec<_>>();
-    let names = |n: Node| n.params().filter_map(Node::name).map(Node::text).collect::<Vec<_>>();
-    let text = |n: Node| n.params().filter_map(Node::ty).map(|t| t.leaves().map(Node::text).collect::<String>()).collect::<Vec<_>>();
+    let types = |n: Node<'a>| n.params().filter_map(Node::ty).map(|t| ctx.model.ty(t)).collect::<Vec<_>>();
+    let names = |n: Node<'a>| n.params().filter_map(Node::name).map(Node::text).collect::<Vec<_>>();
+    let text = |n: Node<'a>| n.params().filter_map(Node::ty).map(|t| t.leaves().map(Node::text).collect::<String>()).collect::<Vec<_>>();
     let same_file = std::ptr::eq(other.file(), node.file());
     let differ =
         if same_file { types(node).iter().zip(types(other)).any(|(a, b)| a.ann != b.ann || annotations_differ(*a, b)) } else { text(node) != text(other) };
     // The result must fit what was declared, and the parameters must take what callers may pass.
-    let narrower = |from: Ty, to: Ty| loses(from, to) || annotations_differ(from, to);
-    let result = |n: Node| n.ty().map(|t| ctx.model.ty(t));
+    let narrower = |from: Ty<'a>, to: Ty<'a>| loses(from, to) || annotations_differ(from, to);
+    let result = |n: Node<'a>| n.ty().map(|t| ctx.model.ty(t));
     let wrong_result = same_file && result(node).zip(result(other)).is_some_and(|(own, declared)| narrower(own, declared));
     let wrong_parameter =
         same_file && types(other).into_iter().zip(types(node)).zip(node.params()).any(|((declared, own), p)| !p.has_modifier("out") && narrower(declared, own));
@@ -273,7 +273,7 @@ fn partial_methods(ctx: &mut Ctx, node: Node) {
     } else if names(node) != names(other) || differ {
         ctx.report("CS8826", name, format!("The two declarations of `{}` differ", name.text()));
     }
-    let clauses = |n: Node| n.find_all(Kind::TypeParameterConstraintsClause).map(|c| c.leaves().map(Node::text).collect::<String>()).collect::<Vec<_>>();
+    let clauses = |n: Node<'a>| n.find_all(Kind::TypeParameterConstraintsClause).map(|c| c.leaves().map(Node::text).collect::<String>()).collect::<Vec<_>>();
     let (own, declared) = (clauses(node), clauses(other));
     if own != declared && own.iter().zip(&declared).all(|(a, b)| a.replace('?', "") == b.replace('?', "")) {
         ctx.report("CS8667", name, format!("The constraints on the two declarations of `{}` disagree about `null`", name.text()));
@@ -281,9 +281,9 @@ fn partial_methods(ctx: &mut Ctx, node: Node) {
 }
 
 /// The part of a partial method without a body.
-fn declaration_of(ctx: &Ctx, node: Node, owner: TypeRef) -> Option<Node> {
-    let shape = |n: Node| (n.name().map(Node::text), n.params().count(), n.child(Field::TypeParameters).map(|t| t.named().count()));
-    let plain = |n: Node| n.params().filter_map(Node::ty).map(|t| t.leaves().map(Node::text).filter(|t| *t != "?").collect::<String>()).collect::<Vec<_>>();
+fn declaration_of<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, owner: TypeRef<'a>) -> Option<Node<'a>> {
+    let shape = |n: Node<'a>| (n.name().map(Node::text), n.params().count(), n.child(Field::TypeParameters).map(|t| t.named().count()));
+    let plain = |n: Node<'a>| n.params().filter_map(Node::ty).map(|t| t.leaves().map(Node::text).filter(|t| *t != "?").collect::<String>()).collect::<Vec<_>>();
     let parts = owner.decls.get()?.iter().filter(|d| ctx.project.files.iter().any(|f| std::ptr::eq(*f, d.file())));
     parts
         .flat_map(|d| d.descendants())

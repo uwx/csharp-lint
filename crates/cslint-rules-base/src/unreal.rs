@@ -225,7 +225,7 @@ fn has_uproject(dir: &Path) -> bool {
         .is_some_and(|entries| entries.flatten().any(|e| e.path().is_file() && e.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("uproject"))))
 }
 
-fn project_root(ctx: &Ctx) -> PathBuf {
+fn project_root<'a>(ctx: &Ctx<'a, '_>) -> PathBuf {
     if let Some(dir) = ctx.file.path.ancestors().skip(1).find(|dir| has_uproject(dir)) {
         return dir.to_path_buf();
     }
@@ -235,7 +235,7 @@ fn project_root(ctx: &Ctx) -> PathBuf {
     ctx.project.info.dir.clone()
 }
 
-fn unreal_project(ctx: &Ctx) -> Rc<UnrealProject> {
+fn unreal_project<'a>(ctx: &Ctx<'a, '_>) -> Rc<UnrealProject> {
     let root = project_root(ctx);
     if let Some(found) = CACHE.with(|cache| cache.borrow().get(&root).cloned()) {
         return found;
@@ -322,7 +322,7 @@ fn current_descriptor(file: &Path) -> Option<(PathBuf, Value, Option<String>)> {
 }
 
 /// String literals in an `Add` or `AddRange` call on a module collection.
-fn dependency_literals(call: Node) -> Vec<Node> {
+fn dependency_literals<'a>(call: Node<'a>) -> Vec<Node<'a>> {
     let Some(callee) = call.expr().filter(|e| e.is(Kind::MemberAccessExpression)) else { return Vec::new() };
     let Some(method) = callee.name().map(Node::text) else { return Vec::new() };
     if !matches!(method, "Add" | "AddRange") {
@@ -364,7 +364,7 @@ fn dependency_literals(call: Node) -> Vec<Node> {
         .collect()
 }
 
-fn dependencies(ctx: &mut Ctx, root: Node) {
+fn dependencies<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     if !is_unreal_build_file(&ctx.file.path) {
         return;
     }

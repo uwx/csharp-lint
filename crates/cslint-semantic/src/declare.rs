@@ -2,24 +2,26 @@
 
 use super::constant;
 use super::symbol::*;
-use super::ty::{Ty, leak};
+use super::ty::{Ty, alloc_slice};
 use super::world::{Env, Project, World, file_key, identifier};
 use crate::project::ProjectInfo;
 use crate::syntax::{Field, Kind, Node, SourceFile};
-use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
 /// Builds the symbols of one project. Referenced projects must already be built.
-pub fn declare(info: ProjectInfo, files: Vec<&'static SourceFile>, projects: Vec<&'static Project>, world: &'static World) -> &'static Project {
-    let assembly: &'static Assembly = Box::leak(Box::new(Assembly {
+pub fn declare<'a>(info: ProjectInfo, files: Vec<&'a SourceFile>, projects: Vec<&'a Project<'a>>, world: &'a World<'a>) -> &'a Project<'a> {
+    let assembly: &'a Assembly<'a> = world.arena.alloc(Assembly {
+        arena: world.arena,
+        world,
         name: info.assembly_name.clone(),
         version: (0, 0, 0, 0),
         module: None,
         friends: OnceLock::new(),
         types: OnceLock::new(),
         attributes: OnceLock::new(),
-    }));
+        project: OnceLock::new(),
+    });
     let mut friends = info.friends.clone();
     for file in &files {
         for list in file.root().find_all(Kind::AttributeList) {
@@ -34,7 +36,8 @@ pub fn declare(info: ProjectInfo, files: Vec<&'static SourceFile>, projects: Vec
         }
     }
     let _ = assembly.friends.set(friends);
-    let project: &'static Project = Box::leak(Box::new(Project {
+    let project: &'a Project<'a> = world.arena.alloc(Project {
+        arena: world.arena,
         info,
         world,
         assembly,
@@ -47,20 +50,21 @@ pub fn declare(info: ProjectInfo, files: Vec<&'static SourceFile>, projects: Vec
         older_framework: OnceLock::new(),
         types: OnceLock::new(),
         shared: OnceLock::new(),
-    }));
-    let scopes: FxHashMap<usize, _> = project.files.par_iter().map(|f| (file_key(f), Project::collect_scopes(f))).collect();
+    });
+    let _ = assembly.project.set(project);
+    let scopes: FxHashMap<usize, _> = project.files.iter().map(|f| (file_key(f), Project::collect_scopes(world.arena, f))).collect();
     let _ = project.scopes.set(scopes);
 
     let types = declare_types(project);
-    let top: Vec<TypeRef> = types.iter().copied().filter(|t| t.container.is_none()).collect();
+    let top: Vec<TypeRef<'a>> = types.iter().copied().filter(|t| t.container.is_none()).collect();
     project.build_namespaces(&top);
     let _ = assembly.types.set(top);
     let _ = project.types.set(types.clone());
     project.resolve_usings();
     // Containers come before nested types, so bases of outer types exist when nested ones look them up.
     types.iter().for_each(|t| resolve_bases(project, t));
-    types.par_iter().for_each(|t| resolve_constraints(project, t));
-    types.par_iter().for_each(|t| {
+    types.iter().for_each(|t| resolve_constraints(project, t));
+    types.iter().for_each(|t| {
         let _ = t.members.set(MemberTable::new(Members { project, owner: t, out: Vec::new() }.collect()));
     });
     types.iter().for_each(|t| t.members().all.iter().for_each(|m| inherit_constraints(project, m)));
@@ -68,7 +72,7 @@ pub fn declare(info: ProjectInfo, files: Vec<&'static SourceFile>, projects: Vec
     constant::evaluate_all(project, &types);
     let on_assembly = project.files.iter().flat_map(|f| listed_attributes(&project.env(f.root(), None), f.root(), |t| t == Some("assembly")));
     let _ = assembly.attributes.set(on_assembly.collect());
-    types.par_iter().for_each(|t| {
+    types.iter().for_each(|t| {
         let on_type = t.decls.get().into_iter().flatten().flat_map(|d| attributes(&project.env(*d, Some(t)), *d, None)).collect();
         let _ = t.attributes.set(on_type);
         for m in &t.members().all {
@@ -85,11 +89,11 @@ pub fn declare(info: ProjectInfo, files: Vec<&'static SourceFile>, projects: Vec
 }
 
 /// Overrides and explicit implementations take the constraints of the method they stand in for.
-fn inherits_constraints(decl: Node) -> bool {
+fn inherits_constraints<'a>(decl: Node<'a>) -> bool {
     decl.is(Kind::MethodDeclaration) && (decl.has_modifier("override") || decl.find(Kind::ExplicitInterfaceSpecifier).is_some())
 }
 
-fn inherit_constraints(project: &Project, member: MemberRef) {
+fn inherit_constraints<'a>(project: &Project<'a>, member: MemberRef<'a>) {
     if member.type_params.first().is_none_or(|p| p.constraints.get().is_some()) {
         return;
     }
@@ -105,22 +109,22 @@ fn inherit_constraints(project: &Project, member: MemberRef) {
     }
 }
 
-/// Node carrying the attribute lists of a member declaration.
-fn attribute_holder(decl: Node) -> Node {
+/// Node<'a> carrying the attribute lists of a member declaration.
+fn attribute_holder<'a>(decl: Node<'a>) -> Node<'a> {
     match decl.kind() {
         Kind::VariableDeclarator => decl.parent().and_then(Node::parent).unwrap_or(decl),
         _ => decl,
     }
 }
 
-fn type_nodes(holder: Node) -> impl Iterator<Item = Node> {
+fn type_nodes<'a>(holder: Node<'a>) -> impl Iterator<Item = Node<'a>> {
     holder.named().filter(|n| n.kind().is_type_declaration() && !n.is(Kind::ExtensionDeclaration))
 }
 
-fn declare_types(project: &'static Project) -> Vec<TypeRef> {
+fn declare_types<'a>(project: &'a Project<'a>) -> Vec<TypeRef<'a>> {
     // (namespace, name, arity) -> declarations, in file order.
-    let mut order: Vec<(&'static str, &'static str, usize)> = Vec::new();
-    let mut groups: FxHashMap<(&'static str, &'static str, usize), Vec<Node>> = FxHashMap::default();
+    let mut order: Vec<(&'a str, &'a str, usize)> = Vec::new();
+    let mut groups: FxHashMap<(&'a str, &'a str, usize), Vec<Node<'a>>> = FxHashMap::default();
     for file in &project.files {
         for scope in project.scopes_of(file) {
             let holder = if scope.node.is(Kind::NamespaceDeclaration) { scope.node.body().unwrap_or(scope.node) } else { scope.node };
@@ -153,11 +157,11 @@ fn declare_types(project: &'static Project) -> Vec<TypeRef> {
 }
 
 /// `file` types with the same name are distinct per file.
-fn split_file_local(decls: Vec<Node>) -> Vec<Vec<Node>> {
+fn split_file_local<'a>(decls: Vec<Node<'a>>) -> Vec<Vec<Node<'a>>> {
     if !decls.iter().any(|d| d.has_modifier("file")) {
         return vec![decls];
     }
-    let mut groups: Vec<Vec<Node>> = Vec::new();
+    let mut groups: Vec<Vec<Node<'a>>> = Vec::new();
     for d in decls {
         match groups.iter_mut().find(|g| std::ptr::eq(g[0].file(), d.file())) {
             Some(g) => g.push(d),
@@ -167,19 +171,19 @@ fn split_file_local(decls: Vec<Node>) -> Vec<Vec<Node>> {
     groups
 }
 
-fn arity(node: Node) -> usize {
+fn arity<'a>(node: Node<'a>) -> usize {
     node.child(Field::TypeParameters).map_or(0, |l| l.find_all(Kind::TypeParameter).count())
 }
 
-fn create_type(
-    project: &'static Project,
-    namespace: &'static str,
-    name: &'static str,
+fn create_type<'a>(
+    project: &'a Project<'a>,
+    namespace: &'a str,
+    name: &'a str,
     arity: usize,
-    container: Option<TypeRef>,
-    decls: Vec<Node>,
-    out: &mut Vec<TypeRef>,
-) -> TypeRef {
+    container: Option<TypeRef<'a>>,
+    decls: Vec<Node<'a>>,
+    out: &mut Vec<TypeRef<'a>>,
+) -> TypeRef<'a> {
     let first = decls[0];
     let kind = match first.kind() {
         Kind::StructDeclaration | Kind::UnionDeclaration => TypeKind::Struct,
@@ -209,14 +213,14 @@ fn create_type(
     if kind == TypeKind::Class && flags.has(Flags::STATIC) && decls.iter().any(|d| declares_extensions(*d)) {
         flags |= Flags::EXTENSION;
     }
-    let type_params: Vec<TypeParamRef> = first
+    let type_params: Vec<TypeParamRef<'a>> = first
         .child(Field::TypeParameters)
         .into_iter()
         .flat_map(|l| l.find_all(Kind::TypeParameter))
         .enumerate()
-        .map(|(i, p)| type_param(p, i, false))
+        .map(|(i, p)| type_param(project.arena, p, i, false))
         .collect();
-    let symbol: TypeRef = Box::leak(Box::new(TypeSymbol {
+    let symbol: TypeRef<'a> = project.arena.alloc(TypeSymbol {
         name,
         namespace,
         arity,
@@ -228,17 +232,17 @@ fn create_type(
         assembly: project.assembly,
         origin: Origin::Source,
         decls: OnceLock::new(),
-        type_params: OnceLock::from(leak(&type_params)),
+        type_params: OnceLock::from(alloc_slice(project.arena, &type_params)),
         base: OnceLock::new(),
         interfaces: OnceLock::new(),
         members: OnceLock::new(),
         nested: OnceLock::new(),
         attributes: OnceLock::new(),
         all_interfaces: OnceLock::new(),
-    }));
+    });
     out.push(symbol);
     let mut order = Vec::new();
-    let mut groups: FxHashMap<(&'static str, usize), Vec<Node>> = FxHashMap::default();
+    let mut groups: FxHashMap<(&'a str, usize), Vec<Node<'a>>> = FxHashMap::default();
     if !first.is(Kind::CompilationUnit) {
         for node in decls.iter().filter_map(|d| d.body()).flat_map(type_nodes) {
             let key = (node.name().map_or("", identifier), self::arity(node));
@@ -258,14 +262,14 @@ fn create_type(
     symbol
 }
 
-fn declares_extensions(decl: Node) -> bool {
+fn declares_extensions<'a>(decl: Node<'a>) -> bool {
     decl.body().is_some_and(|b| {
         b.named().any(|m| m.is(Kind::ExtensionDeclaration) || m.is(Kind::MethodDeclaration) && m.params().next().is_some_and(|p| p.has_modifier("this")))
     })
 }
 
-pub fn type_param(node: Node, ordinal: usize, of_method: bool) -> TypeParamRef {
-    Box::leak(Box::new(TypeParam {
+pub fn type_param<'a>(arena: &'a Bump, node: Node<'a>, ordinal: usize, of_method: bool) -> TypeParamRef<'a> {
+    arena.alloc(TypeParam {
         name: node.name().map_or("", identifier),
         ordinal,
         of_method,
@@ -278,10 +282,10 @@ pub fn type_param(node: Node, ordinal: usize, of_method: bool) -> TypeParamRef {
         },
         decl: Some(node),
         constraints: OnceLock::new(),
-    }))
+    })
 }
 
-fn declared_access(node: Node) -> Option<Access> {
+fn declared_access<'a>(node: Node<'a>) -> Option<Access> {
     let (mut public, mut private, mut protected, mut internal) = (false, false, false, false);
     for m in node.modifiers() {
         match m.text() {
@@ -303,7 +307,7 @@ fn declared_access(node: Node) -> Option<Access> {
     })
 }
 
-pub fn modifier_flags(node: Node) -> Flags {
+pub fn modifier_flags<'a>(node: Node<'a>) -> Flags {
     let mut flags = Flags::default();
     for m in node.modifiers() {
         flags |= match m.text() {
@@ -329,7 +333,7 @@ pub fn modifier_flags(node: Node) -> Flags {
     flags
 }
 
-fn resolve_bases(project: &'static Project, symbol: TypeRef) {
+fn resolve_bases<'a>(project: &'a Project<'a>, symbol: TypeRef<'a>) {
     let special = |s| project.special(s);
     let mut base = match symbol.kind {
         TypeKind::Class => (symbol.special != Special::Object).then(|| special(Special::Object)),
@@ -338,7 +342,7 @@ fn resolve_bases(project: &'static Project, symbol: TypeRef) {
         TypeKind::Delegate => Some(special(Special::MulticastDelegate)),
         TypeKind::Interface => None,
     };
-    let mut interfaces: Vec<Ty> = Vec::new();
+    let mut interfaces: Vec<Ty<'a>> = Vec::new();
     if symbol.kind != TypeKind::Enum {
         for decl in symbol.decls.get().into_iter().flatten() {
             let mut env = project.env(*decl, Some(symbol));
@@ -363,10 +367,10 @@ fn resolve_bases(project: &'static Project, symbol: TypeRef) {
         }
     }
     let _ = symbol.base.set(base);
-    let _ = symbol.interfaces.set(leak(&interfaces));
+    let _ = symbol.interfaces.set(alloc_slice(project.arena, &interfaces));
 }
 
-fn resolve_constraints(project: &'static Project, symbol: TypeRef) {
+fn resolve_constraints<'a>(project: &'a Project<'a>, symbol: TypeRef<'a>) {
     let Some(params) = symbol.type_params.get().filter(|p| !p.is_empty()) else { return };
     for decl in symbol.decls.get().into_iter().flatten() {
         let env = project.env(*decl, Some(symbol));
@@ -375,7 +379,7 @@ fn resolve_constraints(project: &'static Project, symbol: TypeRef) {
 }
 
 /// Reads `where` clauses; parameters without one get empty constraints when `last` is set.
-pub fn set_constraints(env: &Env, decl: Node, params: &[TypeParamRef], last: bool) {
+pub fn set_constraints<'a>(env: &Env<'a, '_>, decl: Node<'a>, params: &[TypeParamRef<'a>], last: bool) {
     for param in params {
         let clause = decl.find_all(Kind::TypeParameterConstraintsClause).find(|c| c.name().is_some_and(|n| identifier(n) == param.name));
         let Some(clause) = clause else {
@@ -409,18 +413,18 @@ pub fn set_constraints(env: &Env, decl: Node, params: &[TypeParamRef], last: boo
 }
 
 /// Attributes of a declaration. `target` selects `[return: ...]`-style lists; `None` takes untargeted ones.
-pub fn attributes(env: &Env, node: Node, target: Option<&str>) -> Vec<Attr> {
+pub fn attributes<'a>(env: &Env<'a, '_>, node: Node<'a>, target: Option<&str>) -> Vec<Attr<'a>> {
     attributes_for(env, node, |t| t == target)
 }
 
-fn attributes_for(env: &Env, node: Node, accept: impl Fn(Option<&str>) -> bool) -> Vec<Attr> {
+fn attributes_for<'a>(env: &Env<'a, '_>, node: Node<'a>, accept: impl Fn(Option<&str>) -> bool) -> Vec<Attr<'a>> {
     if node.is(Kind::CompilationUnit) {
         return Vec::new();
     }
     listed_attributes(env, node, accept)
 }
 
-fn listed_attributes(env: &Env, node: Node, accept: impl Fn(Option<&str>) -> bool) -> Vec<Attr> {
+fn listed_attributes<'a>(env: &Env<'a, '_>, node: Node<'a>, accept: impl Fn(Option<&str>) -> bool) -> Vec<Attr<'a>> {
     let mut out = Vec::new();
     for list in node.find_all(Kind::AttributeList) {
         let list_target = list.find(Kind::AttributeTarget).and_then(Node::first_child).map(Node::text);
@@ -446,10 +450,10 @@ fn listed_attributes(env: &Env, node: Node, accept: impl Fn(Option<&str>) -> boo
 }
 
 /// Resolves an attribute name, trying the `Attribute` suffix as C# does.
-pub fn attribute_type(env: &Env, name: Node) -> Ty {
+pub fn attribute_type<'a>(env: &Env<'a, '_>, name: Node<'a>) -> Ty<'a> {
     use super::world::{Named, name_and_arity};
     let direct = env.ty(name);
-    let is_attribute = |t: Ty| {
+    let is_attribute = |t: Ty<'a>| {
         let mut current = Some(t);
         while let Some(c) = current {
             if c.is(Special::Attribute) {
@@ -472,8 +476,8 @@ pub fn attribute_type(env: &Env, name: Node) -> Ty {
     };
     match found {
         Some(Named::Type(t)) => {
-            let args: Vec<Ty> = simple.find(Kind::TypeArgumentList).into_iter().flat_map(Node::named).map(|a| env.ty(a)).collect();
-            Ty::named(t, &args)
+            let args: Vec<Ty<'a>> = simple.find(Kind::TypeArgumentList).into_iter().flat_map(Node::named).map(|a| env.ty(a)).collect();
+            Ty::named(env.project.world, t, &args)
         }
         Some(Named::Alias(t)) => t,
         _ => direct,
@@ -481,8 +485,8 @@ pub fn attribute_type(env: &Env, name: Node) -> Ty {
 }
 
 /// Parameters of a declaration.
-pub fn params(env: &Env, node: Node) -> &'static [Param] {
-    let list: Vec<Param> = node
+pub fn params<'a>(env: &Env<'a, '_>, node: Node<'a>) -> &'a [Param<'a>] {
+    let list: Vec<Param<'a>> = node
         .params()
         .map(|p| {
             let mut flags = Flags::default();
@@ -501,13 +505,13 @@ pub fn params(env: &Env, node: Node) -> &'static [Param] {
             if p.child(Field::Value).is_some() {
                 flags |= Flags::OPTIONAL;
             }
-            let attributes = leak(&attributes(env, p, None));
+            let attributes = alloc_slice(env.project.arena, &attributes(env, p, None));
             if attributes.iter().any(|a| a.is("OptionalAttribute")) {
                 flags |= Flags::OPTIONAL;
             }
             Param {
                 name: p.name().map_or("", identifier),
-                ty: p.ty().map_or_else(Ty::error, |t| env.ty(t)),
+                ty: p.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t)),
                 flags,
                 default: p.child(Field::Value).and_then(|v| constant::evaluate(env, v)),
                 decl: Some(p),
@@ -515,26 +519,26 @@ pub fn params(env: &Env, node: Node) -> &'static [Param] {
             }
         })
         .collect();
-    leak(&list)
+    alloc_slice(env.project.arena, &list)
 }
 
-struct Members {
-    project: &'static Project,
-    owner: TypeRef,
-    out: Vec<MemberRef>,
+struct Members<'a> {
+    project: &'a Project<'a>,
+    owner: TypeRef<'a>,
+    out: Vec<MemberRef<'a>>,
 }
 
-struct Shape {
-    name: &'static str,
+struct Shape<'a> {
+    name: &'a str,
     kind: MemberKind,
-    ty: Ty,
-    decl: Option<Node>,
+    ty: Ty<'a>,
+    decl: Option<Node<'a>>,
     flags: Flags,
     access: Option<Access>,
 }
 
-impl Members {
-    fn collect(mut self) -> Vec<MemberRef> {
+impl<'a> Members<'a> {
+    fn collect(mut self) -> Vec<MemberRef<'a>> {
         let owner = self.owner;
         for decl in owner.decls.get().into_iter().flatten().copied() {
             match decl.kind() {
@@ -573,13 +577,13 @@ impl Members {
 
     fn push(
         &mut self,
-        shape: Shape,
-        params: &'static [Param],
-        type_params: &'static [TypeParamRef],
-        getter: Option<Accessor>,
-        setter: Option<Accessor>,
-        explicit_interface: Option<Ty>,
-    ) -> MemberRef {
+        shape: Shape<'a>,
+        params: &'a [Param<'a>],
+        type_params: &'a [TypeParamRef<'a>],
+        getter: Option<Accessor<'a>>,
+        setter: Option<Accessor<'a>>,
+        explicit_interface: Option<Ty<'a>>,
+    ) -> MemberRef<'a> {
         let default = if self.owner.is_interface() || self.owner.is_enum() || self.owner.is_delegate() { Access::Public } else { Access::Private };
         let mut flags = shape.flags;
         if self.owner.is_interface()
@@ -589,7 +593,7 @@ impl Members {
         {
             flags |= Flags::ABSTRACT;
         }
-        let member: MemberRef = Box::leak(Box::new(Member {
+        let member: MemberRef<'a> = self.project.arena.alloc(Member {
             name: shape.name,
             kind: shape.kind,
             container: self.owner,
@@ -606,14 +610,14 @@ impl Members {
             row: 0,
             attributes: OnceLock::new(),
             return_attributes: OnceLock::new(),
-        }));
+        });
         self.out.push(member);
         member
     }
 
-    fn delegate(&mut self, decl: Node) {
+    fn delegate(&mut self, decl: Node<'a>) {
         let env = self.project.env(decl, Some(self.owner));
-        let ty = decl.ty().map_or_else(Ty::error, |t| env.ty(t));
+        let ty = decl.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t));
         let mut flags = Flags::SYNTHESIZED;
         if decl.ty().is_some_and(|t| t.is(Kind::RefType)) {
             flags |= Flags::REF_RETURN;
@@ -622,7 +626,7 @@ impl Members {
         self.push(shape, params(&env, decl), &[], None, None, None);
     }
 
-    fn enumeration(&mut self, decl: Node) {
+    fn enumeration(&mut self, decl: Node<'a>) {
         let env = self.project.env(decl, Some(self.owner));
         let underlying = decl.find(Kind::BaseList).and_then(Node::first_named).map_or_else(|| self.project.special(Special::Int32), |t| env.ty(t));
         let void =
@@ -641,7 +645,7 @@ impl Members {
         }
     }
 
-    fn primary_constructor(&mut self, decl: Node) {
+    fn primary_constructor(&mut self, decl: Node<'a>) {
         let Some(list) = decl.child(Field::Parameters) else { return };
         let env = self.project.env(list, Some(self.owner));
         let params = params(&env, decl);
@@ -674,25 +678,25 @@ impl Members {
         let param = |name, ty, flags| Param { name, ty, flags, default: None, decl: None, attributes: &[] };
         let synthesized = |name, kind, ty, flags| Shape { name, kind, ty, decl: None, flags: flags | Flags::SYNTHESIZED, access: Some(Access::Public) };
         for name in ["op_Equality", "op_Inequality"] {
-            let params = leak(&[param("left", me, Flags::default()), param("right", me, Flags::default())]);
+            let params = alloc_slice(self.project.arena, &[param("left", me, Flags::default()), param("right", me, Flags::default())]);
             self.push(synthesized(name, MemberKind::Operator, bool_ty, Flags::STATIC), params, &[], None, None, None);
         }
-        let exists = |out: &[MemberRef], name: &str, f: &dyn Fn(MemberRef) -> bool| out.iter().any(|m| m.name == name && f(m));
+        let exists = |out: &[MemberRef<'a>], name: &str, f: &dyn Fn(MemberRef<'a>) -> bool| out.iter().any(|m| m.name == name && f(m));
         if !exists(&self.out, "Equals", &|m| m.params.first().is_some_and(|p| p.ty.same(me))) {
-            let params = leak(&[param("other", me, Flags::default())]);
+            let params = alloc_slice(self.project.arena, &[param("other", me, Flags::default())]);
             self.push(synthesized("Equals", MemberKind::Method, bool_ty, Flags::VIRTUAL), params, &[], None, None, None);
         }
         let primary = self.out.iter().copied().find(|m| m.kind == MemberKind::Constructor && m.flags.has(Flags::PRIMARY));
         if let Some(primary) = primary.filter(|p| !p.params.is_empty()) {
             if !exists(&self.out, "Deconstruct", &|m| m.params.len() == primary.params.len()) {
-                let params: Vec<Param> = primary.params.iter().map(|p| param(p.name, p.ty, Flags::OUT)).collect();
+                let params: Vec<Param<'a>> = primary.params.iter().map(|p| param(p.name, p.ty, Flags::OUT)).collect();
                 let void = self.project.special(Special::Void);
                 self.push(synthesized("Deconstruct", MemberKind::Method, void, Flags::default()), leak(&params), &[], None, None, None);
             }
         }
     }
 
-    fn accessors(&self, node: Node, access: Access) -> (Option<Accessor>, Option<Accessor>, bool) {
+    fn accessors(&self, node: Node<'a>, access: Access) -> (Option<Accessor<'a>>, Option<Accessor<'a>>, bool) {
         let Some(list) = node.child(Field::Accessors) else {
             let getter = Accessor { access, init: false, readonly: false, decl: node.body(), method: None };
             return (Some(getter), None, false);
@@ -712,7 +716,7 @@ impl Members {
         (getter, setter, auto)
     }
 
-    fn member(&mut self, node: Node, receiver: Option<(&Param, &'static [TypeParamRef])>) {
+    fn member(&mut self, node: Node<'a>, receiver: Option<(&Param<'a>, &'a [TypeParamRef<'a>])>) {
         let project = self.project;
         let owner = self.owner;
         let env = project.env(node, Some(owner));
@@ -735,9 +739,9 @@ impl Members {
         match node.kind() {
             Kind::FieldDeclaration | Kind::EventFieldDeclaration => {
                 let Some(v) = node.find(Kind::VariableDeclaration) else { return };
-                let mut ty = v.ty().map_or_else(Ty::error, |t| env.ty(t));
+                let mut ty = v.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t));
                 if flags.has(Flags::FIXED) {
-                    ty = Ty::pointer(ty);
+                    ty = Ty::pointer(project.world, ty);
                 }
                 let event = node.is(Kind::EventFieldDeclaration);
                 for d in v.find_all(Kind::VariableDeclarator) {
@@ -748,16 +752,16 @@ impl Members {
                 }
             }
             Kind::MethodDeclaration => {
-                let generics: Vec<TypeParamRef> = node
+                let generics: Vec<TypeParamRef<'a>> = node
                     .child(Field::TypeParameters)
                     .into_iter()
                     .flat_map(|l| l.find_all(Kind::TypeParameter))
                     .enumerate()
-                    .map(|(i, p)| type_param(p, i, true))
+                    .map(|(i, p)| type_param(env.project.arena, p, i, true))
                     .collect();
                 let mut all = receiver.map_or(vec![], |(_, g)| g.to_vec());
                 all.extend(&generics);
-                let all = leak(&all);
+                let all = alloc_slice(self.project.arena, &all);
                 let env = Env { method_params: all, ..env };
                 set_constraints(&env, node, &generics, true);
                 let mut list = params(&env, node).to_vec();
@@ -772,7 +776,7 @@ impl Members {
                 }
                 let ty = node.ty().map_or(void, |t| env.ty(t));
                 let shape = Shape { name, kind: MemberKind::Method, ty, decl: Some(node), flags, access };
-                self.push(shape, leak(&list), all, None, None, explicit);
+                self.push(shape, alloc_slice(env.project.arena, &list), all, None, None, explicit);
             }
             Kind::PropertyDeclaration | Kind::IndexerDeclaration => {
                 let default = if owner.is_interface() { Access::Public } else { Access::Private };
@@ -784,7 +788,7 @@ impl Members {
                 if !auto {
                     flags |= Flags::HAS_BODY;
                 }
-                let ty = node.ty().map_or_else(Ty::error, |t| env.ty(t));
+                let ty = node.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t));
                 let mut list = params(&env, node).to_vec();
                 if let Some((r, _)) = receiver {
                     list.insert(0, r.clone());
@@ -792,10 +796,10 @@ impl Members {
                 }
                 let kind = if indexer { MemberKind::Indexer } else { MemberKind::Property };
                 let shape = Shape { name: if indexer { "this[]" } else { name }, kind, ty, decl: Some(node), flags, access };
-                self.push(shape, leak(&list), receiver.map_or(&[], |(_, g)| g), getter, setter, explicit);
+                self.push(shape, alloc_slice(env.project.arena, &list), receiver.map_or(&[], |(_, g)| g), getter, setter, explicit);
             }
             Kind::EventDeclaration => {
-                let ty = node.ty().map_or_else(Ty::error, |t| env.ty(t));
+                let ty = node.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t));
                 let shape = Shape { name, kind: MemberKind::Event, ty, decl: Some(node), flags: flags | Flags::HAS_BODY, access };
                 self.push(shape, &[], &[], None, None, explicit);
             }
@@ -817,7 +821,7 @@ impl Members {
                 self.push(shape, &[], &[], None, None, None);
             }
             Kind::OperatorDeclaration | Kind::ConversionOperatorDeclaration => {
-                let ty = node.ty().map_or_else(Ty::error, |t| env.ty(t));
+                let ty = node.ty().map_or_else(|| Ty::error(env.project.world), |t| env.ty(t));
                 let list = params(&env, node);
                 let conversion = node.is(Kind::ConversionOperatorDeclaration);
                 let name = if conversion {
@@ -836,14 +840,14 @@ impl Members {
                 self.push(shape, list, &[], None, None, explicit);
             }
             Kind::ExtensionDeclaration => {
-                let generics: Vec<TypeParamRef> = node
+                let generics: Vec<TypeParamRef<'a>> = node
                     .child(Field::TypeParameters)
                     .into_iter()
                     .flat_map(|l| l.find_all(Kind::TypeParameter))
                     .enumerate()
-                    .map(|(i, p)| type_param(p, i, true))
+                    .map(|(i, p)| type_param(env.project.arena, p, i, true))
                     .collect();
-                let generics = leak(&generics);
+                let generics = alloc_slice(self.project.arena, &generics);
                 let env = Env { method_params: generics, ..env };
                 set_constraints(&env, node, generics, true);
                 let Some(receiver) = params(&env, node).first() else { return };
@@ -859,7 +863,7 @@ impl Members {
 }
 
 /// Metadata name of an operator token.
-pub fn operator_name(op: &str, params: usize) -> &'static str {
+pub fn operator_name<'a>(op: &str, params: usize) -> &'a str {
     match (op, params) {
         ("+", 1) => "op_UnaryPlus",
         ("-", 1) => "op_UnaryNegation",

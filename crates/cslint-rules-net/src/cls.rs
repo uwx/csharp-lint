@@ -16,7 +16,7 @@ pub const CHECKS: &[Check] = &[Check {
 }];
 
 /// The argument of a `[CLSCompliant(…)]` attribute.
-fn argument(attribute: Node) -> Option<bool> {
+fn argument<'a>(attribute: Node<'a>) -> Option<bool> {
     let name = attribute.name()?.text().rsplit('.').next()?;
     if !matches!(name, "CLSCompliant" | "CLSCompliantAttribute") {
         return None;
@@ -25,12 +25,12 @@ fn argument(attribute: Node) -> Option<bool> {
     Some(text.contains("true"))
 }
 
-fn attributes(owner: Node) -> impl Iterator<Item = Node> {
+fn attributes<'a>(owner: Node<'a>) -> impl Iterator<Item = Node<'a>> {
     owner.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute))
 }
 
 /// What `[assembly: CLSCompliant]` and `[module: CLSCompliant]` say.
-fn global(project: &Project) -> [Option<bool>; 2] {
+fn global<'a>(project: &Project<'a>) -> [Option<bool>; 2] {
     *project.cls_compliant.get_or_init(|| {
         let mut found = [None, None];
         for file in project.files.iter().filter(|f| f.text.contains("CLSCompliant")) {
@@ -50,20 +50,20 @@ struct Rules {
 }
 
 impl Rules {
-    fn explicit(d: Option<&cslint_lint::semantic::symbol::Attr>) -> Option<bool> {
+    fn explicit<'a>(d: Option<&cslint_lint::semantic::symbol::Attr<'a>>) -> Option<bool> {
         d?.const_arg(0)?.as_bool()
     }
 
-    fn type_compliant(&self, t: TypeRef) -> bool {
+    fn type_compliant<'a>(&self, t: TypeRef<'a>) -> bool {
         let own = Self::explicit(t.attribute("CLSCompliantAttribute"));
         own.or_else(|| t.container.map(|c| self.type_compliant(c))).unwrap_or(!t.is_source() || self.assembly == Some(true))
     }
 
-    fn member_compliant(&self, m: MemberRef) -> bool {
+    fn member_compliant<'a>(&self, m: MemberRef<'a>) -> bool {
         Self::explicit(m.attribute("CLSCompliantAttribute")).unwrap_or_else(|| self.type_compliant(m.container))
     }
 
-    fn usable(&self, ty: Ty) -> bool {
+    fn usable<'a>(&self, ty: Ty<'a>) -> bool {
         match ty.kind {
             TyKind::Array(e, _) => self.usable(e),
             TyKind::Pointer(_) | TyKind::FnPointer(_) => false,
@@ -81,7 +81,7 @@ fn visible(access: Access) -> bool {
     matches!(access, Access::Public | Access::Protected | Access::ProtectedInternal)
 }
 
-fn compliance(ctx: &mut Ctx, root: Node) {
+fn compliance<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     let [assembly, module] = global(ctx.project);
     if assembly.is_none() && module.is_none() && !ctx.file.text.contains("CLSCompliant") {
         return;
@@ -115,7 +115,7 @@ fn compliance(ctx: &mut Ctx, root: Node) {
 }
 
 /// Attributes that have no effect where they are.
-fn markers(ctx: &mut Ctx, root: Node, rules: &Rules) {
+fn markers<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>, rules: &Rules) {
     for a in root.walk().filter(|n| n.is(Kind::Attribute)) {
         let (Some(value), Some(list)) = (argument(a), a.parent()) else { continue };
         let Some(owner) = list.parent().filter(|o| !o.is(Kind::CompilationUnit)) else { continue };
@@ -152,14 +152,14 @@ fn markers(ctx: &mut Ctx, root: Node, rules: &Rules) {
 }
 
 /// Namespaces and top-level types whose names only differ in case.
-fn similar_types(ctx: &mut Ctx, root: Node, rules: &Rules) {
-    let order = |t: &TypeRef| {
+fn similar_types<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>, rules: &Rules) {
+    let order = |t: &TypeRef<'a>| {
         let d = t.decls.get().and_then(|d| d.first().copied());
         (d.map(|d| ctx.project.files.iter().position(|f| std::ptr::eq(*f, d.file()))), d.map(Node::start))
     };
     let mut first: FxHashMap<(String, String), (&str, _)> = FxHashMap::default();
     let types = ctx.project.types.get().into_iter().flatten().copied();
-    let candidates: Vec<TypeRef> = types.filter(|t| t.container.is_none() && t.is_externally_visible() && rules.type_compliant(t)).collect();
+    let candidates: Vec<TypeRef<'a>> = types.filter(|t| t.container.is_none() && t.is_externally_visible() && rules.type_compliant(t)).collect();
     for t in &candidates {
         let at = order(t);
         let entry = first.entry((t.namespace.to_string(), t.name.to_lowercase())).or_insert((t.name, at));
@@ -182,7 +182,7 @@ fn similar_types(ctx: &mut Ctx, root: Node, rules: &Rules) {
     }
 }
 
-fn type_declaration(ctx: &mut Ctx, node: Node, t: TypeRef, rules: &Rules) {
+fn type_declaration<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, t: TypeRef<'a>, rules: &Rules) {
     let Some(name) = node.name() else { return };
     let first = t.decls.get().and_then(|d| d.first()) == Some(&node);
     if first {
@@ -199,7 +199,7 @@ fn type_declaration(ctx: &mut Ctx, node: Node, t: TypeRef, rules: &Rules) {
             }
         }
         if t.is_class() && !t.is_abstract() && ctx.project.base_chain(t.self_ty()).skip(1).any(|b| b.is(Special::Attribute)) {
-            let simple = |p: &Param| !matches!(p.ty.kind, TyKind::Array(..)) && rules.usable(p.ty);
+            let simple = |p: &Param<'a>| !matches!(p.ty.kind, TyKind::Array(..)) && rules.usable(p.ty);
             let constructors = t.members().named(".ctor");
             if !constructors.is_empty() && !constructors.iter().any(|c| visible(c.access) && c.params.iter().all(simple)) {
                 ctx.report("CS3015", name, "No constructor of the attribute can be used in every language");
@@ -220,8 +220,8 @@ fn type_declaration(ctx: &mut Ctx, node: Node, t: TypeRef, rules: &Rules) {
         return;
     }
     let mut names: FxHashMap<String, &str> = FxHashMap::default();
-    let mut methods: FxHashMap<&str, Vec<MemberRef>> = FxHashMap::default();
-    let mut members: Vec<MemberRef> = t.members().all.iter().copied().filter(|m| m.is_enum_or_visible(t)).collect();
+    let mut methods: FxHashMap<&str, Vec<MemberRef<'a>>> = FxHashMap::default();
+    let mut members: Vec<MemberRef<'a>> = t.members().all.iter().copied().filter(|m| m.is_enum_or_visible(t)).collect();
     members.sort_by_key(|m| m.decl.map(|d| (!std::ptr::eq(d.file(), ctx.file), d.start())));
     for m in members {
         let Some(decl) = m.decl.filter(|d| node.contains(*d)) else { continue };
@@ -263,17 +263,17 @@ fn type_declaration(ctx: &mut Ctx, node: Node, t: TypeRef, rules: &Rules) {
 }
 
 trait MemberVisibility {
-    fn is_enum_or_visible(&self, owner: TypeRef) -> bool;
+    fn is_enum_or_visible(&self, owner: TypeRef<'_>) -> bool;
 }
 
-impl MemberVisibility for MemberRef {
-    fn is_enum_or_visible(&self, owner: TypeRef) -> bool {
+impl<'a> MemberVisibility for MemberRef<'a> {
+    fn is_enum_or_visible(&self, owner: TypeRef<'_>) -> bool {
         owner.is_enum() || owner.is_interface() || visible(self.access)
     }
 }
 
 /// How two overloads fail to differ enough.
-fn overload_collision(a: MemberRef, b: MemberRef) -> Option<&'static str> {
+fn overload_collision<'a>(a: MemberRef<'a>, b: MemberRef<'a>) -> Option<&'static str> {
     if a.params.len() != b.params.len() || a.type_params.len() != b.type_params.len() {
         return None;
     }
@@ -296,8 +296,8 @@ fn overload_collision(a: MemberRef, b: MemberRef) -> Option<&'static str> {
     result
 }
 
-fn array_attributes(ctx: &mut Ctx, owner: Node) {
-    let arrays = |a: &Node| {
+fn array_attributes<'a>(ctx: &mut Ctx<'a, '_>, owner: Node<'a>) {
+    let arrays = |a: &Node<'a>| {
         a.find(Kind::AttributeArgumentList)
             .is_some_and(|l| l.walk().any(|n| n.is_any(&[Kind::ArrayCreationExpression, Kind::ImplicitArrayCreationExpression, Kind::CollectionExpression])))
     };
@@ -307,14 +307,14 @@ fn array_attributes(ctx: &mut Ctx, owner: Node) {
 }
 
 /// Reports a result and parameters with types other languages may not have.
-fn signature(ctx: &mut Ctx, node: Node, at: Node, m: MemberRef, rules: &Rules) {
+fn signature<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, at: Node<'a>, m: MemberRef<'a>, rules: &Rules) {
     if !rules.usable(m.ty) {
         ctx.report("CS3002", at, format!("Not every language has the result type `{}`", m.ty.display()));
     }
     parameters(ctx, node, m, rules);
 }
 
-fn parameters(ctx: &mut Ctx, node: Node, m: MemberRef, rules: &Rules) {
+fn parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, rules: &Rules) {
     for (p, declared) in m.params.iter().zip(node.params()) {
         if let Some(name) = declared.name().filter(|_| !rules.usable(p.ty)) {
             ctx.report("CS3001", name, format!("Not every language has the parameter type `{}`", p.ty.display()));
@@ -322,7 +322,7 @@ fn parameters(ctx: &mut Ctx, node: Node, m: MemberRef, rules: &Rules) {
     }
 }
 
-fn member(ctx: &mut Ctx, decl: Node, m: MemberRef, rules: &Rules) {
+fn member<'a>(ctx: &mut Ctx<'a, '_>, decl: Node<'a>, m: MemberRef<'a>, rules: &Rules) {
     let owner = if decl.is(Kind::VariableDeclarator) { decl.parent().and_then(Node::parent).unwrap_or(decl) } else { decl };
     array_attributes(ctx, owner);
     match decl.kind() {

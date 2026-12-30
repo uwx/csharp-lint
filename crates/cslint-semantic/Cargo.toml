@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+bumpalo = { workspace = true }
 cslint-project = { path = "../cslint-project" }
 cslint-syntax = { path = "../cslint-syntax" }
 rayon = { workspace = true }

@@ -5,7 +5,7 @@ use cslint_lint::semantic::ty::Ty;
 use cslint_lint::semantic::world::{Project, UsingTarget};
 use cslint_lint::syntax::Node;
 
-fn add_type(project: &Project, t: TypeRef, name: &str, out: &mut Vec<MemberRef>) {
+fn add_type<'a>(project: &Project<'a>, t: TypeRef<'a>, name: &str, out: &mut Vec<MemberRef<'a>>) {
     if !project.sees(t) {
         return;
     }
@@ -17,10 +17,10 @@ fn add_type(project: &Project, t: TypeRef, name: &str, out: &mut Vec<MemberRef>)
 }
 
 /// Extension methods named `name` that are in scope for `node`.
-pub fn candidates(ctx: &Ctx, node: Node, name: &str) -> Vec<MemberRef> {
+pub fn candidates<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, name: &str) -> Vec<MemberRef<'a>> {
     let project = ctx.project;
     let scopes = project.scopes_of(ctx.file);
-    let mut out: Vec<MemberRef> = Vec::new();
+    let mut out: Vec<MemberRef<'a>> = Vec::new();
     let mut index = Some(project.scope_at(node));
     while let Some(i) = index {
         let Some(scope) = scopes.get(i) else { break };
@@ -56,7 +56,7 @@ pub fn candidates(ctx: &Ctx, node: Node, name: &str) -> Vec<MemberRef> {
 }
 
 /// Whether `value.F()` could call an extension of another class than `m`, which a nearer namespace would even prefer.
-pub fn contested(ctx: &Ctx, node: Node, receiver: Ty, m: MemberRef) -> bool {
+pub fn contested<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, receiver: Ty<'a>, m: MemberRef<'a>) -> bool {
     candidates(ctx, node, m.name).into_iter().any(|o| {
         o.container != m.container
             && !o.flags.has(Flags::RECEIVER_STATIC)

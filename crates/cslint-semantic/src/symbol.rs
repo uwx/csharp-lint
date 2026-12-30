@@ -1,5 +1,5 @@
 //! Types, members, parameters and attributes, whether they come from source or metadata.
-//! Everything is leaked and shared by reference; laziness lives in `OnceLock`s.
+//! Everything is arena-allocated and shared by reference; laziness lives in `OnceLock`s.
 
 use super::metadata::Module;
 use super::ty::{Ann, Ty, TyKind};
@@ -8,9 +8,9 @@ use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::OnceLock;
 
-pub type TypeRef = &'static TypeSymbol;
-pub type MemberRef = &'static Member;
-pub type TypeParamRef = &'static TypeParam;
+pub type TypeRef<'a> = &'a TypeSymbol<'a>;
+pub type MemberRef<'a> = &'a Member<'a>;
+pub type TypeParamRef<'a> = &'a TypeParam<'a>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Special {
@@ -270,19 +270,22 @@ pub struct AssemblyReference {
 }
 
 /// An assembly: a referenced module or a source project.
-pub struct Assembly {
+pub struct Assembly<'a> {
+    pub arena: &'a Bump,
+    pub world: &'a super::world::World<'a>,
     pub name: String,
     pub version: (u16, u16, u16, u16),
-    pub module: Option<Module>,
+    pub module: Option<Module<'a>>,
     /// Assemblies that may see internals.
     pub friends: OnceLock<Vec<String>>,
-    pub types: OnceLock<Vec<TypeRef>>,
-    pub(super) attributes: OnceLock<Vec<Attr>>,
+    pub types: OnceLock<Vec<TypeRef<'a>>>,
+    pub project: OnceLock<&'a Project<'a>>,
+    pub(super) attributes: OnceLock<Vec<Attr<'a>>>,
 }
 
-impl Assembly {
+impl<'a> Assembly<'a> {
     /// `[assembly: …]`
-    pub fn attributes(&'static self) -> &'static [Attr] {
+    pub fn attributes(&'a self) -> &'a [Attr<'a>] {
         match &self.module {
             Some(m) => self.attributes.get_or_init(|| m.assembly_attributes()),
             None => self.attributes.get().map_or(&[], Vec::as_slice),
@@ -293,7 +296,7 @@ impl Assembly {
         self.module.is_none()
     }
 
-    pub fn grants_internals_to(&self, other: &Assembly) -> bool {
+    pub fn grants_internals_to(&self, other: &Assembly<'a>) -> bool {
         std::ptr::eq(self, other) || self.friends.get().is_some_and(|f| f.iter().any(|n| n.eq_ignore_ascii_case(&other.name)))
     }
 }
@@ -304,68 +307,68 @@ pub enum Origin {
     Source,
 }
 
-pub struct TypeSymbol {
-    pub name: &'static str,
+pub struct TypeSymbol<'a> {
+    pub name: &'a str,
     /// Dotted namespace; empty for the global namespace.
-    pub namespace: &'static str,
+    pub namespace: &'a str,
     /// Number of own type parameters.
     pub arity: usize,
     pub kind: TypeKind,
     pub access: Access,
     pub flags: Flags,
     pub special: Special,
-    pub container: Option<TypeRef>,
-    pub assembly: &'static Assembly,
+    pub container: Option<TypeRef<'a>>,
+    pub assembly: &'a Assembly<'a>,
     pub origin: Origin,
     /// Source declarations (several for partial types).
-    pub decls: OnceLock<Vec<Node>>,
+    pub decls: OnceLock<Vec<Node<'a>>>,
     /// Own type parameters.
-    pub type_params: OnceLock<&'static [TypeParamRef]>,
-    pub(super) base: OnceLock<Option<Ty>>,
-    pub(super) interfaces: OnceLock<&'static [Ty]>,
-    pub(super) members: OnceLock<MemberTable>,
-    pub(super) nested: OnceLock<Vec<TypeRef>>,
-    pub(super) attributes: OnceLock<Vec<Attr>>,
-    pub(super) all_interfaces: OnceLock<Vec<Ty>>,
+    pub type_params: OnceLock<&'a [TypeParamRef<'a>]>,
+    pub(super) base: OnceLock<Option<Ty<'a>>>,
+    pub(super) interfaces: OnceLock<&'a [Ty<'a>]>,
+    pub(super) members: OnceLock<MemberTable<'a>>,
+    pub(super) nested: OnceLock<Vec<TypeRef<'a>>>,
+    pub(super) attributes: OnceLock<Vec<Attr<'a>>>,
+    pub(super) all_interfaces: OnceLock<Vec<Ty<'a>>>,
 }
 
-impl PartialEq for TypeSymbol {
+impl PartialEq for TypeSymbol<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
     }
 }
-impl Eq for TypeSymbol {}
-impl Hash for TypeSymbol {
+impl Eq for TypeSymbol<'_> {}
+impl Hash for TypeSymbol<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         std::ptr::hash(self, state);
     }
 }
-impl std::fmt::Debug for TypeSymbol {
+impl std::fmt::Debug for TypeSymbol<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.full_name())
     }
 }
 
 #[derive(Default)]
-pub struct MemberTable {
-    pub all: Vec<MemberRef>,
-    by_name: FxHashMap<&'static str, Vec<MemberRef>>,
+pub struct MemberTable<'a> {
+    pub all: Vec<MemberRef<'a>>,
+    by_name: FxHashMap<&'a str, Vec<MemberRef<'a>>>,
 }
 
-impl MemberTable {
-    pub fn new(all: Vec<MemberRef>) -> Self {
-        let mut by_name: FxHashMap<&'static str, Vec<MemberRef>> = FxHashMap::default();
+impl<'a> MemberTable<'a> {
+    pub fn new(all: Vec<MemberRef<'a>>) -> Self {
+        let mut by_name: FxHashMap<&'a str, Vec<MemberRef<'a>>> = FxHashMap::default();
         for m in &all {
             by_name.entry(m.name).or_default().push(m);
         }
         Self { all, by_name }
     }
-    pub fn named(&self, name: &str) -> &[MemberRef] {
+    pub fn named(&self, name: &str) -> &[MemberRef<'a>] {
         self.by_name.get(name).map_or(&[], Vec::as_slice)
     }
 }
 
-impl TypeSymbol {
+impl<'a> TypeSymbol<'a> {
     pub fn is_enum(&self) -> bool {
         self.kind == TypeKind::Enum
     }
@@ -417,56 +420,55 @@ impl TypeSymbol {
     }
 
     /// Type parameters including those of containing types, outermost first.
-    pub fn all_type_params(&self) -> Vec<TypeParamRef> {
+    pub fn all_type_params(&self) -> Vec<TypeParamRef<'a>> {
         let mut params = self.container.map(|c| c.all_type_params()).unwrap_or_default();
         params.extend(self.type_params.get().copied().unwrap_or(&[]));
         params
     }
 
     /// The type as seen from inside its own declaration.
-    pub fn self_ty(&'static self) -> Ty {
-        let args: Vec<Ty> = self.all_type_params().into_iter().map(Ty::param).collect();
-        Ty::named(self, &args)
+    pub fn self_ty(&'a self) -> Ty<'a> {
+        let args: Vec<Ty<'a>> = self.all_type_params().into_iter().map(|p| Ty::param(self.assembly.world, p)).collect();
+        Ty::named(self.assembly.world, self, &args)
     }
 
-    pub fn base(&'static self) -> Option<Ty> {
+    pub fn base(&'a self) -> Option<Ty<'a>> {
         match self.origin {
             Origin::Metadata(row) => *self.base.get_or_init(|| self.module().and_then(|m| m.base_type(self, row))),
             Origin::Source => self.base.get().copied().flatten(),
         }
     }
 
-    pub fn interfaces(&'static self) -> &'static [Ty] {
+    pub fn interfaces(&'a self) -> &'a [Ty<'a>] {
         match self.origin {
             Origin::Metadata(row) => self.interfaces.get_or_init(|| self.module().map_or(&[], |m| m.interfaces(self, row))),
             Origin::Source => self.interfaces.get().copied().unwrap_or(&[]),
         }
     }
 
-    pub fn members(&'static self) -> &'static MemberTable {
-        static EMPTY: OnceLock<MemberTable> = OnceLock::new();
+    pub fn members(&'a self) -> &'a MemberTable<'a> {
         match self.origin {
             Origin::Metadata(row) => self.members.get_or_init(|| MemberTable::new(self.module().map_or(vec![], |m| m.members(self, row)))),
-            Origin::Source => self.members.get().unwrap_or_else(|| EMPTY.get_or_init(MemberTable::default)),
+            Origin::Source => self.members.get().unwrap_or_else(|| self.assembly.arena.alloc(MemberTable { all: Vec::new(), by_name: FxHashMap::default() })),
         }
     }
 
-    pub fn nested(&'static self) -> &'static [TypeRef] {
+    pub fn nested(&'a self) -> &'a [TypeRef<'a>] {
         self.nested.get().map_or(&[], Vec::as_slice)
     }
 
-    pub fn attributes(&'static self) -> &'static [Attr] {
+    pub fn attributes(&'a self) -> &'a [Attr<'a>] {
         match self.origin {
             Origin::Metadata(row) => self.attributes.get_or_init(|| self.module().map_or(vec![], |m| m.type_attributes(row))),
             Origin::Source => self.attributes.get().map_or(&[], Vec::as_slice),
         }
     }
 
-    pub fn attribute(&'static self, name: &str) -> Option<&'static Attr> {
+    pub fn attribute(&'a self, name: &str) -> Option<&'a Attr<'a>> {
         self.attributes().iter().find(|a| a.is(name))
     }
 
-    fn module(&self) -> Option<&'static Module> {
+    fn module(&self) -> Option<&'a Module<'a>> {
         self.assembly.module.as_ref()
     }
 
@@ -481,27 +483,27 @@ impl TypeSymbol {
     }
 
     /// The `Invoke` method of a delegate.
-    pub fn invoke(&'static self) -> Option<MemberRef> {
+    pub fn invoke(&'a self) -> Option<MemberRef<'a>> {
         self.is_delegate().then(|| self.members().named("Invoke").first().copied()).flatten()
     }
 
-    pub fn enum_underlying(&'static self) -> Special {
+    pub fn enum_underlying(&'a self) -> Special {
         self.members().named("value__").first().map(|m| m.ty.special()).filter(|s| *s != Special::None).unwrap_or(Special::Int32)
     }
 }
 
-pub struct TypeParam {
-    pub name: &'static str,
+pub struct TypeParam<'a> {
+    pub name: &'a str,
     pub ordinal: usize,
     /// Declared by a method rather than a type.
     pub of_method: bool,
     pub variance: Flags,
-    pub decl: Option<Node>,
-    pub constraints: OnceLock<Constraints>,
+    pub decl: Option<Node<'a>>,
+    pub constraints: OnceLock<Constraints<'a>>,
 }
 
 #[derive(Default, Clone, Debug)]
-pub struct Constraints {
+pub struct Constraints<'a> {
     pub class: bool,
     /// `class?`.
     pub class_nullable: bool,
@@ -510,38 +512,37 @@ pub struct Constraints {
     pub unmanaged: bool,
     pub new: bool,
     pub ref_struct: bool,
-    pub types: Vec<Ty>,
+    pub types: Vec<Ty<'a>>,
 }
 
-impl PartialEq for TypeParam {
+impl PartialEq for TypeParam<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
     }
 }
-impl Eq for TypeParam {}
-impl Hash for TypeParam {
+impl Eq for TypeParam<'_> {}
+impl Hash for TypeParam<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         std::ptr::hash(self, state);
     }
 }
 
-impl std::fmt::Debug for TypeParam {
+impl std::fmt::Debug for TypeParam<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.name)
     }
 }
 
-impl TypeParam {
-    pub fn constraints(&self) -> &Constraints {
-        static EMPTY: OnceLock<Constraints> = OnceLock::new();
-        self.constraints.get().unwrap_or_else(|| EMPTY.get_or_init(Constraints::default))
+impl<'a> TypeParam<'a> {
+    pub fn constraints(&self) -> &Constraints<'a> {
+        self.constraints.get_or_init(Constraints::default)
     }
     pub fn is_value_type(&self) -> bool {
-        let c = self.constraints();
+        let Some(c) = self.constraints.get() else { return false };
         c.value || c.unmanaged
     }
     pub fn is_reference_type(&self) -> bool {
-        let c = self.constraints();
+        let Some(c) = self.constraints.get() else { return false };
         c.class
             || c.types.iter().any(|t| match t.kind {
                 TyKind::Named(d, _) => d.is_class() && !matches!(d.special, Special::Object | Special::ValueType | Special::Enum),
@@ -567,16 +568,16 @@ pub enum MemberKind {
 }
 
 #[derive(Clone, Debug)]
-pub struct Param {
-    pub name: &'static str,
-    pub ty: Ty,
+pub struct Param<'a> {
+    pub name: &'a str,
+    pub ty: Ty<'a>,
     pub flags: Flags,
     pub default: Option<Const>,
-    pub decl: Option<Node>,
-    pub attributes: &'static [Attr],
+    pub decl: Option<Node<'a>>,
+    pub attributes: &'a [Attr<'a>],
 }
 
-impl Param {
+impl<'a> Param<'a> {
     pub fn is_params(&self) -> bool {
         self.flags.has(Flags::PARAMS)
     }
@@ -590,54 +591,54 @@ impl Param {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Accessor {
+pub struct Accessor<'a> {
     pub access: Access,
     pub init: bool,
     pub readonly: bool,
-    pub decl: Option<Node>,
+    pub decl: Option<Node<'a>>,
     /// The method behind an accessor from metadata.
-    pub method: Option<MemberRef>,
+    pub method: Option<MemberRef<'a>>,
 }
 
-pub struct Member {
-    pub name: &'static str,
+pub struct Member<'a> {
+    pub name: &'a str,
     pub kind: MemberKind,
-    pub container: TypeRef,
+    pub container: TypeRef<'a>,
     pub access: Access,
     pub flags: Flags,
     /// Field, property or event type; method return type; `void` for constructors.
-    pub ty: Ty,
-    pub params: &'static [Param],
-    pub type_params: &'static [TypeParamRef],
-    pub getter: Option<Accessor>,
-    pub setter: Option<Accessor>,
-    pub explicit_interface: Option<Ty>,
+    pub ty: Ty<'a>,
+    pub params: &'a [Param<'a>],
+    pub type_params: &'a [TypeParamRef<'a>],
+    pub getter: Option<Accessor<'a>>,
+    pub setter: Option<Accessor<'a>>,
+    pub explicit_interface: Option<Ty<'a>>,
     pub constant: OnceLock<Option<Const>>,
-    pub decl: Option<Node>,
+    pub decl: Option<Node<'a>>,
     /// Metadata token parent used to decode attributes.
     pub(super) row: u32,
-    pub(super) attributes: OnceLock<Vec<Attr>>,
-    pub(super) return_attributes: OnceLock<Vec<Attr>>,
+    pub(super) attributes: OnceLock<Vec<Attr<'a>>>,
+    pub(super) return_attributes: OnceLock<Vec<Attr<'a>>>,
 }
 
-impl PartialEq for Member {
+impl PartialEq for Member<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
     }
 }
-impl Eq for Member {}
-impl Hash for Member {
+impl Eq for Member<'_> {}
+impl Hash for Member<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         std::ptr::hash(self, state);
     }
 }
-impl std::fmt::Debug for Member {
+impl std::fmt::Debug for Member<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:?}.{}", self.container, self.name)
     }
 }
 
-impl Member {
+impl<'a> Member<'a> {
     pub fn is_static(&self) -> bool {
         self.flags.any(Flags::STATIC | Flags::CONST)
     }
@@ -685,30 +686,32 @@ impl Member {
         self.name == name && self.container.name == type_name && self.container.namespace == namespace
     }
 
-    pub fn attributes(&'static self) -> &'static [Attr] {
+    pub fn attributes(&'a self) -> &'a [Attr<'a>] {
         match self.container.origin {
             Origin::Metadata(_) => self.attributes.get_or_init(|| self.container.module().map_or(vec![], |m| m.member_attributes(self))),
             Origin::Source => self.attributes.get().map_or(&[], Vec::as_slice),
         }
     }
 
-    pub fn attribute(&'static self, name: &str) -> Option<&'static Attr> {
+    pub fn attribute(&'a self, name: &str) -> Option<&'a Attr<'a>> {
         self.attributes().iter().find(|a| a.is(name))
     }
 
-    pub fn return_attributes(&'static self) -> &'static [Attr] {
+    pub fn return_attributes(&'a self) -> &'a [Attr<'a>] {
         match self.container.origin {
             Origin::Metadata(_) => self.return_attributes.get_or_init(|| self.container.module().map_or(vec![], |m| m.return_attributes(self))),
             Origin::Source => self.return_attributes.get().map_or(&[], Vec::as_slice),
         }
     }
 
-    pub fn constant(&'static self) -> Option<&'static Const> {
+    pub fn constant(&'a self) -> Option<&'a Const> {
         match self.container.origin {
             Origin::Metadata(_) => self.constant.get_or_init(|| self.container.module().and_then(|m| m.field_constant(self))).as_ref(),
             Origin::Source => {
                 if self.constant.get().is_none() {
-                    super::constant::on_demand(self);
+                    if let Some(project) = self.container.assembly.project.get() {
+                        super::constant::on_demand(project, self);
+                    }
                 }
                 self.constant.get().and_then(Option::as_ref)
             }
@@ -716,7 +719,7 @@ impl Member {
     }
 
     /// The parameter an argument at `index` binds to, expanding `params`.
-    pub fn param_for(&'static self, index: usize) -> Option<&'static Param> {
+    pub fn param_for(&'a self, index: usize) -> Option<&'a Param<'a>> {
         self.params.get(index).or_else(|| self.params.last().filter(|p| p.is_params()))
     }
 
@@ -724,7 +727,7 @@ impl Member {
         self.ty.ann
     }
 
-    /// `Type.Member(params)` for messages.
+    /// `Type.Member<'a>(params)` for messages.
     pub fn display(&self) -> String {
         let params: Vec<String> = self.params.iter().map(|p| p.ty.display()).collect();
         let name = if self.kind == MemberKind::Constructor { self.container.name } else { self.name };
@@ -780,23 +783,23 @@ impl Const {
 }
 
 #[derive(Clone, Debug)]
-pub enum AttrValue {
+pub enum AttrValue<'a> {
     Const(Const),
-    Type(Ty),
-    Array(Vec<AttrValue>),
+    Type(Ty<'a>),
+    Array(Vec<AttrValue<'a>>),
 }
 
 /// An applied attribute.
 #[derive(Clone, Debug)]
-pub struct Attr {
-    pub ty: Ty,
-    pub constructor: Option<MemberRef>,
-    pub args: Vec<AttrValue>,
-    pub named: Vec<(&'static str, AttrValue)>,
-    pub decl: Option<Node>,
+pub struct Attr<'a> {
+    pub ty: Ty<'a>,
+    pub constructor: Option<MemberRef<'a>>,
+    pub args: Vec<AttrValue<'a>>,
+    pub named: Vec<(&'a str, AttrValue<'a>)>,
+    pub decl: Option<Node<'a>>,
 }
 
-impl Attr {
+impl<'a> Attr<'a> {
     /// Matches by attribute class name, with or without namespace.
     pub fn is(&self, name: &str) -> bool {
         self.ty.def().is_some_and(|d| match name.rsplit_once('.') {
@@ -810,7 +813,7 @@ impl Attr {
             _ => None,
         }
     }
-    pub fn named_arg(&self, name: &str) -> Option<&AttrValue> {
+    pub fn named_arg(&self, name: &str) -> Option<&AttrValue<'a>> {
         self.named.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
     }
 }

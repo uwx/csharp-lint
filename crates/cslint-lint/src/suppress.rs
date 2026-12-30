@@ -42,7 +42,7 @@ impl Suppressions {
 
     /// `[SuppressMessage("Category", "Id:Title")]` covers the declaration it is applied to. Applied to the
     /// assembly it covers the declaration named by `Target`, or everything. The compiler ignores it.
-    pub fn add_attributes(&mut self, model: &Model) {
+    pub fn add_attributes<'a>(&mut self, model: &Model<'a>) {
         for file in &model.project.files {
             let own = std::ptr::eq(*file, model.file);
             for list in file.root().walk().filter(|n| n.is(Kind::AttributeList)) {
@@ -56,8 +56,8 @@ impl Suppressions {
                     if !matches!(name.rsplit('.').next(), Some("SuppressMessage" | "SuppressMessageAttribute")) {
                         continue;
                     }
-                    let text = |n: Node| n.text().trim_start_matches('@').trim_matches('"').to_string();
-                    let args: Vec<Node> = a.descendants().filter(|n| n.is(Kind::AttributeArgument)).collect();
+                    let text = |n: Node<'a>| n.text().trim_start_matches('@').trim_matches('"').to_string();
+                    let args: Vec<Node<'a>> = a.descendants().filter(|n| n.is(Kind::AttributeArgument)).collect();
                     let id = args.iter().filter(|a| a.child(Field::Name).is_none()).nth(1).and_then(|a| a.expr()).map(text);
                     let rule = id.as_deref().and_then(|i| REGISTRY.index(i.split(':').next().unwrap_or(i).trim()));
                     let Some(rule) = rule.filter(|r| REGISTRY.rules[*r].source != "compiler") else { continue };
@@ -105,7 +105,7 @@ impl Suppressions {
 }
 
 /// Declarations in the file that a documentation id such as `~M:Ns.Type.Method(System.Int32)` names.
-fn targets(model: &Model, id: &str, descendants: bool) -> Vec<Range<u32>> {
+fn targets<'a>(model: &Model<'a>, id: &str, descendants: bool) -> Vec<Range<u32>> {
     let id = id.trim_start_matches('~');
     let Some((kind, name)) = id.split_once(':') else { return Vec::new() };
     let plain = name.split('(').next().unwrap_or(name);
@@ -129,7 +129,7 @@ fn targets(model: &Model, id: &str, descendants: bool) -> Vec<Range<u32>> {
 
 /// Match the complete documentation signature, so suppressing one overload does
 /// not suppress its siblings. Unsupported type forms deliberately do not match.
-fn matches_target(member: MemberRef, kind: &str, target: &str) -> bool {
+fn matches_target<'a>(member: MemberRef<'a>, kind: &str, target: &str) -> bool {
     let kind_matches = match kind {
         "M" => matches!(
             member.kind,
@@ -169,7 +169,7 @@ fn matches_target(member: MemberRef, kind: &str, target: &str) -> bool {
     target.rsplit_once('~').is_none_or(|(_, result)| documentation_type(member.ty).as_deref() == Some(result))
 }
 
-fn documentation_type(ty: Ty) -> Option<String> {
+fn documentation_type<'a>(ty: Ty<'a>) -> Option<String> {
     match ty.kind {
         TyKind::Named(def, []) => Some(type_id(def)),
         TyKind::Named(def, args) if def.container.is_none() => {
@@ -186,7 +186,7 @@ fn documentation_type(ty: Ty) -> Option<String> {
     }
 }
 
-fn type_id(t: TypeRef) -> String {
+fn type_id<'a>(t: TypeRef<'a>) -> String {
     let outer = match t.container {
         Some(c) => type_id(c) + ".",
         None if t.namespace.is_empty() => String::new(),
@@ -196,7 +196,7 @@ fn type_id(t: TypeRef) -> String {
     format!("{outer}{}{arity}", t.name)
 }
 
-fn member_id(m: MemberRef) -> String {
+fn member_id<'a>(m: MemberRef<'a>) -> String {
     let name = match m.kind {
         MemberKind::Constructor => "#ctor",
         MemberKind::StaticConstructor => "#cctor",
@@ -228,7 +228,7 @@ pub fn next_code_line(file: &SourceFile, line: u32) -> u32 {
     next
 }
 
-pub fn collect(file: &'static SourceFile) -> Suppressions {
+pub fn collect(file: &SourceFile) -> Suppressions {
     let mut out = Suppressions::default();
     let line_of = |offset| file.line_col(offset).0;
     for d in file.directives.iter().filter(|d| d.active && d.kind == DirectiveKind::Pragma) {

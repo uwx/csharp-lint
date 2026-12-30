@@ -1,10 +1,8 @@
-//! Interned types. `Ty` is a pointer into a process-wide interner, so copying and comparing types is
-//! as cheap as copying and comparing pointers.
+//! Types allocated in the analysis arena.
 
 use super::symbol::{Special, TypeParamRef, TypeRef};
-use rustc_hash::FxHashMap;
-use std::hash::{Hash, Hasher};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use bumpalo::Bump;
+use std::hash::Hash;
 
 /// Nullable-reference annotation of a type use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -16,16 +14,16 @@ pub enum Ann {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TyKind {
+pub enum TyKind<'a> {
     /// Could not be resolved; converts to and from everything so one failure stays silent.
     Error,
-    Named(TypeRef, &'static [Ty]),
-    Array(Ty, u8),
-    Pointer(Ty),
-    FnPointer(&'static [Ty]),
-    Param(TypeParamRef),
+    Named(TypeRef<'a>, &'a [Ty<'a>]),
+    Array(Ty<'a>, u8),
+    Pointer(Ty<'a>),
+    FnPointer(&'a [Ty<'a>]),
+    Param(TypeParamRef<'a>),
     /// Element types and names.
-    Tuple(&'static [Ty], &'static [Option<&'static str>]),
+    Tuple(&'a [Ty<'a>], &'a [Option<&'a str>]),
     Dynamic,
     /// Typeless `null`.
     Null,
@@ -36,90 +34,89 @@ pub enum TyKind {
     Typeless,
 }
 
-pub struct TyData {
-    pub kind: TyKind,
+pub struct TyData<'a> {
+    pub kind: TyKind<'a>,
     pub ann: Ann,
-    bare: OnceLock<Ty>,
+    pub bare: std::sync::OnceLock<Ty<'a>>,
 }
 
 #[derive(Clone, Copy)]
-pub struct Ty(&'static TyData);
+pub struct Ty<'a>(&'a TyData<'a>);
 
-impl PartialEq for Ty {
+impl PartialEq for Ty<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self.0, other.0)
     }
 }
-impl Eq for Ty {}
-impl Hash for Ty {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        std::ptr::hash(self.0, state);
+impl Eq for Ty<'_> {}
+impl std::hash::Hash for Ty<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.0 as *const TyData<'_> as usize).hash(state);
     }
 }
-impl std::ops::Deref for Ty {
-    type Target = TyData;
-    fn deref(&self) -> &TyData {
+
+impl<'a> std::ops::Deref for Ty<'a> {
+    type Target = TyData<'a>;
+    fn deref(&self) -> &Self::Target {
         self.0
     }
 }
-impl std::fmt::Debug for Ty {
+
+impl std::fmt::Debug for Ty<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.display())
     }
 }
 
-const SHARDS: usize = 64;
-type Shard = Mutex<FxHashMap<(TyKind, Ann), Ty>>;
-static INTERNER: LazyLock<Vec<Shard>> = LazyLock::new(|| (0..SHARDS).map(|_| Mutex::default()).collect());
-
-impl Ty {
-    pub fn new(kind: TyKind, ann: Ann) -> Ty {
-        let mut hasher = rustc_hash::FxHasher::default();
-        (kind, ann).hash(&mut hasher);
-        let shard = &INTERNER[(hasher.finish() >> 32) as usize % SHARDS];
-        let mut shard = shard.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        *shard.entry((kind, ann)).or_insert_with(|| Ty(Box::leak(Box::new(TyData { kind, ann, bare: OnceLock::new() }))))
+impl<'a> Ty<'a> {
+    pub(crate) fn from_data(data: &'a TyData<'a>) -> Ty<'a> {
+        Ty(data)
     }
 
-    pub fn error() -> Ty {
-        static ERROR: LazyLock<Ty> = LazyLock::new(|| Ty::new(TyKind::Error, Ann::Oblivious));
-        *ERROR
+    pub fn new(world: &'a super::world::World<'a>, kind: TyKind<'a>, ann: Ann) -> Ty<'a> {
+        world.intern(kind, ann)
     }
 
-    pub fn typeless() -> Ty {
-        Ty::new(TyKind::Typeless, Ann::Oblivious)
+    pub fn error(world: &'a super::world::World<'a>) -> Ty<'a> {
+        world.intern(TyKind::Error, Ann::Oblivious)
     }
 
-    pub fn null() -> Ty {
-        Ty::new(TyKind::Null, Ann::Nullable)
+    pub fn typeless(world: &'a super::world::World<'a>) -> Ty<'a> {
+        world.intern(TyKind::Typeless, Ann::Oblivious)
     }
 
-    pub fn named(def: TypeRef, args: &[Ty]) -> Ty {
-        Ty::new(TyKind::Named(def, leak(args)), Ann::Oblivious)
+    pub fn null(world: &'a super::world::World<'a>) -> Ty<'a> {
+        world.intern(TyKind::Null, Ann::Nullable)
     }
 
-    pub fn array(element: Ty, rank: u8) -> Ty {
-        Ty::new(TyKind::Array(element, rank), Ann::Oblivious)
+    pub fn named(world: &'a super::world::World<'a>, def: TypeRef<'a>, args: &[Ty<'a>]) -> Ty<'a> {
+        world.intern_named(def, args, Ann::Oblivious)
     }
 
-    pub fn pointer(target: Ty) -> Ty {
-        Ty::new(TyKind::Pointer(target), Ann::Oblivious)
+    pub fn array(world: &'a super::world::World<'a>, element: Ty<'a>, rank: u8) -> Ty<'a> {
+        world.intern(TyKind::Array(element, rank), Ann::Oblivious)
     }
 
-    pub fn param(param: TypeParamRef) -> Ty {
-        Ty::new(TyKind::Param(param), Ann::Oblivious)
+    pub fn pointer(world: &'a super::world::World<'a>, target: Ty<'a>) -> Ty<'a> {
+        world.intern(TyKind::Pointer(target), Ann::Oblivious)
     }
 
-    pub fn tuple(elements: &[Ty], names: &[Option<&'static str>]) -> Ty {
-        Ty::new(TyKind::Tuple(leak(elements), leak(names)), Ann::Oblivious)
+    pub fn param(world: &'a super::world::World<'a>, param: TypeParamRef<'a>) -> Ty<'a> {
+        world.intern(TyKind::Param(param), Ann::Oblivious)
     }
 
-    pub fn with_ann(self, ann: Ann) -> Ty {
-        if self.ann == ann { self } else { Ty::new(self.kind, ann) }
+    pub fn tuple(world: &'a super::world::World<'a>, elements: &[Ty<'a>], names: &[Option<&'a str>]) -> Ty<'a> {
+        let elements = alloc_slice(world.arena, elements);
+        let names = alloc_slice(world.arena, names);
+        world.intern(TyKind::Tuple(elements, names), Ann::Oblivious)
+    }
+
+    pub fn with_ann(self, world: &'a super::world::World<'a>, ann: Ann) -> Ty<'a> {
+        if self.ann == ann { self } else { world.intern(self.kind, ann) }
     }
 
     /// The type without nullable annotations and tuple names, for identity comparisons.
-    pub fn bare(self) -> Ty {
+    pub fn bare(self, world: &'a super::world::World<'a>) -> Ty<'a> {
         *self.0.bare.get_or_init(|| {
             let kind = match self.kind {
                 TyKind::Named(d, args) if !args.is_empty() => TyKind::Named(d, leak(&args.iter().map(|a| a.bare()).collect::<Vec<_>>())),
@@ -129,13 +126,29 @@ impl Ty {
                 TyKind::Tuple(e, _) => TyKind::Tuple(leak(&e.iter().map(|a| a.bare()).collect::<Vec<_>>()), &[]),
                 k => k,
             };
-            Ty::new(kind, Ann::Oblivious)
+            world.intern(kind, Ann::Oblivious)
         })
     }
 
     /// Identity ignoring nullable annotations and tuple names.
-    pub fn same(self, other: Ty) -> bool {
-        self == other || self.bare() == other.bare()
+    pub fn same(self, other: Ty<'a>) -> bool {
+        if self == other {
+            return true;
+        }
+        match (self.kind, other.kind) {
+            (TyKind::Named(a, aa), TyKind::Named(b, bb)) => a == b && aa.len() == bb.len() && aa.iter().zip(bb).all(|(x, y)| x.same(*y)),
+            (TyKind::Array(a, r), TyKind::Array(b, s)) => r == s && a.same(b),
+            (TyKind::Pointer(a), TyKind::Pointer(b)) => a.same(b),
+            (TyKind::FnPointer(a), TyKind::FnPointer(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(*y)),
+            (TyKind::Param(a), TyKind::Param(b)) => a == b,
+            (TyKind::Tuple(a, _), TyKind::Tuple(b, _)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(*y)),
+            (TyKind::Error, TyKind::Error)
+            | (TyKind::Dynamic, TyKind::Dynamic)
+            | (TyKind::Null, TyKind::Null)
+            | (TyKind::Default, TyKind::Default)
+            | (TyKind::Typeless, TyKind::Typeless) => true,
+            _ => false,
+        }
     }
 
     pub fn is_error(self) -> bool {
@@ -161,14 +174,14 @@ impl Ty {
         }
     }
 
-    pub fn def(self) -> Option<TypeRef> {
+    pub fn def(self) -> Option<TypeRef<'a>> {
         match self.kind {
             TyKind::Named(d, _) => Some(d),
             _ => None,
         }
     }
 
-    pub fn args(self) -> &'static [Ty] {
+    pub fn args(self) -> &'a [Ty<'a>] {
         match self.kind {
             TyKind::Named(_, a) => a,
             _ => &[],
@@ -205,25 +218,25 @@ impl Ty {
     }
 
     /// `T` for `T?` over a value type.
-    pub fn nullable_underlying(self) -> Option<Ty> {
+    pub fn nullable_underlying(self) -> Option<Ty<'a>> {
         match self.kind {
             TyKind::Named(d, [t]) if d.special == Special::Nullable => Some(*t),
             _ => None,
         }
     }
 
-    pub fn strip_nullable(self) -> Ty {
+    pub fn strip_nullable(self) -> Ty<'a> {
         self.nullable_underlying().unwrap_or(self)
     }
 
-    pub fn element(self) -> Option<Ty> {
+    pub fn element(self) -> Option<Ty<'a>> {
         match self.kind {
             TyKind::Array(e, _) => Some(e),
             _ => None,
         }
     }
 
-    pub fn tuple_elements(self) -> Option<&'static [Ty]> {
+    pub fn tuple_elements(self) -> Option<&'a [Ty<'a>]> {
         match self.kind {
             TyKind::Tuple(e, _) => Some(e),
             _ => None,
@@ -285,27 +298,27 @@ impl Ty {
     }
 
     /// Replaces type parameters through `f`; keeps the annotation of the use site.
-    pub fn substitute(self, f: &dyn Fn(TypeParamRef) -> Option<Ty>) -> Ty {
-        let map = |items: &'static [Ty]| -> Option<Vec<Ty>> {
-            let mapped: Vec<Ty> = items.iter().map(|a| a.substitute(f)).collect();
+    pub fn substitute(self, world: &'a super::world::World<'a>, f: &dyn Fn(TypeParamRef<'a>) -> Option<Ty<'a>>) -> Ty<'a> {
+        let map = |items: &'a [Ty<'a>]| -> Option<Vec<Ty<'a>>> {
+            let mapped: Vec<Ty<'a>> = items.iter().map(|a| a.substitute(world, f)).collect();
             (mapped != items).then_some(mapped)
         };
         match self.kind {
             TyKind::Param(p) => match f(p) {
-                Some(t) if self.ann == Ann::Nullable && t.is_reference_type() => t.with_ann(Ann::Nullable),
+                Some(t) if self.ann == Ann::Nullable && t.is_reference_type() => t.with_ann(world, Ann::Nullable),
                 Some(t) => t,
                 None => self,
             },
-            TyKind::Named(d, args) => map(args).map_or(self, |a| Ty::new(TyKind::Named(d, leak(&a)), self.ann)),
-            TyKind::Array(e, r) => Ty::new(TyKind::Array(e.substitute(f), r), self.ann),
-            TyKind::Pointer(e) => Ty::new(TyKind::Pointer(e.substitute(f)), self.ann),
-            TyKind::Tuple(e, n) => map(e).map_or(self, |a| Ty::new(TyKind::Tuple(leak(&a), n), self.ann)),
-            TyKind::FnPointer(a) => map(a).map_or(self, |a| Ty::new(TyKind::FnPointer(leak(&a)), self.ann)),
+            TyKind::Named(d, args) => map(args).map_or(self, |a| Ty::named(world, d, &a)),
+            TyKind::Array(e, r) => Ty::new(world, TyKind::Array(e.substitute(world, f), r), self.ann),
+            TyKind::Pointer(e) => Ty::new(world, TyKind::Pointer(e.substitute(world, f)), self.ann),
+            TyKind::Tuple(e, n) => map(e).map_or(self, |a| Ty::tuple(world, &a, n)),
+            TyKind::FnPointer(a) => map(a).map_or(self, |a| Ty::new(world, TyKind::FnPointer(alloc_slice(world.arena, &a)), self.ann)),
             _ => self,
         }
     }
 
-    pub fn contains_param(self, pred: &dyn Fn(TypeParamRef) -> bool) -> bool {
+    pub fn contains_param(self, pred: &dyn Fn(TypeParamRef<'a>) -> bool) -> bool {
         match self.kind {
             TyKind::Param(p) => pred(p),
             TyKind::Named(_, a) | TyKind::Tuple(a, _) | TyKind::FnPointer(a) => a.iter().any(|t| t.contains_param(pred)),
@@ -316,60 +329,66 @@ impl Ty {
 
     /// C# source form with unqualified names.
     pub fn display(self) -> String {
-        let suffix = if self.ann == Ann::Nullable && self.kind != TyKind::Null { "?" } else { "" };
-        let list = |items: &[Ty]| items.iter().map(|t| t.display()).collect::<Vec<_>>().join(", ");
-        match self.kind {
-            TyKind::Error => "?".into(),
-            TyKind::Null => "<null>".into(),
-            TyKind::Default => "default".into(),
-            TyKind::Typeless => "?".into(),
-            TyKind::Dynamic => format!("dynamic{suffix}"),
-            TyKind::Param(p) => format!("{}{suffix}", p.name),
-            TyKind::Pointer(t) => format!("{}*", t.display()),
-            TyKind::FnPointer(a) => format!("delegate*<{}>", list(a)),
-            TyKind::Array(e, rank) => {
-                // `int[][,]` lists the outer rank first.
-                let mut ranks = format!("[{}]", ",".repeat(rank as usize - 1));
-                let mut element = e;
-                while let TyKind::Array(inner, r) = element.kind {
-                    if element.ann == Ann::Nullable {
-                        break;
-                    }
-                    ranks.push_str(&format!("[{}]", ",".repeat(r as usize - 1)));
-                    element = inner;
+        display_kind(self.kind, self.ann)
+    }
+}
+
+fn display_kind(kind: TyKind<'_>, ann: Ann) -> String {
+    let suffix = if ann == Ann::Nullable && kind != TyKind::Null { "?" } else { "" };
+    let list = |items: &[Ty<'_>]| items.iter().map(|t| t.display()).collect::<Vec<_>>().join(", ");
+    match kind {
+        TyKind::Error => "?".into(),
+        TyKind::Null => "<null>".into(),
+        TyKind::Default => "default".into(),
+        TyKind::Typeless => "?".into(),
+        TyKind::Dynamic => format!("dynamic{suffix}"),
+        TyKind::Param(p) => format!("{}{suffix}", p.name),
+        TyKind::Pointer(t) => format!("{}*", t.display()),
+        TyKind::FnPointer(a) => format!("delegate*<{}>", list(a)),
+        TyKind::Array(e, rank) => {
+            // `int[][,]` lists the outer rank first.
+            let mut ranks = format!("[{}]", ",".repeat(rank as usize - 1));
+            let mut element = e;
+            while let TyKind::Array(inner, r) = element.kind {
+                if element.ann == Ann::Nullable {
+                    break;
                 }
-                format!("{}{ranks}{suffix}", element.display())
+                ranks.push_str(&format!("[{}]", ",".repeat(r as usize - 1)));
+                element = inner;
             }
-            TyKind::Tuple(elements, names) => {
-                let parts: Vec<String> = elements
-                    .iter()
-                    .enumerate()
-                    .map(|(i, t)| match names.get(i).copied().flatten() {
-                        Some(n) => format!("{} {n}", t.display()),
-                        None => t.display(),
-                    })
-                    .collect();
-                format!("({})", parts.join(", "))
-            }
-            TyKind::Named(d, args) => {
-                if let Some(inner) = self.nullable_underlying() {
+            format!("{}{ranks}{suffix}", element.display())
+        }
+        TyKind::Tuple(elements, names) => {
+            let parts: Vec<String> = elements
+                .iter()
+                .enumerate()
+                .map(|(i, t)| match names.get(i).copied().flatten() {
+                    Some(n) => format!("{} {n}", t.display()),
+                    None => t.display(),
+                })
+                .collect();
+            format!("({})", parts.join(", "))
+        }
+        TyKind::Named(d, args) => {
+            if let TyKind::Named(inner_def, [inner]) = kind {
+                if inner_def.special == Special::Nullable {
                     return format!("{}?", inner.display());
                 }
-                if let Some(keyword) = d.special.keyword() {
-                    return format!("{keyword}{suffix}");
-                }
-                let own = args.len().saturating_sub(args.len().min(d.arity));
-                let prefix = match d.container {
-                    Some(c) => format!("{}.", Ty::named(c, &args[..own]).display()),
-                    None => String::new(),
-                };
-                if d.arity == 0 { format!("{prefix}{}{suffix}", d.name) } else { format!("{prefix}{}<{}>{suffix}", d.name, list(&args[own..])) }
             }
+            if let Some(keyword) = d.special.keyword() {
+                return format!("{keyword}{suffix}");
+            }
+            let own = args.len().saturating_sub(args.len().min(d.arity));
+            let prefix = match d.container {
+                Some(c) => format!("{}.", display_kind(TyKind::Named(c, &args[..own]), Ann::Oblivious)),
+                None => String::new(),
+            };
+            if d.arity == 0 { format!("{prefix}{}{suffix}", d.name) } else { format!("{prefix}{}<{}>{suffix}", d.name, list(&args[own..])) }
         }
     }
 }
 
-/// Leaks a slice; empty slices are free.
-pub fn leak<T: Clone>(items: &[T]) -> &'static [T] {
-    if items.is_empty() { &[] } else { Box::leak(items.to_vec().into_boxed_slice()) }
+/// Copies a slice into the arena; empty slices are free.
+pub fn alloc_slice<'a, T: Clone>(arena: &'a Bump, items: &[T]) -> &'a [T] {
+    if items.is_empty() { &[] } else { arena.alloc_slice_clone(items) }
 }

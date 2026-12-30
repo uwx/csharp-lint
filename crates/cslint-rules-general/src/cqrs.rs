@@ -6,7 +6,7 @@ use cslint_lint::syntax::{Kind, Node};
 use cslint_lint::{Check, Ctx, Safety};
 use cslint_rules_base::edits::without_attribute;
 use rustc_hash::FxHashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const MEMBERS: &[Kind] = &[Kind::MethodDeclaration, Kind::PropertyDeclaration, Kind::ConstructorDeclaration];
 const CALLS: &[Kind] = &[Kind::InvocationExpression, Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression];
@@ -86,7 +86,7 @@ fn cqrs_namespace(name: &str) -> bool {
     name == "JetBrains.Annotations" || name.starts_with("Cqrs")
 }
 
-fn attr_kind(a: &Attr) -> Option<CqrsKind> {
+fn attr_kind<'a>(a: &Attr<'a>) -> Option<CqrsKind> {
     let d = a.ty.def()?;
     if !cqrs_namespace(d.namespace) {
         return None;
@@ -101,7 +101,7 @@ fn attr_kind(a: &Attr) -> Option<CqrsKind> {
     }
 }
 
-fn attr_excluded(a: &Attr) -> bool {
+fn attr_excluded<'a>(a: &Attr<'a>) -> bool {
     let Some(d) = a.ty.def() else { return false };
     if !cqrs_namespace(d.namespace) {
         return false;
@@ -129,9 +129,9 @@ fn push_unique(out: &mut Vec<CqrsKind>, kind: CqrsKind) {
     }
 }
 
-struct Entity {
+struct Entity<'a> {
     excluded: bool,
-    attrs: Vec<(&'static Attr, CqrsKind)>,
+    attrs: Vec<(&'a Attr<'a>, CqrsKind)>,
     attr_conflict: bool,
     name_kind: Option<CqrsKind>,
     iface_kinds: Vec<CqrsKind>,
@@ -140,7 +140,7 @@ struct Entity {
     has_signal: bool,
 }
 
-fn resolve(mut e: Entity) -> Entity {
+fn resolve<'a>(mut e: Entity<'a>) -> Entity<'a> {
     let mut kinds: Vec<CqrsKind> = Vec::new();
     for (_, k) in &e.attrs {
         push_unique(&mut kinds, *k);
@@ -165,10 +165,10 @@ fn resolve(mut e: Entity) -> Entity {
     e
 }
 
-fn classify_type(project: &'static Project, t: TypeRef) -> Entity {
+fn classify_type<'a>(project: &Project<'a>, t: TypeRef<'a>) -> Entity<'a> {
     let attrs = t.attributes();
     let excluded = attrs.iter().any(attr_excluded);
-    let cqrs_attrs: Vec<(&'static Attr, CqrsKind)> = attrs.iter().filter_map(|a| attr_kind(a).map(|k| (a, k))).collect();
+    let cqrs_attrs: Vec<(&'a Attr<'a>, CqrsKind)> = attrs.iter().filter_map(|a| attr_kind(a).map(|k| (a, k))).collect();
     let mut iface_kinds = Vec::new();
     for i in project.all_interfaces(t.self_ty()) {
         let Some(d) = i.def() else { continue };
@@ -196,14 +196,14 @@ fn classify_type(project: &'static Project, t: TypeRef) -> Entity {
     })
 }
 
-fn type_excluded(project: &'static Project, t: TypeRef) -> bool {
+fn type_excluded<'a>(project: &Project<'a>, t: TypeRef<'a>) -> bool {
     t.attributes().iter().any(attr_excluded) || classify_type(project, t).excluded
 }
 
-fn classify_member_own(project: &'static Project, m: MemberRef) -> Entity {
+fn classify_member_own<'a>(project: &Project<'a>, m: MemberRef<'a>) -> Entity<'a> {
     let attrs = m.attributes();
     let excluded = attrs.iter().any(attr_excluded);
-    let cqrs_attrs: Vec<(&'static Attr, CqrsKind)> = attrs.iter().filter_map(|a| attr_kind(a).map(|k| (a, k))).collect();
+    let cqrs_attrs: Vec<(&'a Attr<'a>, CqrsKind)> = attrs.iter().filter_map(|a| attr_kind(a).map(|k| (a, k))).collect();
     let mut iface_kinds = Vec::new();
     for found in project.implemented(m) {
         if let Some(d) = found.owner.def() {
@@ -246,12 +246,12 @@ fn classify_member_own(project: &'static Project, m: MemberRef) -> Entity {
     })
 }
 
-fn member_excluded(project: &'static Project, m: MemberRef) -> bool {
+fn member_excluded<'a>(project: &Project<'a>, m: MemberRef<'a>) -> bool {
     m.attributes().iter().any(attr_excluded) || type_excluded(project, m.container)
 }
 
 /// The CQRS entity a member belongs to, including its containing type.
-fn member_kind(project: &'static Project, m: MemberRef) -> Option<CqrsKind> {
+fn member_kind<'a>(project: &Project<'a>, m: MemberRef<'a>) -> Option<CqrsKind> {
     if member_excluded(project, m) {
         return None;
     }
@@ -270,7 +270,7 @@ fn member_kind(project: &'static Project, m: MemberRef) -> Option<CqrsKind> {
 }
 
 /// Context of code written inside a member.
-fn member_context(project: &'static Project, m: MemberRef) -> Option<Context> {
+fn member_context<'a>(project: &Project<'a>, m: MemberRef<'a>) -> Option<Context> {
     if member_excluded(project, m) {
         return None;
     }
@@ -288,19 +288,19 @@ fn member_context(project: &'static Project, m: MemberRef) -> Option<Context> {
     if container.excluded || container.mismatch || container.attr_conflict { None } else { container.kind.map(CqrsKind::context) }
 }
 
-fn type_context(project: &'static Project, t: TypeRef) -> Option<Context> {
+fn type_context<'a>(project: &Project<'a>, t: TypeRef<'a>) -> Option<Context> {
     let e = classify_type(project, t);
     if e.excluded || e.mismatch || e.attr_conflict { None } else { e.kind.map(CqrsKind::context) }
 }
 
-fn node_context(project: &'static Project, model: &Model, node: Node) -> Option<Context> {
+fn node_context<'a>(project: &Project<'a>, model: &Model<'a>, node: Node<'a>) -> Option<Context> {
     if let Some(m) = model.enclosing_member(node).or_else(|| node.ancestors().find_map(|a| model.member_at(a))) {
         return member_context(project, m);
     }
     model.enclosing_type(node).and_then(|t| type_context(project, t))
 }
 
-fn is_shared_member(project: &'static Project, m: MemberRef) -> bool {
+fn is_shared_member<'a>(project: &Project<'a>, m: MemberRef<'a>) -> bool {
     if !m.container.is_source() || member_excluded(project, m) {
         return false;
     }
@@ -312,7 +312,7 @@ fn is_shared_member(project: &'static Project, m: MemberRef) -> bool {
     !container.excluded && !container.attr_conflict && !container.mismatch && !container.has_signal && container.kind.is_none()
 }
 
-fn callee_member(model: &Model, node: Node) -> Option<MemberRef> {
+fn callee_member<'a>(model: &Model<'a>, node: Node<'a>) -> Option<MemberRef<'a>> {
     match node.kind() {
         Kind::InvocationExpression => model.call(node),
         Kind::ObjectCreationExpression | Kind::ImplicitObjectCreationExpression => model.call(node).or_else(|| {
@@ -323,24 +323,29 @@ fn callee_member(model: &Model, node: Node) -> Option<MemberRef> {
     }
 }
 
-fn creation_ty(model: &Model, node: Node) -> cslint_lint::semantic::ty::Ty {
+fn creation_ty<'a>(model: &Model<'a>, node: Node<'a>) -> cslint_lint::semantic::ty::Ty<'a> {
     let ty = model.ty(node).strip_nullable();
     if ty.is_error() { model.converted(node).strip_nullable() } else { ty }
 }
 
 struct CallMap {
-    bits: FxHashMap<MemberRef, u8>,
+    bits: FxHashMap<usize, u8>,
 }
 
-static CALL_MAPS: OnceLock<Mutex<FxHashMap<usize, &'static CallMap>>> = OnceLock::new();
-static HAS_CQRS: OnceLock<Mutex<FxHashMap<usize, bool>>> = OnceLock::new();
+type CacheKey = (u64, usize);
+static CALL_MAPS: OnceLock<Mutex<FxHashMap<CacheKey, Arc<CallMap>>>> = OnceLock::new();
+static HAS_CQRS: OnceLock<Mutex<FxHashMap<CacheKey, bool>>> = OnceLock::new();
 
-fn project_key(project: &'static Project) -> usize {
+fn project_key<'a>(project: &Project<'a>) -> usize {
     std::ptr::from_ref(project).addr()
 }
 
-fn has_cqrs(ctx: &Ctx) -> bool {
-    let key = project_key(ctx.project);
+fn member_key(m: MemberRef<'_>) -> usize {
+    std::ptr::from_ref(m).addr()
+}
+
+fn has_cqrs<'a>(ctx: &Ctx<'a, '_>) -> bool {
+    let key = (ctx.run, project_key(ctx.project));
     let cache = HAS_CQRS.get_or_init(|| Mutex::new(FxHashMap::default()));
     if let Some(v) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return *v;
@@ -353,12 +358,14 @@ fn has_cqrs(ctx: &Ctx) -> bool {
                 || t.interfaces().iter().any(|i| i.def().is_some_and(|d| name_kind(d.name).is_some() || d.attributes().iter().any(|a| attr_kind(a).is_some())))
         })
     });
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, found);
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(run, _), _| *run == ctx.run);
+    cache.insert(key, found);
     found
 }
 
-fn build_call_map(project: &'static Project) -> &'static CallMap {
-    let mut bits: FxHashMap<MemberRef, u8> = FxHashMap::default();
+fn build_call_map<'a>(project: &'a Project<'a>) -> CallMap {
+    let mut bits: FxHashMap<usize, u8> = FxHashMap::default();
     for file in &project.files {
         let model = bind(project, file);
         for node in file.root().walk() {
@@ -370,29 +377,30 @@ fn build_call_map(project: &'static Project) -> &'static CallMap {
             if !m.container.is_source() {
                 continue;
             }
-            *bits.entry(m).or_default() |= context.bit();
+            *bits.entry(member_key(m)).or_default() |= context.bit();
         }
     }
-    Box::leak(Box::new(CallMap { bits }))
+    CallMap { bits }
 }
 
-fn call_map(ctx: &Ctx) -> &'static CallMap {
-    let key = project_key(ctx.project);
+fn call_map(ctx: &Ctx<'_, '_>) -> Arc<CallMap> {
+    let key = (ctx.run, project_key(ctx.project));
     let cache = CALL_MAPS.get_or_init(|| Mutex::new(FxHashMap::default()));
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(map) = guard.get(&key) {
-        return map;
+    if let Some(map) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Arc::clone(map);
     }
-    let map = build_call_map(ctx.project);
-    guard.insert(key, map);
+    let map = Arc::new(build_call_map(ctx.project));
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(run, _), _| *run == ctx.run);
+    cache.insert(key, Arc::clone(&map));
     map
 }
 
-fn attr_in_node(a: &Attr, node: Node) -> bool {
+fn attr_in_node<'a>(a: &Attr<'a>, node: Node<'a>) -> bool {
     a.decl.is_some_and(|d| std::ptr::eq(d.file(), node.file()) && d.start() >= node.start() && d.end() <= node.end())
 }
 
-fn declarations(ctx: &mut Ctx, node: Node) {
+fn declarations<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let is_type = node.kind().is_type_declaration();
     let entity = if is_type {
         let Some(t) = ctx.model.type_at(node) else { return };
@@ -411,7 +419,7 @@ fn declarations(ctx: &mut Ctx, node: Node) {
     if entity.excluded {
         return;
     }
-    let source_attrs: Vec<(&'static Attr, CqrsKind)> = entity.attrs.iter().copied().filter(|(a, _)| attr_in_node(a, node)).collect();
+    let source_attrs: Vec<(&'a Attr<'a>, CqrsKind)> = entity.attrs.iter().copied().filter(|(a, _)| attr_in_node(a, node)).collect();
     let name_node = node.name().unwrap_or(node);
 
     if entity.attr_conflict && !source_attrs.is_empty() {
@@ -456,7 +464,7 @@ fn declarations(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn declaration_calls(ctx: &mut Ctx, node: Node) {
+fn declaration_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !has_cqrs(ctx) {
         return;
     }
@@ -469,12 +477,12 @@ fn declaration_calls(ctx: &mut Ctx, node: Node) {
     let kind = member_kind(ctx.project, m);
     if let Some(k) = kind {
         let map = call_map(ctx);
-        let mut bits = map.bits.get(&m).copied().unwrap_or(0);
+        let mut bits = map.bits.get(&member_key(m)).copied().unwrap_or(0);
         for found in ctx.project.implemented(m) {
-            bits |= map.bits.get(&found.member).copied().unwrap_or(0);
+            bits |= map.bits.get(&member_key(found.member)).copied().unwrap_or(0);
         }
         if let Some(found) = ctx.project.overridden(m) {
-            bits |= map.bits.get(&found.member).copied().unwrap_or(0);
+            bits |= map.bits.get(&member_key(found.member)).copied().unwrap_or(0);
         }
         let context = k.context();
         if context == Context::Query && bits & Context::Command.bit() != 0 && ctx.enabled("QueryInvasionDeclaration.Global") {
@@ -489,7 +497,7 @@ fn declaration_calls(ctx: &mut Ctx, node: Node) {
         && is_shared_member(ctx.project, m)
         && ctx.enabled("BothContextCallDeclaration.Global")
     {
-        let bits = call_map(ctx).bits.get(&m).copied().unwrap_or(0);
+        let bits = call_map(ctx).bits.get(&member_key(m)).copied().unwrap_or(0);
         if bits == 3 {
             let message = format!("`{member_name}` is called from both CQRS contexts");
             ctx.report("BothContextCallDeclaration.Global", name_node, message);
@@ -497,7 +505,7 @@ fn declaration_calls(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn report_invasion_usage(ctx: &mut Ctx, at: Node, caller: Context, callee: CqrsKind, name: &str) {
+fn report_invasion_usage<'a>(ctx: &mut Ctx<'a, '_>, at: Node<'a>, caller: Context, callee: CqrsKind, name: &str) {
     let callee_context = callee.context();
     if caller == callee_context {
         return;
@@ -515,7 +523,7 @@ fn report_invasion_usage(ctx: &mut Ctx, at: Node, caller: Context, callee: CqrsK
     ctx.report(rule, at, message);
 }
 
-fn call_usages(ctx: &mut Ctx, node: Node) {
+fn call_usages<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !has_cqrs(ctx) {
         return;
     }
@@ -529,7 +537,7 @@ fn call_usages(ctx: &mut Ctx, node: Node) {
             if let Some(k) = member_kind(ctx.project, m) {
                 report_invasion_usage(ctx, node, caller, k, m.name);
             } else if is_shared_member(ctx.project, m) && ctx.enabled("BothContextCallUsage.Global") {
-                let bits = call_map(ctx).bits.get(&m).copied().unwrap_or(0);
+                let bits = call_map(ctx).bits.get(&member_key(m)).copied().unwrap_or(0);
                 if bits == 3 {
                     let message = format!("`{}` is called from both CQRS contexts", m.name);
                     ctx.report("BothContextCallUsage.Global", node, message);
@@ -550,7 +558,7 @@ fn call_usages(ctx: &mut Ctx, node: Node) {
                 if !m.container.is_source() {
                     return;
                 }
-                let bits = call_map(ctx).bits.get(&m).copied().unwrap_or(0);
+                let bits = call_map(ctx).bits.get(&member_key(m)).copied().unwrap_or(0);
                 if bits == 3 {
                     ctx.report("BothContextCallUsage.Global", node, "`.ctor` is called from both CQRS contexts");
                 }

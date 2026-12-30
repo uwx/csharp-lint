@@ -4,38 +4,38 @@ use std::ops::Range;
 
 /// A cheap handle to a syntax node or token.
 #[derive(Clone, Copy)]
-pub struct Node {
-    file: &'static SourceFile,
+pub struct Node<'a> {
+    file: &'a SourceFile,
     id: u32,
 }
 
-impl PartialEq for Node {
+impl PartialEq for Node<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id && std::ptr::eq(self.file, other.file)
     }
 }
-impl Eq for Node {}
-impl Hash for Node {
+impl Eq for Node<'_> {}
+impl Hash for Node<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.id.hash(state);
     }
 }
-impl std::fmt::Debug for Node {
+impl std::fmt::Debug for Node<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:?}#{} `{}`", self.kind(), self.id, self.text())
     }
 }
 
-impl Node {
-    pub(super) fn new(file: &'static SourceFile, id: u32) -> Self {
+impl<'a> Node<'a> {
+    pub(super) fn new(file: &'a SourceFile, id: u32) -> Self {
         Self { file, id }
     }
 
-    fn data(self) -> &'static NodeData {
+    fn data(self) -> &'a NodeData {
         &self.file.nodes[self.id as usize]
     }
 
-    pub fn file(self) -> &'static SourceFile {
+    pub fn file(self) -> &'a SourceFile {
         self.file
     }
 
@@ -81,11 +81,11 @@ impl Node {
         self.data().start..self.data().end
     }
 
-    pub fn text(self) -> &'static str {
+    pub fn text(self) -> &'a str {
         self.file.text.get(self.start() as usize..self.end() as usize).unwrap_or("")
     }
 
-    pub fn parent(self) -> Option<Node> {
+    pub fn parent(self) -> Option<Node<'a>> {
         (self.id != 0).then(|| Self::new(self.file, self.data().parent))
     }
 
@@ -94,25 +94,25 @@ impl Node {
     }
 
     /// All children, tokens included.
-    pub fn children(self) -> Children {
+    pub fn children(self) -> Children<'a> {
         Children { file: self.file, next: self.id + 1, end: self.data().subtree_end }
     }
 
     /// Named children (tokens such as punctuation and keywords are skipped).
-    pub fn named(self) -> impl Iterator<Item = Node> {
+    pub fn named(self) -> impl Iterator<Item = Node<'a>> {
         self.children().filter(|n| n.is_named())
     }
 
-    pub fn child(self, field: Field) -> Option<Node> {
+    pub fn child(self, field: Field) -> Option<Node<'a>> {
         self.children().find(|n| n.field() == field)
     }
 
     /// First direct child of the given kind.
-    pub fn find(self, kind: Kind) -> Option<Node> {
+    pub fn find(self, kind: Kind) -> Option<Node<'a>> {
         self.children().find(|n| n.kind() == kind)
     }
 
-    pub fn find_all(self, kind: Kind) -> impl Iterator<Item = Node> {
+    pub fn find_all(self, kind: Kind) -> impl Iterator<Item = Node<'a>> {
         self.children().filter(move |n| n.kind() == kind)
     }
 
@@ -120,23 +120,23 @@ impl Node {
         self.find(kind).is_some()
     }
 
-    pub fn first_named(self) -> Option<Node> {
+    pub fn first_named(self) -> Option<Node<'a>> {
         self.named().next()
     }
 
-    pub fn last_named(self) -> Option<Node> {
+    pub fn last_named(self) -> Option<Node<'a>> {
         self.named().last()
     }
 
-    pub fn nth_named(self, index: usize) -> Option<Node> {
+    pub fn nth_named(self, index: usize) -> Option<Node<'a>> {
         self.named().nth(index)
     }
 
-    pub fn first_child(self) -> Option<Node> {
+    pub fn first_child(self) -> Option<Node<'a>> {
         self.children().next()
     }
 
-    pub fn last_child(self) -> Option<Node> {
+    pub fn last_child(self) -> Option<Node<'a>> {
         self.children().last()
     }
 
@@ -144,52 +144,52 @@ impl Node {
         self.data().subtree_end == self.id + 1
     }
 
-    pub fn next_sibling(self) -> Option<Node> {
+    pub fn next_sibling(self) -> Option<Node<'a>> {
         let parent = self.parent()?;
         let next = self.data().subtree_end;
         (next < parent.data().subtree_end).then(|| Self::new(self.file, next))
     }
 
-    pub fn prev_sibling(self) -> Option<Node> {
+    pub fn prev_sibling(self) -> Option<Node<'a>> {
         self.parent()?.children().take_while(|n| n.id < self.id).last()
     }
 
-    pub fn next_named(self) -> Option<Node> {
+    pub fn next_named(self) -> Option<Node<'a>> {
         std::iter::successors(self.next_sibling(), |n| n.next_sibling()).find(|n| n.is_named())
     }
 
-    pub fn prev_named(self) -> Option<Node> {
+    pub fn prev_named(self) -> Option<Node<'a>> {
         self.parent()?.named().take_while(|n| n.id < self.id).last()
     }
 
     /// Ancestors from the parent to the compilation unit.
-    pub fn ancestors(self) -> impl Iterator<Item = Node> {
+    pub fn ancestors(self) -> impl Iterator<Item = Node<'a>> {
         std::iter::successors(self.parent(), |n| n.parent())
     }
 
-    pub fn ancestor(self, kind: Kind) -> Option<Node> {
+    pub fn ancestor(self, kind: Kind) -> Option<Node<'a>> {
         self.ancestors().find(|n| n.kind() == kind)
     }
 
-    pub fn ancestor_any(self, kinds: &[Kind]) -> Option<Node> {
+    pub fn ancestor_any(self, kinds: &[Kind]) -> Option<Node<'a>> {
         self.ancestors().find(|n| kinds.contains(&n.kind()))
     }
 
     /// Every node below this one in source order.
-    pub fn descendants(self) -> impl DoubleEndedIterator<Item = Node> + Clone {
+    pub fn descendants(self) -> impl DoubleEndedIterator<Item = Node<'a>> + Clone {
         let file = self.file;
         (self.id + 1..self.data().subtree_end).map(move |id| Self::new(file, id))
     }
 
     /// This node followed by its descendants.
-    pub fn walk(self) -> impl DoubleEndedIterator<Item = Node> + Clone {
+    pub fn walk(self) -> impl DoubleEndedIterator<Item = Node<'a>> + Clone {
         let file = self.file;
         (self.id..self.data().subtree_end).map(move |id| Self::new(file, id))
     }
 
     /// Descendants that belong to the same function: nested lambdas, local functions and type
     /// declarations are reported but not entered.
-    pub fn walk_same_function(self) -> SameFunction {
+    pub fn walk_same_function(self) -> SameFunction<'a> {
         SameFunction { file: self.file, next: self.id + 1, end: self.data().subtree_end }
     }
 
@@ -201,25 +201,25 @@ impl Node {
         self.data().subtree_end
     }
 
-    pub fn leaves(self) -> impl Iterator<Item = Node> {
+    pub fn leaves(self) -> impl Iterator<Item = Node<'a>> {
         self.walk().filter(|n| n.is_leaf() && n.start() < n.end())
     }
 
-    pub fn first_leaf(self) -> Node {
+    pub fn first_leaf(self) -> Node<'a> {
         self.leaves().next().unwrap_or(self)
     }
 
-    pub fn last_leaf(self) -> Node {
+    pub fn last_leaf(self) -> Node<'a> {
         self.descendants().rev().find(|n| n.is_leaf() && n.start() < n.end()).unwrap_or(self)
     }
 
     /// The token before this node in the file.
-    pub fn prev_leaf(self) -> Option<Node> {
+    pub fn prev_leaf(self) -> Option<Node<'a>> {
         (0..self.id).rev().map(|id| Self::new(self.file, id)).find(|n| n.is_leaf() && n.start() < n.end())
     }
 
     /// The token after this node in the file.
-    pub fn next_leaf(self) -> Option<Node> {
+    pub fn next_leaf(self) -> Option<Node<'a>> {
         (self.data().subtree_end..self.file.nodes.len() as u32).map(|id| Self::new(self.file, id)).find(|n| n.is_leaf() && n.start() < n.end())
     }
 
@@ -245,7 +245,7 @@ impl Node {
     }
 
     /// Strips redundant parentheses.
-    pub fn unparen(self) -> Node {
+    pub fn unparen(self) -> Node<'a> {
         let mut node = self;
         while node.kind() == Kind::ParenthesizedExpression {
             match node.child(Field::Expression) {
@@ -257,7 +257,7 @@ impl Node {
     }
 
     /// The outermost parenthesized expression that only wraps this node.
-    pub fn outer_paren(self) -> Node {
+    pub fn outer_paren(self) -> Node<'a> {
         let mut node = self;
         while let Some(p) = node.parent().filter(|p| p.is(Kind::ParenthesizedExpression)) {
             node = p;
@@ -266,51 +266,51 @@ impl Node {
     }
 
     /// The operator token of a binary, assignment or unary expression.
-    pub fn operator(self) -> Option<Node> {
+    pub fn operator(self) -> Option<Node<'a>> {
         self.child(Field::Operator)
     }
 
-    pub fn op(self) -> &'static str {
+    pub fn op(self) -> &'a str {
         self.operator().map_or("", Node::text)
     }
 
-    pub fn left(self) -> Option<Node> {
+    pub fn left(self) -> Option<Node<'a>> {
         self.child(Field::Left)
     }
 
-    pub fn right(self) -> Option<Node> {
+    pub fn right(self) -> Option<Node<'a>> {
         self.child(Field::Right)
     }
 
     /// Declared name of a declaration-like node.
-    pub fn name(self) -> Option<Node> {
+    pub fn name(self) -> Option<Node<'a>> {
         self.child(Field::Name)
     }
 
     /// The operand of a wrapper such as a cast, `return`, argument, `await` or arrow clause.
-    pub fn expr(self) -> Option<Node> {
+    pub fn expr(self) -> Option<Node<'a>> {
         self.child(Field::Expression)
     }
 
-    pub fn ty(self) -> Option<Node> {
+    pub fn ty(self) -> Option<Node<'a>> {
         self.child(Field::Type)
     }
 
-    pub fn condition(self) -> Option<Node> {
+    pub fn condition(self) -> Option<Node<'a>> {
         self.child(Field::Condition)
     }
 
     /// Arguments of an invocation, creation, element access or attribute.
-    pub fn args(self) -> impl Iterator<Item = Node> {
+    pub fn args(self) -> impl Iterator<Item = Node<'a>> {
         self.child(Field::Arguments).into_iter().flat_map(|a| a.named().filter(|n| matches!(n.kind(), Kind::Argument | Kind::AttributeArgument)))
     }
 
     /// Parameters of a declaration or lambda.
-    pub fn params(self) -> impl Iterator<Item = Node> {
+    pub fn params(self) -> impl Iterator<Item = Node<'a>> {
         self.child(Field::Parameters).into_iter().flat_map(|p| p.walk().take(1).filter(|p| p.is(Kind::Parameter)).chain(p.find_all(Kind::Parameter)))
     }
 
-    pub fn body(self) -> Option<Node> {
+    pub fn body(self) -> Option<Node<'a>> {
         self.child(Field::Body)
     }
 
@@ -318,20 +318,20 @@ impl Node {
         self.modifiers().any(|m| m.text() == modifier)
     }
 
-    pub fn modifiers(self) -> impl Iterator<Item = Node> {
+    pub fn modifiers(self) -> impl Iterator<Item = Node<'a>> {
         self.find_all(Kind::Modifier)
     }
 }
 
-pub struct Children {
-    file: &'static SourceFile,
+pub struct Children<'a> {
+    file: &'a SourceFile,
     next: u32,
     end: u32,
 }
 
-impl Iterator for Children {
-    type Item = Node;
-    fn next(&mut self) -> Option<Node> {
+impl<'a> Iterator for Children<'a> {
+    type Item = Node<'a>;
+    fn next(&mut self) -> Option<Node<'a>> {
         if self.next >= self.end {
             return None;
         }
@@ -341,15 +341,15 @@ impl Iterator for Children {
     }
 }
 
-pub struct SameFunction {
-    file: &'static SourceFile,
+pub struct SameFunction<'a> {
+    file: &'a SourceFile,
     next: u32,
     end: u32,
 }
 
-impl Iterator for SameFunction {
-    type Item = Node;
-    fn next(&mut self) -> Option<Node> {
+impl<'a> Iterator for SameFunction<'a> {
+    type Item = Node<'a>;
+    fn next(&mut self) -> Option<Node<'a>> {
         if self.next >= self.end {
             return None;
         }

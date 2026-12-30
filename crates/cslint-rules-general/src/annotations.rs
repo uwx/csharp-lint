@@ -31,12 +31,12 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["RedundantScopedParameterModifier"], kinds: &[Kind::Parameter], run: scoped_out },
 ];
 
-fn is_annotation(a: &Attr, name: &str) -> bool {
+fn is_annotation<'a>(a: &Attr<'a>, name: &str) -> bool {
     a.ty.def().is_some_and(|d| d.namespace == "JetBrains.Annotations" && d.name == name)
 }
 
 /// Closed ranges a value is promised to stay in; empty without a promise.
-pub fn promised_ranges(attributes: &[Attr]) -> Vec<(i128, i128)> {
+pub fn promised_ranges<'a>(attributes: &[Attr<'a>]) -> Vec<(i128, i128)> {
     let mut out = Vec::new();
     for a in attributes {
         if is_annotation(a, "NonNegativeValueAttribute") {
@@ -51,7 +51,7 @@ pub fn promised_ranges(attributes: &[Attr]) -> Vec<(i128, i128)> {
     out
 }
 
-fn equality(ctx: &mut Ctx, node: Node) {
+fn equality<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !matches!(node.op(), "==" | "!=") {
         return;
     }
@@ -61,7 +61,7 @@ fn equality(ctx: &mut Ctx, node: Node) {
     }
     for e in [l, r] {
         let ty = ctx.model.ty(e);
-        let marked = |t: Ty| t.def().is_some_and(|d| d.attributes().iter().any(|a| is_annotation(a, "CannotApplyEqualityOperatorAttribute")));
+        let marked = |t: Ty<'a>| t.def().is_some_and(|d| d.attributes().iter().any(|a| is_annotation(a, "CannotApplyEqualityOperatorAttribute")));
         if !ty.is_type_param() && (ctx.project.base_chain(ty).any(marked) || ctx.project.all_interfaces(ty).into_iter().any(marked)) {
             let (negate, call) = if node.op() == "!=" { ("!", "object.Equals") } else { ("", "object.Equals") };
             let edits = vec![cslint_lint::replace(node, format!("{negate}{call}({}, {})", l.text(), r.text()))];
@@ -71,7 +71,7 @@ fn equality(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_container(ctx: &Ctx, ty: Ty) -> bool {
+fn is_container<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> bool {
     ty.element().is_some()
         || ty.is_type_param()
         || ty.is_named("System.Threading.Tasks", "Task", 1)
@@ -81,8 +81,8 @@ fn is_container(ctx: &Ctx, ty: Ty) -> bool {
         || ctx.project.implements(ty, "System.Collections", "IEnumerable", 0).is_some()
 }
 
-fn meaningless(ctx: &mut Ctx, node: Node) {
-    let ty = node.name().map_or_else(Ty::error, |n| ctx.model.ty(n));
+fn meaningless<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let ty = node.name().map_or_else(|| Ty::error(ctx.project.world), |n| ctx.model.ty(n));
     let Some(name) = ty.def().filter(|d| d.namespace == "JetBrains.Annotations").map(|d| d.name) else { return };
     let Some(owner) = node.parent().and_then(Node::parent) else { return };
     let written = if owner.is(Kind::FieldDeclaration) { owner.find(Kind::VariableDeclaration).and_then(Node::ty) } else { owner.ty() };
@@ -110,7 +110,7 @@ fn meaningless(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn required_base(ctx: &mut Ctx, node: Node) {
+fn required_base<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -177,17 +177,17 @@ fn required_base(ctx: &mut Ctx, node: Node) {
 }
 
 /// No class can derive from two unrelated classes.
-fn conflicting_bases(ctx: &mut Ctx, node: Node) {
+fn conflicting_bases<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node).filter(|t| t.decls.get().and_then(|d| d.first()) == Some(&node)) else { return };
-    let required = |a: &Attr| match a.args.first() {
+    let required = |a: &Attr<'a>| match a.args.first() {
         Some(AttrValue::Type(base)) if is_annotation(a, "BaseTypeRequiredAttribute") => Some(*base),
         _ => None,
     };
-    let clash = |ctx: &Ctx, a: Ty, b: Ty| {
-        let class = |t: Ty| t.def().is_some_and(|d| d.is_class());
+    let clash = |ctx: &Ctx<'a, '_>, a: Ty<'a>, b: Ty<'a>| {
+        let class = |t: Ty<'a>| t.def().is_some_and(|d| d.is_class());
         class(a) && class(b) && !ctx.project.implicit_reference(a, b) && !ctx.project.implicit_reference(b, a)
     };
-    let direct: Vec<(Node, Ty)> = t.attributes().iter().filter_map(|a| Some((a.decl?, required(a)?))).collect();
+    let direct: Vec<(Node<'a>, Ty<'a>)> = t.attributes().iter().filter_map(|a| Some((a.decl?, required(a)?))).collect();
     for (at, base) in &direct {
         if base.def().is_some_and(|d| d.is_value_type()) {
             ctx.report("UnsupportedRequiredBaseType", *at, format!("Nothing can derive from `{}`", base.display()));
@@ -196,7 +196,7 @@ fn conflicting_bases(ctx: &mut Ctx, node: Node) {
             ctx.report("RequiredBaseTypesDirectConflict", *at, format!("No type can derive from `{}` and `{}`", base.display(), other.display()));
         }
     }
-    let inherited: Vec<(Node, Ty)> = t
+    let inherited: Vec<(Node<'a>, Ty<'a>)> = t
         .attributes()
         .iter()
         .filter_map(|a| Some((a.decl?, a.ty.def()?)))
@@ -210,8 +210,8 @@ fn conflicting_bases(ctx: &mut Ctx, node: Node) {
 }
 
 /// The integers a pattern matches, when it is as simple as that.
-fn matched(ctx: &Ctx, p: Node) -> Option<(i128, i128)> {
-    let number = |n: Node| ctx.model.constant(n).and_then(Const::as_int);
+fn matched<'a>(ctx: &Ctx<'a, '_>, p: Node<'a>) -> Option<(i128, i128)> {
+    let number = |n: Node<'a>| ctx.model.constant(n).and_then(Const::as_int);
     match p.kind() {
         Kind::ConstantPattern => number(p.expr().or_else(|| p.first_named())?).map(|n| (n, n)),
         Kind::RelationalPattern => {
@@ -230,7 +230,7 @@ fn matched(ctx: &Ctx, p: Node) -> Option<(i128, i128)> {
     }
 }
 
-fn impossible_arms(ctx: &mut Ctx, node: Node) {
+fn impossible_arms<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(parameter) = node.expr().and_then(|e| ctx.model.local(e)).filter(|l| l.is_parameter()) else { return };
     let owner = ctx.model.enclosing_member(parameter.decl);
     let Some(param) = owner.and_then(|m| m.params.iter().find(|p| p.decl == Some(parameter.decl))) else { return };
@@ -280,7 +280,7 @@ fn without(ranges: &[(i128, i128)], low: i128, high: i128) -> Vec<(i128, i128)> 
     out
 }
 
-fn only_named(ctx: &mut Ctx, _: Node) {
+fn only_named<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let mut found = Vec::new();
     for l in ctx.model.locals() {
         if l.name == "_" || !is_captured_name_only(ctx, l) {
@@ -307,7 +307,7 @@ fn only_named(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn scoped_out(ctx: &mut Ctx, node: Node) {
+fn scoped_out<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if let Some(scoped) = node.modifiers().find(|m| m.text() == "scoped").filter(|_| node.has_modifier("out")) {
         let end = scoped.next_leaf().map_or(scoped.end(), Node::start);
         ctx.report_fix("RedundantScopedParameterModifier", scoped, "`out` parameters are always `scoped`", Safety::Safe, vec![delete(scoped.start()..end)]);

@@ -40,8 +40,8 @@ struct Rule {
 }
 
 /// A declared name.
-struct Entity {
-    at: Node,
+struct Entity<'a> {
+    at: Node<'a>,
     /// As in `applicable_kinds`.
     kind: &'static str,
     access: Access,
@@ -49,7 +49,7 @@ struct Entity {
     /// ReSharper's group, prefix and case when no configured rule applies.
     group: (&'static str, &'static str, Case),
     /// What it is, where renaming it is supported.
-    target: Sym,
+    target: Sym<'a>,
     /// The name is dictated by something else, by tool: ReSharper, SDK.
     fixed: (bool, bool),
 }
@@ -136,7 +136,7 @@ impl Style {
 }
 
 /// Configured rules, most specific first.
-fn configured(ctx: &Ctx) -> Vec<Rule> {
+fn configured<'a>(ctx: &Ctx<'a, '_>) -> Vec<Rule> {
     let get = |key: String| ctx.naming_option(&key);
     let list = |value: Option<&str>| -> Vec<String> {
         let items: Vec<String> = value.unwrap_or("*").split(',').map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty()).collect();
@@ -174,7 +174,7 @@ fn configured(ctx: &Ctx) -> Vec<Rule> {
 }
 
 impl Rule {
-    fn applies(&self, e: &Entity) -> bool {
+    fn applies<'a>(&self, e: &Entity<'a>) -> bool {
         let access = match e.access {
             Access::ProtectedAndInternal => "private_protected",
             Access::ProtectedInternal => "protected_internal",
@@ -188,7 +188,7 @@ impl Rule {
     }
 }
 
-fn names(ctx: &mut Ctx, _: Node) {
+fn names<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let rules = configured(ctx);
     // The SDK's defaults: interfaces start with `I`, types and members other than fields with a capital.
     let style = |prefix: &str| Style { prefix: prefix.into(), suffix: String::new(), separator: String::new(), case: Case::Pascal };
@@ -242,17 +242,17 @@ fn names(ctx: &mut Ctx, _: Node) {
 }
 
 /// What renaming needs to know about a file.
-struct Renames {
-    names: FxHashMap<&'static str, Vec<Node>>,
+struct Renames<'a> {
+    names: FxHashMap<&'a str, Vec<Node<'a>>>,
     /// New names given out already, and where.
-    given: FxHashMap<(String, Node), Node>,
+    given: FxHashMap<(String, Node<'a>), Node<'a>>,
     /// Words of text that no identifier stands for: strings, documentation, inactive code.
-    mentioned: FxHashSet<&'static str>,
+    mentioned: FxHashSet<&'a str>,
 }
 
-impl Renames {
-    fn of(ctx: &Ctx) -> Renames {
-        let mut names: FxHashMap<&'static str, Vec<Node>> = FxHashMap::default();
+impl<'a> Renames<'a> {
+    fn of(ctx: &Ctx<'a, '_>) -> Renames<'a> {
+        let mut names: FxHashMap<&'a str, Vec<Node<'a>>> = FxHashMap::default();
         let mut mentioned = FxHashSet::default();
         let word = |c: char| !c.is_alphanumeric() && c != '_';
         for n in ctx.file.root().walk() {
@@ -278,12 +278,12 @@ impl Renames {
         Renames { names, given: FxHashMap::default(), mentioned }
     }
 
-    /// Renames something that only this file can use, everywhere it is used.
-    fn edits(&mut self, ctx: &Ctx, e: &Entity, wanted: &str) -> Vec<Edit> {
+    /// Renames<'a> something that only this file can use, everywhere it is used.
+    fn edits(&mut self, ctx: &Ctx<'a, '_>, e: &Entity<'a>, wanted: &str) -> Vec<Edit> {
         self.rename(ctx, e.at, e.target, wanted)
     }
 
-    fn rename(&mut self, ctx: &Ctx, at: Node, target: Sym, wanted: &str) -> Vec<Edit> {
+    fn rename(&mut self, ctx: &Ctx<'a, '_>, at: Node<'a>, target: Sym<'a>, wanted: &str) -> Vec<Edit> {
         const TAKEN: &[&str] =
             &["value", "field", "var", "async", "await", "yield", "record", "partial", "where", "dynamic", "nameof", "args", "file", "scoped"];
         let name = identifier(at);
@@ -316,10 +316,10 @@ impl Renames {
             Sym::Member(m) => {
                 let local = m.decl.is_some_and(|d| d.is(Kind::LocalFunctionStatement));
                 if !local {
-                    let others: Vec<MemberRef> = m.container.members().named(name).to_vec();
+                    let others: Vec<MemberRef<'a>> = m.container.members().named(name).to_vec();
                     group.extend(others.iter().map(|o| Sym::Member(o)));
                     // Attributes hint at code that looks for the name.
-                    let own = |o: &MemberRef| {
+                    let own = |o: &MemberRef<'a>| {
                         o.access == Access::Private
                             && o.explicit_interface.is_none()
                             && o.attributes().is_empty()
@@ -370,7 +370,7 @@ impl Renames {
 }
 
 /// What an identifier stands for, whether it declares or uses it.
-fn target(ctx: &Ctx, n: Node) -> Sym {
+fn target<'a>(ctx: &Ctx<'a, '_>, n: Node<'a>) -> Sym<'a> {
     let sym = ctx.model.sym(n);
     if sym.is_some() {
         return sym;
@@ -386,12 +386,12 @@ fn target(ctx: &Ctx, n: Node) -> Sym {
     ctx.model.member_at(p).filter(|_| p.name() == Some(n)).map_or(Sym::None, Sym::Member)
 }
 
-/// Renames a local or a private member that only this file can use.
-pub fn renamed(ctx: &Ctx, at: Node, target: Sym, wanted: &str) -> Vec<Edit> {
+/// Renames<'a> a local or a private member that only this file can use.
+pub fn renamed<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, target: Sym<'a>, wanted: &str) -> Vec<Edit> {
     Renames::of(ctx).rename(ctx, at, target, wanted)
 }
 
-fn entities(ctx: &Ctx) -> Vec<Entity> {
+fn entities<'a>(ctx: &Ctx<'a, '_>) -> Vec<Entity<'a>> {
     let mut out = Vec::new();
     for (node, t) in ctx.model.declared_types() {
         type_entities(ctx, node, t, &mut out);
@@ -435,7 +435,7 @@ fn entities(ctx: &Ctx) -> Vec<Entity> {
     out
 }
 
-fn type_parameters(owner: Node, out: &mut Vec<Entity>) {
+fn type_parameters<'a>(owner: Node<'a>, out: &mut Vec<Entity<'a>>) {
     for p in owner.named().filter(|n| n.is(Kind::TypeParameterList)).flat_map(|l| l.find_all(Kind::TypeParameter)) {
         if let Some(at) = p.name() {
             let group = ("Type parameters", "T", Case::Pascal);
@@ -444,7 +444,7 @@ fn type_parameters(owner: Node, out: &mut Vec<Entity>) {
     }
 }
 
-fn type_entities(ctx: &Ctx, node: Node, t: TypeRef, out: &mut Vec<Entity>) {
+fn type_entities<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, t: TypeRef<'a>, out: &mut Vec<Entity<'a>>) {
     let kind = match t.kind {
         TypeKind::Class => "class",
         TypeKind::Struct => "struct",
@@ -513,7 +513,7 @@ fn type_entities(ctx: &Ctx, node: Node, t: TypeRef, out: &mut Vec<Entity>) {
     }
 }
 
-fn field_group(m: MemberRef, private: bool) -> (&'static str, &'static str, Case) {
+fn field_group<'a>(m: MemberRef<'a>, private: bool) -> (&'static str, &'static str, Case) {
     let is = |f| m.flags.has(f);
     match (is(Flags::CONST), is(Flags::STATIC), is(Flags::READONLY), private) {
         (true, _, _, false) => ("Constant fields (not private)", "", Case::Pascal),

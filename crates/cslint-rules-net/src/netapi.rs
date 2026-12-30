@@ -31,28 +31,28 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1869"], kinds: &[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression], run: serializer_options },
 ];
 
-fn arguments(node: Node) -> Vec<Node> {
+fn arguments<'a>(node: Node<'a>) -> Vec<Node<'a>> {
     node.args().filter_map(Node::expr).collect()
 }
 
 /// The invoked name, `ToLower` in `s.ToLower()`.
-fn invoked(call: Node) -> Node {
+fn invoked<'a>(call: Node<'a>) -> Node<'a> {
     call.expr().and_then(|e| e.name().or(Some(e))).unwrap_or(call)
 }
 
-fn string(ctx: &Ctx, node: Node) -> Option<&'static str> {
+fn string<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<&'a str> {
     ctx.model.constant(node).and_then(Const::as_str)
 }
 
-fn is_static_member(ctx: &Ctx, node: Node, namespace: &str, ty: &str, name: &str) -> bool {
+fn is_static_member<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, namespace: &str, ty: &str, name: &str) -> bool {
     ctx.model.member(node).is_some_and(|m| m.is(namespace, ty, name))
 }
 
 /// Another overload of `m` that takes `extra` before or after the same parameters.
-fn overload_with(ctx: &Ctx, m: MemberRef, extra: impl Fn(Ty) -> bool) -> bool {
+fn overload_with<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>, extra: impl Fn(Ty<'a>) -> bool) -> bool {
     ctx.project.lookup(m.container.self_ty(), m.name).iter().any(|f| {
         let o = f.member;
-        let fits = |rest: &[cslint_lint::semantic::symbol::Param]| rest.iter().zip(m.params).all(|(a, b)| a.ty.same(b.ty));
+        let fits = |rest: &[cslint_lint::semantic::symbol::Param<'a>]| rest.iter().zip(m.params).all(|(a, b)| a.ty.same(b.ty));
         o.params.len() == m.params.len() + 1
             && o.is_static() == m.is_static()
             && (extra(o.params[m.params.len()].ty) && fits(&o.params[..m.params.len()]) || extra(o.params[0].ty) && fits(&o.params[1..]))
@@ -60,7 +60,7 @@ fn overload_with(ctx: &Ctx, m: MemberRef, extra: impl Fn(Ty) -> bool) -> bool {
 }
 
 /// `await call` or `await call.ConfigureAwait(false)`: nothing else sees whether this is a `Task` or a `ValueTask`.
-fn awaited(call: Node) -> bool {
+fn awaited<'a>(call: Node<'a>) -> bool {
     let whole = call.outer_paren();
     let Some(p) = whole.parent() else { return false };
     let configured = p.is(Kind::MemberAccessExpression) && p.name().is_some_and(|n| n.text() == "ConfigureAwait");
@@ -68,7 +68,7 @@ fn awaited(call: Node) -> bool {
 }
 
 /// `stream.ReadAsync(buffer, offset, count, token)` as `stream.ReadAsync(buffer.AsMemory(offset, count), token)`.
-fn memory_overload(ctx: &Ctx, node: Node, args: &[Node]) -> Vec<cslint_lint::Edit> {
+fn memory_overload<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, args: &[Node<'a>]) -> Vec<cslint_lint::Edit> {
     let [buffer, offset, count, rest @ ..] = args else { return vec![] };
     let Some(list) = node.find(Kind::ArgumentList) else { return vec![] };
     let open = list.first_leaf();
@@ -84,7 +84,7 @@ fn memory_overload(ctx: &Ctx, node: Node, args: &[Node]) -> Vec<cslint_lint::Edi
 }
 
 /// `SHA256.Create().ComputeHash(data)` as `SHA256.HashData(data)`.
-fn hash_data(ctx: &Ctx, node: Node, receiver: Node, m: MemberRef, args: &[Node]) -> Vec<cslint_lint::Edit> {
+fn hash_data<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, receiver: Node<'a>, m: MemberRef<'a>, args: &[Node<'a>]) -> Vec<cslint_lint::Edit> {
     let Some(def) = ctx.model.ty(receiver).def() else { return vec![] };
     let Some(name) = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(|e| e.name()) else { return vec![] };
     if !ctx.project.has_type(&format!("{}.{}", def.namespace, def.name)) || args.len() > 1 || m.name != "ComputeHash" {
@@ -104,13 +104,13 @@ fn hash_data(ctx: &Ctx, node: Node, receiver: Node, m: MemberRef, args: &[Node])
     edits
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let args = arguments(node);
     let name = invoked(node);
     uri_arguments(ctx, node, m, name, &args);
     let receiver = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr);
-    let culture = |t: Ty| t.is_named("System.Globalization", "CultureInfo", 0);
+    let culture = |t: Ty<'a>| t.is_named("System.Globalization", "CultureInfo", 0);
     if overload_with(ctx, m, culture) && !args.iter().any(|a| culture(ctx.model.ty(*a))) && !matches!(m.name, "Format" | "Parse") {
         ctx.report("CA1304", node, format!("The result of `{}` depends on the current culture", m.name));
     }
@@ -192,7 +192,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
         // `BitConverter.ToString(x).Replace("-", "")`
         if m.name == "Replace" && args.len() == 2 && string(ctx, args[0]) == Some("-") && string(ctx, args[1]) == Some("") {
             if ctx.model.call(r).is_some_and(|c| c.is("System", "BitConverter", "ToString")) && ctx.project.has_type("System.Convert") {
-                let source: Vec<Node> = r.args().filter_map(Node::expr).collect();
+                let source: Vec<Node<'a>> = r.args().filter_map(Node::expr).collect();
                 let edits = if let [arg] = source[..] {
                     vec![replace(node, format!("{}.ToHexString({})", type_name(ctx, node, "System", "Convert"), arg.text()))]
                 } else {
@@ -210,7 +210,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
     }
     if m.is("System", "Buffer", "BlockCopy") {
         if let [source, _, _, _, count] = args[..] {
-            let bytes = |t: Ty| t.element().is_some_and(|e| matches!(e.special(), Special::Byte | Special::SByte | Special::Boolean));
+            let bytes = |t: Ty<'a>| t.element().is_some_and(|e| matches!(e.special(), Special::Byte | Special::SByte | Special::Boolean));
             let length = count.is(Kind::MemberAccessExpression) && count.name().is_some_and(|n| n.text() == "Length");
             if length && count.expr().is_some_and(|e| !bytes(ctx.model.ty(e))) && !bytes(ctx.model.ty(source)) {
                 ctx.report("CA2018", count, "`BlockCopy` counts bytes, not elements");
@@ -229,7 +229,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
 
 /// `StartsWith("a")`, which has a `char` overload.
 /// `'a'` for `"a"`.
-fn char_literal(text: Node) -> Option<String> {
+fn char_literal<'a>(text: Node<'a>) -> Option<String> {
     let inner = text.text().strip_prefix('"')?.strip_suffix('"').filter(|t| text.is(Kind::StringLiteral) && !t.starts_with('"'))?;
     Some(match inner {
         "'" => "'\\''".to_string(),
@@ -238,14 +238,14 @@ fn char_literal(text: Node) -> Option<String> {
     })
 }
 
-fn single_character(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node], name: Node) {
+fn single_character<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, args: &[Node<'a>], name: Node<'a>) {
     if m.container.special == Special::String && matches!(m.name, "StartsWith" | "EndsWith" | "IndexOf" | "LastIndexOf") {
         if !args.first().is_some_and(|a| string(ctx, *a).is_some_and(|s| s.chars().count() == 1)) {
             return;
         }
         let comparison = args.get(1).and_then(|a| ctx.model.member(*a)).map(|c| c.name);
         // `StartsWith("a")` follows the culture, `StartsWith('a')` does not.
-        let one = |p: &cslint_lint::semantic::symbol::Param| p.ty.is(Special::Char);
+        let one = |p: &cslint_lint::semantic::symbol::Param<'a>| p.ty.is(Special::Char);
         let overload = cslint_rules_base::edits::one_target(ctx)
             && ctx.project.lookup(m.container.self_ty(), m.name).iter().any(|f| matches!(f.member.params, [p] if one(p)));
         let end = args.last().map_or(node.end(), |a| a.end());
@@ -262,7 +262,7 @@ fn single_character(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node], name
             _ => {}
         }
     }
-    let span = |t: Ty| t.is_named("System", "ReadOnlySpan", 1) && t.args().first().is_some_and(|e| e.is(Special::Char));
+    let span = |t: Ty<'a>| t.is_named("System", "ReadOnlySpan", 1) && t.args().first().is_some_and(|e| e.is(Special::Char));
     // `sb.Append(s.Substring(1))` where a span would do.
     for (i, a) in args.iter().enumerate() {
         let slices = ctx.model.call(*a).is_some_and(|c| c.container.special == Special::String && c.name == "Substring");
@@ -284,7 +284,7 @@ fn single_character(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node], name
     }
 }
 
-fn uri_arguments(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node, args: &[Node]) {
+fn uri_arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, name: Node<'a>, args: &[Node<'a>]) {
     // A string argument where the same method has a `Uri` overload at that position.
     for (i, a) in args.iter().enumerate() {
         if !m.params.get(i).is_some_and(|p| p.ty.is_string()) || !ctx.model.ty(*a).is_string() {
@@ -305,19 +305,19 @@ fn uri_arguments(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node, args: &[No
     }
 }
 
-fn insecure_http_client(ctx: &mut Ctx, node: Node) {
+fn insecure_http_client<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.converted(node);
     if !ty.is_named("System.Net.Http", "HttpClient", 0) {
         return;
     }
     let Some(handler) = arguments(node).first().copied().map(Node::unparen) else { return };
-    let creation = |e: Node| e.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]);
+    let creation = |e: Node<'a>| e.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]);
     let local = cslint_rules_base::netsecurity::local_of(ctx, handler);
     let made = local.and_then(|l| l.decl.child(Field::Value)).map(Node::unparen).unwrap_or(handler);
     if !creation(made) || !ctx.model.ty(made).is_named("System.Net.Http", "HttpClientHandler", 0) {
         return;
     }
-    let on = |v: &Node| ctx.model.constant(*v).and_then(Const::as_bool) != Some(false);
+    let on = |v: &Node<'a>| ctx.model.constant(*v).and_then(Const::as_bool) != Some(false);
     let set = match local {
         Some(l) => {
             cslint_rules_base::netsecurity::possible_values(cslint_rules_base::netsecurity::stored(ctx, l, "CheckCertificateRevocationList", node), node)
@@ -340,7 +340,7 @@ fn insecure_http_client(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn console_text(ctx: &mut Ctx, m: MemberRef, args: &[Node]) {
+fn console_text<'a>(ctx: &mut Ctx<'a, '_>, m: MemberRef<'a>, args: &[Node<'a>]) {
     for (a, p) in args.iter().zip(m.params) {
         // Parameter names only mean something on library APIs.
         let shown = !m.is_source() && m.attribute("ConditionalAttribute").is_none() && matches!(p.name, "text" | "message" | "caption")
@@ -385,7 +385,7 @@ fn placeholders(format: &str) -> Option<Vec<usize>> {
     Some(out)
 }
 
-fn format_arguments(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
+fn format_arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, args: &[Node<'a>]) {
     let Some(at) = m.params.iter().position(|p| p.name == "format" && p.ty.is(Special::String)) else { return };
     let rest = &m.params[at + 1..];
     let formats = !rest.is_empty() && rest.iter().all(|p| p.ty.is_object() || p.ty.element().is_some_and(Ty::is_object) || p.is_params());
@@ -402,7 +402,7 @@ fn format_arguments(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
 }
 
 /// A static field holding a SearchValues instance for a constant character set.
-fn hoist_search_values(ctx: &Ctx, at: Node, source: &str) -> Vec<Edit> {
+fn hoist_search_values<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, source: &str) -> Vec<Edit> {
     if ctx.project.find_type("System.Buffers", "SearchValues", 1).is_none() {
         return vec![];
     }
@@ -423,7 +423,7 @@ fn hoist_search_values(ctx: &Ctx, at: Node, source: &str) -> Vec<Edit> {
 }
 
 /// A static field holding the array, so that calls share one instance.
-fn hoist_array(ctx: &Ctx, array: Node) -> Vec<Edit> {
+fn hoist_array<'a>(ctx: &Ctx<'a, '_>, array: Node<'a>) -> Vec<Edit> {
     let Some(ty) = array.ty().filter(|_| array.is(Kind::ArrayCreationExpression) && array.child(Field::Initializer).is_some()) else { return vec![] };
     // Other parts of the type may use the name.
     let parted = ctx.model.enclosing_type(array).and_then(|t| t.decls.get()).is_none_or(|d| d.len() > 1);
@@ -450,9 +450,9 @@ fn hoist_array(ctx: &Ctx, array: Node) -> Vec<Edit> {
 }
 
 /// Arrays of constants passed to a method are created again on every call.
-fn constant_arrays(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
+fn constant_arrays<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, args: &[Node<'a>]) {
     if m.name.ends_with("IndexOfAny") || m.name.ends_with("IndexOfAnyExcept") {
-        let long: Vec<Node> = args.iter().copied().filter(|a| string(ctx, *a).is_some_and(|s| s.len() > 5)).collect();
+        let long: Vec<Node<'a>> = args.iter().copied().filter(|a| string(ctx, *a).is_some_and(|s| s.len() > 5)).collect();
         for a in long {
             let mut edits = hoist_search_values(ctx, a, a.text());
             if !edits.is_empty() {
@@ -470,7 +470,7 @@ fn constant_arrays(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
         if !a.is_any(&[Kind::ArrayCreationExpression, Kind::ImplicitArrayCreationExpression]) {
             continue;
         }
-        let values: Vec<Node> = a.find(Kind::InitializerExpression).map(|i| i.named().collect()).unwrap_or_default();
+        let values: Vec<Node<'a>> = a.find(Kind::InitializerExpression).map(|i| i.named().collect()).unwrap_or_default();
         if values.is_empty() || !values.iter().all(|v| ctx.model.constant(*v).is_some()) {
             continue;
         }
@@ -491,7 +491,7 @@ fn constant_arrays(ctx: &mut Ctx, node: Node, m: MemberRef, args: &[Node]) {
     }
 }
 
-fn properties(ctx: &mut Ctx, node: Node) {
+fn properties<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(receiver)) = (ctx.model.member(node), node.expr()) else { return };
     let current_process = ctx.model.call(receiver).is_some_and(|c| c.is("System.Diagnostics", "Process", "GetCurrentProcess"));
     if current_process && m.name == "Id" && ctx.project.has_type("System.Environment") {
@@ -526,8 +526,8 @@ fn properties(ctx: &mut Ctx, node: Node) {
 }
 
 /// `a.Equals(b, …IgnoreCase)` for `a.ToLower() == b.ToLower()`.
-fn ignoring_case(ctx: &Ctx, node: Node, l: Node, r: Node) -> Vec<Edit> {
-    let cased = |n: Node| {
+fn ignoring_case<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, l: Node<'a>, r: Node<'a>) -> Vec<Edit> {
+    let cased = |n: Node<'a>| {
         let name = ctx.model.call(n).filter(|c| c.container.special == Special::String && c.params.is_empty())?.name;
         let from = n.expr()?.expr()?;
         name.starts_with("To").then(|| (from, name.ends_with("Invariant")))
@@ -545,9 +545,9 @@ fn ignoring_case(ctx: &Ctx, node: Node, l: Node, r: Node) -> Vec<Edit> {
     vec![replace(node, format!("{not}{}.Equals({}, {comparison}.{culture})", receiver(first), second.text()))]
 }
 
-fn comparisons(ctx: &mut Ctx, node: Node) {
+fn comparisons<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r), op) = (node.left(), node.right(), node.op()) else { return };
-    let substring = |n: Node| ctx.model.call(n).is_some_and(|c| c.container.special == Special::String && c.name == "Substring");
+    let substring = |n: Node<'a>| ctx.model.call(n).is_some_and(|c| c.container.special == Special::String && c.name == "Substring");
     match op {
         "==" | "!=" => {
             for (side, other) in [(l, r), (r, l)] {
@@ -559,7 +559,7 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
                     break;
                 }
             }
-            let cased = |n: Node| {
+            let cased = |n: Node<'a>| {
                 ctx.model.call(n).is_some_and(|c| {
                     c.container.special == Special::String && matches!(c.name, "ToLower" | "ToUpper" | "ToLowerInvariant" | "ToUpperInvariant")
                 })
@@ -579,7 +579,7 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
                 && !ctx.in_expression_tree(node)
             {
                 let edits = if ctx.project.has_type("System.MemoryExtensions") && ctx.model.ty(l).is_string() && ctx.model.ty(r).is_string() {
-                    let operand = |e: Node| {
+                    let operand = |e: Node<'a>| {
                         let un = e.unparen();
                         let call = (un.is(Kind::InvocationExpression)
                             && ctx.model.call(un).is_some_and(|m| m.name == "Substring" && m.container.special == Special::String))
@@ -607,7 +607,7 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
 }
 
 /// `s.IndexOf(x) >= 0` and `== -1`.
-fn index_of_as_contains(ctx: &mut Ctx, node: Node, l: Node, r: Node, wanted: i128) {
+fn index_of_as_contains<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, l: Node<'a>, r: Node<'a>, wanted: i128) {
     let Some(m) = ctx.model.call(l).filter(|c| c.container.special == Special::String && c.name == "IndexOf") else { return };
     if ctx.model.constant(r).and_then(Const::as_int) != Some(wanted) || node.op() == "!=" && wanted != -1 {
         return;
@@ -630,7 +630,7 @@ fn index_of_as_contains(ctx: &mut Ctx, node: Node, l: Node, r: Node, wanted: i12
     }
 }
 
-fn thrown(body: Node) -> Option<Node> {
+fn thrown<'a>(body: Node<'a>) -> Option<Node<'a>> {
     let statement = if body.is(Kind::Block) {
         let mut inner = body.named();
         inner.next().filter(|_| inner.next().is_none())
@@ -640,13 +640,13 @@ fn thrown(body: Node) -> Option<Node> {
     statement.filter(|s| s.is(Kind::ThrowStatement)).and_then(Node::expr)
 }
 
-fn only_call(ctx: &Ctx, body: Node) -> Option<(Node, MemberRef)> {
+fn only_call<'a>(ctx: &Ctx<'a, '_>, body: Node<'a>) -> Option<(Node<'a>, MemberRef<'a>)> {
     let first = if body.is(Kind::Block) { body.named().next() } else { Some(body) };
     let e = first.filter(|s| s.is(Kind::ExpressionStatement)).and_then(Node::expr)?;
     ctx.model.call(e).map(|m| (e, m))
 }
 
-fn guards(ctx: &mut Ctx, node: Node) {
+fn guards<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(c), Some(body)) = (node.condition().map(Node::unparen), node.child(Field::Consequence)) else { return };
     let plain = node.child(Field::Alternative).is_none();
     if let Some(exception) = thrown(body).filter(|_| plain) {
@@ -654,7 +654,7 @@ fn guards(ctx: &mut Ctx, node: Node) {
         let helper = |method: &str| ty.def().is_some_and(|d| !ctx.project.lookup(d.self_ty(), method).is_empty());
         if ty.is_named("System", "ArgumentOutOfRangeException", 0) && c.is(Kind::BinaryExpression) {
             let parameter = c.left().filter(|l| ctx.model.local(*l).is_some_and(|x| x.is_parameter()));
-            let stable = |n: Node| n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) || ctx.model.constant(n).is_some();
+            let stable = |n: Node<'a>| n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) || ctx.model.constant(n).is_some();
             let constant = c.right().filter(|r| stable(*r));
             let zero = constant.and_then(|r| ctx.model.constant(r)).is_some_and(Const::is_zero);
             let method = match c.op() {
@@ -691,10 +691,10 @@ fn guards(ctx: &mut Ctx, node: Node) {
             let null_object = if instance {
                 Some("this".to_string())
             } else {
-                let stable = |e: Node| e.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) && ctx.model.ty(e).is_reference_type();
+                let stable = |e: Node<'a>| e.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) && ctx.model.ty(e).is_reference_type();
                 if c.is(Kind::BinaryExpression) && c.op() == "==" {
                     let (l, r) = (c.left(), c.right());
-                    let is_null = |e: Option<Node>| e.is_some_and(|e| ctx.model.constant(e) == Some(&Const::Null));
+                    let is_null = |e: Option<Node<'a>>| e.is_some_and(|e| ctx.model.constant(e) == Some(&Const::Null));
                     match (l, r) {
                         (Some(a), Some(b)) if is_null(Some(b)) => Some(a),
                         (Some(a), Some(b)) if is_null(Some(a)) => Some(b),
@@ -723,7 +723,7 @@ fn guards(ctx: &mut Ctx, node: Node) {
     let negated = c.is(Kind::PrefixUnaryExpression) && c.op() == "!";
     let test = if negated { c.expr().map_or(c, Node::unparen) } else { c };
     let (Some(looked), Some((call, act))) = (ctx.model.call(test), only_call(ctx, body)) else { return };
-    let receiver = |n: Node| n.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr);
+    let receiver = |n: Node<'a>| n.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr);
     let same = receiver(test).zip(receiver(call)).is_some_and(|(a, b)| a.same_code(b))
         && arguments(test).first().zip(arguments(call).first()).is_some_and(|(a, b)| a.same_code(*b));
     if !same {
@@ -750,7 +750,7 @@ fn guards(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn weak_lock(ctx: &mut Ctx, node: Node) {
+fn weak_lock<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(e) = node.expr().or_else(|| node.condition()).map(Node::unparen) else { return };
     let shared = e.is(Kind::This) || e.is(Kind::TypeofExpression) || e.kind().is_string_literal() || ctx.model.ty(e).is_string();
     if shared {
@@ -758,7 +758,7 @@ fn weak_lock(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn stack_in_loop(ctx: &mut Ctx, node: Node) {
+fn stack_in_loop<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let looped = node.ancestors().take_while(|a| !a.kind().is_function_boundary() && !a.kind().is_member_declaration()).any(|a| a.kind().is_loop());
     // Allocations right before leaving the loop happen once.
     let leaves = node
@@ -770,7 +770,7 @@ fn stack_in_loop(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn native_int_cast(ctx: &mut Ctx, node: Node) {
+fn native_int_cast<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(operand) = node.expr() else { return };
     let written = ctx.model.local(operand).and_then(|l| l.decl.ty()).or_else(|| ctx.model.member(operand).and_then(|m| m.decl).and_then(Node::ty));
     if written.is_some_and(|t| matches!(t.text(), "IntPtr" | "UIntPtr")) && ctx.model.ty(node).is(Special::Int32) {
@@ -778,7 +778,7 @@ fn native_int_cast(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn argument_exception(ctx: &mut Ctx, node: Node) {
+fn argument_exception<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let Some(def) =
         ty.def().filter(|d| d.namespace == "System" && matches!(d.name, "ArgumentException" | "ArgumentNullException" | "ArgumentOutOfRangeException"))
@@ -817,7 +817,7 @@ fn argument_exception(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn fields(ctx: &mut Ctx, node: Node) {
+fn fields<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.parent().and_then(Node::parent).is_some_and(|h| h.is(Kind::FieldDeclaration)) {
         return;
     }
@@ -839,7 +839,7 @@ fn fields(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn native(ctx: &mut Ctx, node: Node) {
+fn native<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if m.attribute("ModuleInitializerAttribute").is_some() && !ctx.project.info.is_executable {
         let at = node.descendants().find(|n| n.is(Kind::Attribute)).unwrap_or(name);
@@ -881,7 +881,7 @@ fn native(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn types(ctx: &mut Ctx, node: Node) {
+fn types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -949,11 +949,11 @@ fn types(ctx: &mut Ctx, node: Node) {
 }
 
 /// Options built for one call throw away the metadata the serializer cached in them.
-fn serializer_options(ctx: &mut Ctx, node: Node) {
+fn serializer_options<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.model.ty(node).is_named("System.Text.Json", "JsonSerializerOptions", 0) {
         return;
     }
-    let serializes = |argument: Node| {
+    let serializes = |argument: Node<'a>| {
         let call = argument.parent().filter(|a| a.is(Kind::Argument)).and_then(|a| a.parent()?.parent());
         call.and_then(|c| ctx.model.call(c)).is_some_and(|m| m.container.is_named("System.Text.Json", "JsonSerializer"))
     };
@@ -965,7 +965,7 @@ fn serializer_options(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn base_dispose(ctx: &mut Ctx, node: Node) {
+fn base_dispose<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if !m.is_override() || m.name != "Dispose" || node.body().is_none() && !node.has(Kind::ArrowExpressionClause) {
         return;

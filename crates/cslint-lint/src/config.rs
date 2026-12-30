@@ -362,7 +362,7 @@ impl Config {
         path.strip_prefix(&self.root).unwrap_or(path)
     }
 
-    pub fn resolve(&self, path: &Path, project: &Project) -> Resolved {
+    pub fn resolve<'a>(&self, path: &Path, project: &Project<'a>) -> Resolved {
         let mut out: Vec<Severity> = REGISTRY
             .rules
             .iter()

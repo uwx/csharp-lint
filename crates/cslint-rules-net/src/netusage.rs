@@ -39,15 +39,15 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA5384", "CA5403"], kinds: CREATIONS, run: creations },
 ];
 
-fn is_imported(m: MemberRef) -> bool {
+fn is_imported<'a>(m: MemberRef<'a>) -> bool {
     m.flags.has(Flags::EXTERN) && m.attribute("DllImportAttribute").is_some()
 }
 
-fn first_declaration(t: TypeRef, node: Node) -> bool {
+fn first_declaration<'a>(t: TypeRef<'a>, node: Node<'a>) -> bool {
     t.decls.get().and_then(|d| d.first()) == Some(&node)
 }
 
-fn types(ctx: &mut Ctx, node: Node) {
+fn types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if !first_declaration(t, node) {
         return;
@@ -78,7 +78,7 @@ fn types(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether a field takes a handle from an imported function.
-fn keeps_handle(ctx: &Ctx, node: Node) -> bool {
+fn keeps_handle<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     node.walk().filter(|n| n.is(Kind::AssignmentExpression)).any(|a| {
         let field = a.left().and_then(|l| ctx.model.member(l)).filter(|m| m.is_field() && !m.is_static());
         let handle = field.is_some_and(|m| matches!(m.ty.def().map(|d| (d.namespace, d.name)), Some(("System", "IntPtr" | "UIntPtr"))));
@@ -86,7 +86,7 @@ fn keeps_handle(ctx: &Ctx, node: Node) -> bool {
     })
 }
 
-fn castable(ctx: &mut Ctx, node: Node, t: TypeRef, name: Node) {
+fn castable<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, t: TypeRef<'a>, name: Node<'a>) {
     for d in node
         .children()
         .chain(node.child(Field::Body).into_iter().flat_map(Node::children))
@@ -108,14 +108,14 @@ fn castable(ctx: &mut Ctx, node: Node, t: TypeRef, name: Node) {
             );
         }
     }
-    let written: Vec<MemberRef> = t.members().all.clone();
+    let written: Vec<MemberRef<'a>> = t.members().all.clone();
     let mut missing = false;
     let mut additions: Vec<String> = Vec::new();
     let mut seen: Vec<(&str, usize)> = Vec::new();
     for i in ctx.project.all_interfaces(t.self_ty()) {
         let Some(d) = i.def().filter(|d| *d != t) else { continue };
         for m in d.members().all.iter().filter(|m| m.is_abstract() && !m.is_static() && (m.is_method() || m.is_property())) {
-            let own = |x: &MemberRef| x.explicit_interface.is_some() && x.name.rsplit('.').next() == Some(m.name) && x.params.len() == m.params.len();
+            let own = |x: &MemberRef<'a>| x.explicit_interface.is_some() && x.name.rsplit('.').next() == Some(m.name) && x.params.len() == m.params.len();
             if written.iter().any(own) {
                 continue;
             }
@@ -149,7 +149,7 @@ fn castable(ctx: &mut Ctx, node: Node, t: TypeRef, name: Node) {
 }
 
 /// `struct A : IParsable<B>` breaks the promise that the argument is the type itself.
-fn self_types(ctx: &mut Ctx, node: Node) {
+fn self_types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node).filter(|t| !t.is_delegate()) else { return };
     let Some(bases) = node.find(Kind::BaseList) else { return };
     for list in bases.walk().filter(|n| n.is(Kind::TypeArgumentList)) {
@@ -163,14 +163,14 @@ fn self_types(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn methods(ctx: &mut Ctx, node: Node) {
+fn methods<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if hides_specific(ctx, m) {
         ctx.report("CA1061", name, "The base class has this method for a more specific type; calls through this class no longer reach it");
     }
 }
 
-fn complexity(ctx: &mut Ctx, node: Node) {
+fn complexity<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // Accessors with a body are looked at on their own.
     let arrow = node.is_any(&[Kind::PropertyDeclaration, Kind::IndexerDeclaration]).then(|| node.find(Kind::ArrowExpressionClause));
     let Some(body) = arrow.unwrap_or_else(|| node.body()) else { return };
@@ -186,7 +186,7 @@ fn complexity(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn branches(ctx: &Ctx, n: Node) -> usize {
+fn branches<'a>(ctx: &Ctx<'a, '_>, n: Node<'a>) -> usize {
     match n.kind() {
         Kind::IfStatement | Kind::ConditionalExpression | Kind::ConditionalAccessExpression => 1,
         k if k.is_loop() => 1,
@@ -196,7 +196,7 @@ fn branches(ctx: &Ctx, n: Node) -> usize {
     }
 }
 
-fn hides_specific(ctx: &Ctx, m: MemberRef) -> bool {
+fn hides_specific<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     if m.is_static() || m.is_override() || m.params.is_empty() || m.explicit_interface.is_some() {
         return false;
     }
@@ -214,7 +214,7 @@ fn hides_specific(ctx: &Ctx, m: MemberRef) -> bool {
     })
 }
 
-fn constructors(ctx: &mut Ctx, node: Node) {
+fn constructors<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.enclosing_type(node), node.name()) else { return };
     if node.has_modifier("static") {
         let fields = node.body().into_iter().flat_map(Node::walk).filter(|n| n.is(Kind::AssignmentExpression));
@@ -232,7 +232,7 @@ fn constructors(ctx: &mut Ctx, node: Node) {
     let narrower =
         ctx.model.member_at(node).is_some_and(|m| if visible { m.access != Access::Public } else { !matches!(m.access, Access::Public | Access::Internal) });
     if narrower {
-        let access: Vec<Node> = node.modifiers().filter(|m| matches!(m.text(), "private" | "protected" | "internal")).collect();
+        let access: Vec<Node<'a>> = node.modifiers().filter(|m| matches!(m.text(), "private" | "protected" | "internal")).collect();
         let edits = match access[..] {
             [one] => vec![replace(one, if visible { "public" } else { "internal" })],
             _ => vec![],
@@ -242,7 +242,7 @@ fn constructors(ctx: &mut Ctx, node: Node) {
 }
 
 /// The only statement of a branch.
-fn only(body: Option<Node>) -> Option<Node> {
+fn only<'a>(body: Option<Node<'a>>) -> Option<Node<'a>> {
     let body = body?;
     if !body.is(Kind::Block) {
         return Some(body);
@@ -251,17 +251,17 @@ fn only(body: Option<Node>) -> Option<Node> {
     statements.next().filter(|_| statements.next().is_none())
 }
 
-fn conditions(ctx: &mut Ctx, node: Node) {
+fn conditions<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(condition) = node.condition().map(Node::unparen).filter(|c| c.is(Kind::InvocationExpression)) else { return };
     let Some(m) = ctx.model.call(condition) else { return };
     if m.is("System.Text.RegularExpressions", "Regex", "IsMatch") {
-        let same = |n: Node| {
-            let receiver = |c: Node| c.expr().and_then(Node::expr);
+        let same = |n: Node<'a>| {
+            let receiver = |c: Node<'a>| c.expr().and_then(Node::expr);
             let (Some(a), Some(b)) = (receiver(n), receiver(condition)) else { return false };
-            let (x, y): (Vec<Node>, Vec<Node>) = (n.args().collect(), condition.args().collect());
+            let (x, y): (Vec<Node<'a>>, Vec<Node<'a>>) = (n.args().collect(), condition.args().collect());
             a.same_code(b) && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.same_code(q))
         };
-        let repeated: Vec<Node> = node
+        let repeated: Vec<Node<'a>> = node
             .child(Field::Consequence)
             .into_iter()
             .flat_map(Node::walk)
@@ -283,9 +283,9 @@ fn conditions(ctx: &mut Ctx, node: Node) {
     let Some(value) = condition.args().next().and_then(Node::expr).filter(|v| ctx.model.local(*v).is_some_and(|l| l.is_parameter())) else { return };
     let thrown = only(node.child(Field::Consequence)).filter(|s| s.is(Kind::ThrowStatement)).and_then(Node::expr);
     let Some(created) = thrown.filter(|e| e.is_any(CREATIONS) && ctx.model.ty(*e).is_named("System", "ArgumentException", 0)) else { return };
-    let args: Vec<Node> = created.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = created.args().filter_map(Node::expr).collect();
     let [message, parameter] = args[..] else { return };
-    let text = |n: Node| ctx.model.constant(n).and_then(Const::as_str);
+    let text = |n: Node<'a>| ctx.model.constant(n).and_then(Const::as_str);
     if text(message) == Some("") && text(parameter) == Some(value.text()) && created.child(Field::Initializer).is_none() {
         let helper = ctx.model.ty(created).def().is_some_and(|d| !d.members().named("ThrowIfNullOrEmpty").is_empty());
         if helper {
@@ -296,9 +296,9 @@ fn conditions(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn count_async(ctx: &mut Ctx, node: Node) {
+fn count_async<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
-    let counted = |e: Node| {
+    let counted = |e: Node<'a>| {
         let call = e.unparen().expr().filter(|_| e.unparen().is(Kind::AwaitExpression)).map(Node::unparen)?;
         let m = ctx.model.call(call).filter(|m| matches!(m.name, "CountAsync" | "LongCountAsync"))?;
         matches!(
@@ -307,7 +307,7 @@ fn count_async(ctx: &mut Ctx, node: Node) {
         )
         .then_some(call)
     };
-    let number = |e: Node| ctx.model.constant(e).and_then(Const::as_int);
+    let number = |e: Node<'a>| ctx.model.constant(e).and_then(Const::as_int);
     let (call, op, n) = match (counted(l), counted(r)) {
         (Some(c), None) => (c, node.op(), number(r)),
         (None, Some(c)) => {
@@ -334,7 +334,7 @@ fn count_async(ctx: &mut Ctx, node: Node) {
 }
 
 /// Whether the expression is the value all-zero memory stands for.
-fn is_default(ctx: &Ctx, e: Node, ty: Ty) -> bool {
+fn is_default<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>, ty: Ty<'a>) -> bool {
     let e = e.unparen();
     if e.is(Kind::DefaultExpression) {
         return true;
@@ -347,13 +347,13 @@ fn is_default(ctx: &Ctx, e: Node, ty: Ty) -> bool {
     }
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     match (m.container.namespace, m.container.name, m.name) {
         ("System", "Span", "Fill") => {
             let Some(access) = node.expr() else { return };
-            let element = access.expr().and_then(|r| ctx.model.ty(r).args().first().copied()).unwrap_or_else(Ty::error);
+            let element = access.expr().and_then(|r| ctx.model.ty(r).args().first().copied()).unwrap_or_else(|| Ty::error(ctx.project.world));
             if !args.first().is_some_and(|a| is_default(ctx, *a, element)) {
                 return;
             }
@@ -375,7 +375,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
             ctx.report_fix("CA1871", node, "This boxes the value; test `HasValue` instead", Safety::Safe, edits);
         }
         ("System.IO", "Path", "Combine" | "Join") => {
-            let nested = |n: Node| n.is(Kind::InvocationExpression) && ctx.model.call(n).is_some_and(|c| c.container == m.container && c.name == m.name);
+            let nested = |n: Node<'a>| n.is(Kind::InvocationExpression) && ctx.model.call(n).is_some_and(|c| c.container == m.container && c.name == m.name);
             let within = node.outer_paren().parent().filter(|p| p.is(Kind::Argument)).and_then(|p| p.ancestor(Kind::InvocationExpression));
             if within.is_some_and(nested) || !args.iter().any(|a| nested(a.unparen())) {
                 return;
@@ -389,7 +389,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
             ctx.report_fix("CA1877", node, format!("One call of `{}` takes all the parts", m.name), Safety::Safe, edits);
         }
         ("System.Threading.Tasks", "Task", "WhenAny") => {
-            let delay = |a: &&Node| {
+            let delay = |a: &&Node<'a>| {
                 let call = ctx.model.call(a.unparen()).filter(|_| a.unparen().is(Kind::InvocationExpression));
                 call.is_some_and(|c| {
                     c.is("System.Threading.Tasks", "Task", "Delay") && !c.params.iter().any(|p| p.ty.is_named("System.Threading", "CancellationToken", 0))
@@ -400,7 +400,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
             }
         }
         ("System.Threading.Tasks", "Task", "ConfigureAwait") if m.container.arity == 1 => {
-            let suppresses = |a: &&Node| {
+            let suppresses = |a: &&Node<'a>| {
                 ctx.model.ty(**a).is_named("System.Threading.Tasks", "ConfigureAwaitOptions", 0)
                     && ctx.model.constant(**a).and_then(Const::as_int).is_some_and(|v| v & 2 != 0)
             };
@@ -416,7 +416,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
 }
 
 /// Collects the arguments of nested calls in order; `false` when an argument is named or an array.
-fn flatten(call: Node, nested: &dyn Fn(Node) -> bool, out: &mut Vec<&'static str>) -> bool {
+fn flatten<'a>(call: Node<'a>, nested: &dyn Fn(Node<'a>) -> bool, out: &mut Vec<&'a str>) -> bool {
     call.args().all(|a| {
         let Some(e) = a.expr().filter(|_| a.name().is_none()) else { return false };
         if nested(e.unparen()) {
@@ -427,7 +427,7 @@ fn flatten(call: Node, nested: &dyn Fn(Node) -> bool, out: &mut Vec<&'static str
     }) && call.args().count() > 1
 }
 
-fn preview(ctx: &mut Ctx, node: Node) {
+fn preview<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     const NAME: &str = "RequiresPreviewFeaturesAttribute";
     let Some(m) = ctx.model.call(node).filter(|m| m.attribute(NAME).is_some() || m.container.attribute(NAME).is_some()) else { return };
     let mut enclosing = ctx.model.enclosing_type(node);
@@ -441,7 +441,7 @@ fn preview(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn constant_expected(ctx: &mut Ctx, node: Node) {
+fn constant_expected<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !attribute_is(node, "ConstantExpected") {
         return;
     }
@@ -496,7 +496,7 @@ fn constant_expected(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn parallel_loop(ctx: &mut Ctx, node: Node) {
+fn parallel_loop<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(source) = node.expr().map(Node::unparen).filter(|e| e.is(Kind::InvocationExpression)) else { return };
     if ctx.model.call(source).is_some_and(|m| m.is("System.Linq", "ParallelEnumerable", "AsParallel")) {
         let receiver = source.expr().filter(|e| e.is(Kind::MemberAccessExpression)).and_then(Node::expr).filter(|_| source.args().next().is_none());
@@ -505,7 +505,7 @@ fn parallel_loop(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn assignments(ctx: &mut Ctx, node: Node) {
+fn assignments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     // `a.Next = a = b` sets `Next` of the old `a`.
     let owner = left.expr().filter(|_| left.is(Kind::MemberAccessExpression)).and_then(|e| ctx.model.local(e));
@@ -530,7 +530,7 @@ fn assignments(ctx: &mut Ctx, node: Node) {
 }
 
 /// Source types a value of the type can hold directly or in a collection.
-fn mentioned(ty: Ty, out: &mut Vec<TypeRef>) {
+fn mentioned<'a>(ty: Ty<'a>, out: &mut Vec<TypeRef<'a>>) {
     if let Some(e) = ty.element() {
         mentioned(e, out);
     }
@@ -538,9 +538,9 @@ fn mentioned(ty: Ty, out: &mut Vec<TypeRef>) {
     ty.args().iter().for_each(|a| mentioned(*a, out));
 }
 
-fn reference_cycle(ctx: &mut Ctx, node: Node) {
+fn reference_cycle<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| m.is_field() && !m.is_static()) else { return };
-    let serializable = |t: TypeRef| t.attribute("SerializableAttribute").is_some();
+    let serializable = |t: TypeRef<'a>| t.attribute("SerializableAttribute").is_some();
     if !serializable(m.container) {
         return;
     }
@@ -558,7 +558,7 @@ fn reference_cycle(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn creations(ctx: &mut Ctx, node: Node) {
+fn creations<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     if ctx.project.base_chain(ty).any(|b| b.is_named("System.Security.Cryptography", "DSA", 0)) {
         ctx.report("CA5384", node, "DSA is outdated; use RSA with at least 2048 bits, or ECDSA");

@@ -24,7 +24,7 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// Evaluating the expression changes nothing and cannot fail.
-fn is_pure(ctx: &Ctx, node: Node) -> bool {
+fn is_pure<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let node = node.unparen();
     node.kind().is_literal()
         || node.is(Kind::DefaultExpression)
@@ -32,9 +32,9 @@ fn is_pure(ctx: &Ctx, node: Node) -> bool {
         || matches!(ctx.model.sym(node), Sym::Local(_)) && node.is(Kind::Identifier)
 }
 
-fn dead_values(ctx: &mut Ctx, _: Node) {
+fn dead_values<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let live = flow::liveness(ctx.model);
-    let mut uses: FxHashMap<LocalRef, Vec<Node>> = FxHashMap::default();
+    let mut uses: FxHashMap<LocalRef<'a>, Vec<Node<'a>>> = FxHashMap::default();
     for (n, i) in ctx.model.nodes() {
         if let Sym::Local(l) = i.sym {
             if n.is(Kind::Identifier) && live.tracked.contains(&l) {
@@ -42,7 +42,7 @@ fn dead_values(ctx: &mut Ctx, _: Node) {
             }
         }
     }
-    let read = |uses: &[Node]| {
+    let read = |uses: &[Node<'a>]| {
         uses.iter().any(|u| {
             let whole = u.outer_paren();
             let written = whole.parent().is_some_and(|p| {
@@ -100,7 +100,7 @@ fn dead_values(ctx: &mut Ctx, _: Node) {
 }
 
 /// The variable never carries a value into the block that holds all its uses.
-fn wide_scope(ctx: &mut Ctx, local: LocalRef, uses: &[Node], dead_initializer: bool) {
+fn wide_scope<'a>(ctx: &mut Ctx<'a, '_>, local: LocalRef<'a>, uses: &[Node<'a>], dead_initializer: bool) {
     let declarator = local.decl;
     let value = declarator.child(Field::Value);
     let Some(statement) = declarator.parent().and_then(Node::parent).filter(|s| s.is(Kind::LocalDeclarationStatement)) else { return };
@@ -128,7 +128,7 @@ fn wide_scope(ctx: &mut Ctx, local: LocalRef, uses: &[Node], dead_initializer: b
     ctx.report_fix("TooWideLocalVariableScope", name, format!("`{}` is only needed in a nested block", local.name), Safety::Safe, edits);
 }
 
-fn tail_call(ctx: &mut Ctx, node: Node) {
+fn tail_call<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(statement) = node.parent() else { return };
     let Some(owner) = node.ancestors().find(|a| a.is_any(&[Kind::MethodDeclaration, Kind::LocalFunctionStatement]) || a.kind().is_function_boundary()) else {
         return;
@@ -153,19 +153,19 @@ fn tail_call(ctx: &mut Ctx, node: Node) {
                 return None;
             }
             let body = owner.body().filter(|b| b.is(Kind::Block))?;
-            let params: Vec<Node> = owner.params().collect();
+            let params: Vec<Node<'a>> = owner.params().collect();
             if params.is_empty() || params.iter().any(|p| p.modifiers().next().is_some() || p.name().is_none()) {
                 return None;
             }
-            let args: Vec<Node> = node.args().collect();
+            let args: Vec<Node<'a>> = node.args().collect();
             if args.len() != params.len() || args.iter().any(|a| a.name().is_some()) {
                 return None;
             }
-            let exprs: Vec<Node> = args.iter().filter_map(|a| a.expr()).collect();
+            let exprs: Vec<Node<'a>> = args.iter().filter_map(|a| a.expr()).collect();
             if exprs.len() != params.len() {
                 return None;
             }
-            let same_call = |c: Node| ctx.model.call(c) == Some(callee);
+            let same_call = |c: Node<'a>| ctx.model.call(c) == Some(callee);
             if owner.walk_same_function().any(|c| c.is(Kind::InvocationExpression) && c != node && same_call(c)) {
                 return None;
             }
@@ -186,15 +186,15 @@ fn tail_call(ctx: &mut Ctx, node: Node) {
 }
 
 /// `out` parameters that are not definitely assigned when the method returns.
-struct OutFlow<'a> {
-    ctx: &'a Ctx<'a>,
-    params: &'a [LocalRef],
-    bad: FxHashSet<LocalRef>,
+struct OutFlow<'a, 'b, 'c> {
+    ctx: &'b mut Ctx<'a, 'c>,
+    params: &'b [LocalRef<'a>],
+    bad: FxHashSet<LocalRef<'a>>,
     unsupported: bool,
 }
 
-fn not_assigned_out(ctx: &mut Ctx, node: Node) {
-    let outs: Vec<(LocalRef, Node)> = node
+fn not_assigned_out<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let outs: Vec<(LocalRef<'a>, Node<'a>)> = node
         .params()
         .filter_map(|p| {
             if !p.has_modifier("out") {
@@ -214,7 +214,7 @@ fn not_assigned_out(ctx: &mut Ctx, node: Node) {
     if body.walk_same_function().any(|n| n.is(Kind::YieldStatement)) {
         return;
     }
-    let params: Vec<LocalRef> = outs.iter().map(|(local, _)| *local).collect();
+    let params: Vec<LocalRef<'a>> = outs.iter().map(|(local, _)| *local).collect();
     let mut flow = OutFlow { ctx, params: &params, bad: FxHashSet::default(), unsupported: false };
     let empty = FxHashSet::default();
     if body.is(Kind::ArrowExpressionClause) {
@@ -242,8 +242,8 @@ fn not_assigned_out(ctx: &mut Ctx, node: Node) {
     }
 }
 
-impl OutFlow<'_> {
-    fn check(&mut self, state: &FxHashSet<LocalRef>) {
+impl<'a, 'b, 'c> OutFlow<'a, 'b, 'c> {
+    fn check(&mut self, state: &FxHashSet<LocalRef<'a>>) {
         for p in self.params {
             if !state.contains(p) {
                 self.bad.insert(*p);
@@ -251,7 +251,7 @@ impl OutFlow<'_> {
         }
     }
 
-    fn assign_target(&self, target: Node, state: &mut FxHashSet<LocalRef>) {
+    fn assign_target(&self, target: Node<'a>, state: &mut FxHashSet<LocalRef<'a>>) {
         if let Sym::Local(local) = self.ctx.model.sym(target) {
             if self.params.contains(&local) {
                 state.insert(local);
@@ -270,7 +270,7 @@ impl OutFlow<'_> {
     }
 
     /// Marks parameters assigned by `=`, `out` arguments or tuple assignments in an expression.
-    fn assigns(&self, node: Node, state: &mut FxHashSet<LocalRef>) {
+    fn assigns(&self, node: Node<'a>, state: &mut FxHashSet<LocalRef<'a>>) {
         let mut stack = vec![node];
         while let Some(n) = stack.pop() {
             if n.is_any(&[Kind::LambdaExpression, Kind::AnonymousMethodExpression, Kind::LocalFunctionStatement]) {
@@ -290,7 +290,7 @@ impl OutFlow<'_> {
         }
     }
 
-    fn block(&mut self, block: Node, mut state: FxHashSet<LocalRef>) -> Option<FxHashSet<LocalRef>> {
+    fn block(&mut self, block: Node<'a>, mut state: FxHashSet<LocalRef<'a>>) -> Option<FxHashSet<LocalRef<'a>>> {
         for s in block.named() {
             if self.unsupported {
                 return None;
@@ -303,7 +303,7 @@ impl OutFlow<'_> {
         Some(state)
     }
 
-    fn merge(a: Option<FxHashSet<LocalRef>>, b: Option<FxHashSet<LocalRef>>) -> Option<FxHashSet<LocalRef>> {
+    fn merge(a: Option<FxHashSet<LocalRef<'a>>>, b: Option<FxHashSet<LocalRef<'a>>>) -> Option<FxHashSet<LocalRef<'a>>> {
         match (a, b) {
             (Some(a), Some(b)) => {
                 let keep = b;
@@ -315,7 +315,7 @@ impl OutFlow<'_> {
         }
     }
 
-    fn statement(&mut self, node: Node, mut state: FxHashSet<LocalRef>) -> Option<FxHashSet<LocalRef>> {
+    fn statement(&mut self, node: Node<'a>, mut state: FxHashSet<LocalRef<'a>>) -> Option<FxHashSet<LocalRef<'a>>> {
         match node.kind() {
             Kind::Block => self.block(node, state),
             Kind::ExpressionStatement | Kind::LocalDeclarationStatement => {
@@ -365,7 +365,7 @@ impl OutFlow<'_> {
         }
     }
 
-    fn loop_statement(&mut self, node: Node, mut state: FxHashSet<LocalRef>) -> Option<FxHashSet<LocalRef>> {
+    fn loop_statement(&mut self, node: Node<'a>, mut state: FxHashSet<LocalRef<'a>>) -> Option<FxHashSet<LocalRef<'a>>> {
         let body = node.body();
         let complex = body.is_some_and(|b| {
             b.walk_same_function().any(|n| {
@@ -428,7 +428,7 @@ impl OutFlow<'_> {
     }
 }
 
-fn ends_function(statement: Node, owner: Node) -> bool {
+fn ends_function<'a>(statement: Node<'a>, owner: Node<'a>) -> bool {
     let mut at = statement;
     while let Some(parent) = at.parent() {
         match parent.kind() {

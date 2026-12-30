@@ -42,7 +42,7 @@ const METRIC_DECLS: &[Kind] = &[
 ];
 
 /// The string argument of an attribute, by parameter name or position.
-fn string_arg(ctx: &Ctx, node: Node, named: Option<&str>, position: usize) -> Option<(Node, &'static str)> {
+fn string_arg<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, named: Option<&str>, position: usize) -> Option<(Node<'a>, &'a str)> {
     let argument = match named {
         Some(name) => node.args().find(|a| a.name().is_some_and(|n| n.text() == name)),
         None => node.args().filter(|a| a.name().is_none()).nth(position),
@@ -53,7 +53,7 @@ fn string_arg(ctx: &Ctx, node: Node, named: Option<&str>, position: usize) -> Op
 }
 
 /// Whether `path` names a property reachable from `ty`, following dotted navigation properties.
-fn resolves_property(ctx: &Ctx, ty: Ty, path: &str) -> bool {
+fn resolves_property<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>, path: &str) -> bool {
     let mut current = ty.strip_nullable();
     for part in path.split('.') {
         let part = part.trim();
@@ -74,7 +74,7 @@ fn resolves_property(ctx: &Ctx, ty: Ty, path: &str) -> bool {
 }
 
 /// The element type of an array or common generic collection.
-fn collection_element(ty: Ty) -> Option<Ty> {
+fn collection_element<'a>(ty: Ty<'a>) -> Option<Ty<'a>> {
     if let Some(element) = ty.element() {
         return Some(element.strip_nullable());
     }
@@ -84,14 +84,14 @@ fn collection_element(ty: Ty) -> Option<Ty> {
     if collection { ty.args().first().map(|t| t.strip_nullable()) } else { None }
 }
 
-fn has_member(ctx: &Ctx, ty: Ty, name: &str, fields: bool) -> bool {
+fn has_member<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>, name: &str, fields: bool) -> bool {
     if !ty.is_known() || ty.has_error() || ty.def().is_none() {
         return true;
     }
     ctx.project.base_chain(ty).filter_map(Ty::def).flat_map(|d| d.members().named(name).iter().copied()).any(|m| m.is_property() || fields && m.is_field())
 }
 
-fn owner_member(ctx: &Ctx, owner: Node) -> Option<MemberRef> {
+fn owner_member<'a>(ctx: &Ctx<'a, '_>, owner: Node<'a>) -> Option<MemberRef<'a>> {
     if owner.is(Kind::PropertyDeclaration) {
         return ctx.model.member_at(owner);
     }
@@ -101,10 +101,10 @@ fn owner_member(ctx: &Ctx, owner: Node) -> Option<MemberRef> {
     None
 }
 
-fn property_not_resolved(ctx: &mut Ctx, node: Node) {
+fn property_not_resolved<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(d) = node.name().and_then(|n| ctx.model.ty(n).def()) else { return };
     let Some(owner) = node.parent().and_then(Node::parent) else { return };
-    let mut found: Option<(Node, String)> = None;
+    let mut found: Option<(Node<'a>, String)> = None;
     match (d.namespace, d.name) {
         ("System.ComponentModel.DataAnnotations", "CompareAttribute") => {
             if !matches!(owner.kind(), Kind::PropertyDeclaration | Kind::FieldDeclaration) {
@@ -191,8 +191,8 @@ fn property_not_resolved(ctx: &mut Ctx, node: Node) {
 }
 
 /// Names that differ from an earlier one only by case, one per group.
-fn case_clashes(names: impl Iterator<Item = &'static str>) -> usize {
-    let mut groups: FxHashMap<String, Vec<&'static str>> = FxHashMap::default();
+fn case_clashes<'a>(names: impl Iterator<Item = &'a str>) -> usize {
+    let mut groups: FxHashMap<String, Vec<&'a str>> = FxHashMap::default();
     for name in names {
         let group = groups.entry(name.to_lowercase()).or_default();
         if !group.contains(&name) {
@@ -202,7 +202,7 @@ fn case_clashes(names: impl Iterator<Item = &'static str>) -> usize {
     groups.values().filter(|g| g.len() > 1).count()
 }
 
-fn types(ctx: &mut Ctx, node: Node) {
+fn types<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) || !t.is_externally_visible() {
         return;
@@ -224,7 +224,7 @@ fn types(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn parameter_names(ctx: &mut Ctx, node: Node) {
+fn parameter_names<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(owner) = node.parent().filter(|p| p.is_any(&[Kind::MethodDeclaration, Kind::ConstructorDeclaration, Kind::IndexerDeclaration])) else { return };
     if !ctx.model.enclosing_type(node).is_some_and(|t| t.is_externally_visible()) {
         return;
@@ -235,7 +235,7 @@ fn parameter_names(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn property_setter(ctx: &mut Ctx, node: Node) {
+fn property_setter<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node).filter(|m| !m.is_static()) else { return };
     let setter = node
         .child(Field::Accessors)
@@ -254,7 +254,7 @@ fn property_setter(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn memory_manager_finalizer(ctx: &mut Ctx, node: Node) {
+fn memory_manager_finalizer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.enclosing_type(node) else { return };
     let manager = ctx.project.base_chain(t.self_ty()).skip(1).filter_map(Ty::def).any(|b| b.is_named("System.Buffers", "MemoryManager") && b.arity == 1);
     if manager {
@@ -265,12 +265,12 @@ fn memory_manager_finalizer(ctx: &mut Ctx, node: Node) {
 }
 
 /// `_ = value` gives the value no type to convert to.
-pub fn is_discard_assignment(ctx: &Ctx, assignment: Node) -> bool {
+pub fn is_discard_assignment<'a>(ctx: &Ctx<'a, '_>, assignment: Node<'a>) -> bool {
     assignment.is(Kind::AssignmentExpression) && assignment.left().is_some_and(|l| l.text() == "_" && ctx.model.sym(l) == Sym::None)
 }
 
 /// The value of an expression goes nowhere, so that it has to stay a call or a creation.
-pub fn is_discarded(ctx: &Ctx, node: Node) -> bool {
+pub fn is_discarded<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> bool {
     let Some(parent) = node.parent() else { return false };
     match parent.kind() {
         Kind::ExpressionStatement => true,
@@ -281,18 +281,18 @@ pub fn is_discarded(ctx: &Ctx, node: Node) -> bool {
     }
 }
 
-fn unused_instance(ctx: &mut Ctx, node: Node) {
+fn unused_instance<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if is_discarded(ctx, node) {
         ctx.report("CA1806", node, "This creates an object that nothing uses");
     }
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     if let Some(name) = immutable_pair(m.name).filter(|_| m.container.namespace == "System.Collections.Immutable") {
         let arity = usize::from(name.ends_with("Dictionary")) + 1;
-        let same = |n: Node| ctx.model.ty(n).def().is_some_and(|d| d.namespace == "System.Collections.Immutable" && d.name == name && d.arity == arity);
+        let same = |n: Node<'a>| ctx.model.ty(n).def().is_some_and(|d| d.namespace == "System.Collections.Immutable" && d.name == name && d.arity == arity);
         // A comparer or a selector makes it a different collection.
         let source = match args[..] {
             [] => node.expr().filter(|c| c.is(Kind::MemberAccessExpression)).and_then(Node::expr),
@@ -352,9 +352,9 @@ fn calls(ctx: &mut Ctx, node: Node) {
 }
 
 /// A sum of variables and numbers: the coefficient of each variable, and the constant under `""`.
-type Sum = FxHashMap<&'static str, i64>;
+type Sum<'a> = FxHashMap<&'a str, i64>;
 
-fn add_terms(ctx: &Ctx, node: Node, sign: i64, sum: &mut Sum) -> bool {
+fn add_terms<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, sign: i64, sum: &mut Sum<'a>) -> bool {
     let node = node.unparen();
     if let Some(v) = ctx.model.constant(node).and_then(Const::as_int).and_then(|v| i64::try_from(v).ok()) {
         *sum.entry("").or_default() += sign * v;
@@ -377,7 +377,7 @@ fn add_terms(ctx: &Ctx, node: Node, sign: i64, sum: &mut Sum) -> bool {
 }
 
 /// A local, a parameter, or a field of one: reading it twice gives the same value.
-fn variable(ctx: &Ctx, node: Node) -> Option<&'static str> {
+fn variable<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<&'a str> {
     let mut at = node;
     loop {
         if ctx.model.local(at).is_none() && !at.is(Kind::This) && !ctx.model.member(at).is_some_and(|m| m.kind == MemberKind::Field) {
@@ -396,11 +396,11 @@ fn variable(ctx: &Ctx, node: Node) -> Option<&'static str> {
 }
 
 /// `s.Substring(n, s.Length - n)`
-fn redundant_length(ctx: &mut Ctx, node: Node) {
+fn redundant_length<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(receiver) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)).and_then(Node::expr).map(Node::unparen) else { return };
     let literal = receiver.is(Kind::StringLiteral).then(|| receiver.text());
     let Some(source) = literal.or_else(|| variable(ctx, receiver)) else { return };
-    let args: Vec<Node> = node.args().collect();
+    let args: Vec<Node<'a>> = node.args().collect();
     let [mut start, mut length] = args[..] else { return };
     if start.name().is_some_and(|n| n.text() == "length") {
         (start, length) = (length, start);
@@ -445,7 +445,7 @@ fn immutable_pair(name: &str) -> Option<&'static str> {
     })
 }
 
-fn cancellation_guard(ctx: &mut Ctx, node: Node) {
+fn cancellation_guard<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(c) = node.condition().map(Node::unparen) else { return };
     let negated = c.is(Kind::PrefixUnaryExpression) && c.op() == "!";
     let Some(check) = (if negated { c.expr().map(Node::unparen) } else { Some(c) }) else { return };
@@ -455,7 +455,7 @@ fn cancellation_guard(ctx: &mut Ctx, node: Node) {
     let body = if negated { alternative.and_then(Node::body) } else { node.child(Field::Consequence) };
     let only = body.and_then(|b| if b.is(Kind::Block) { b.first_named().filter(|_| b.named().count() == 1) } else { Some(b) });
     let Some(thrown) = only.filter(|s| s.is(Kind::ThrowStatement)).and_then(Node::expr) else { return };
-    let args: Vec<Node> = thrown.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = thrown.args().filter_map(Node::expr).collect();
     let plain = match args[..] {
         [] => true,
         [only] => ctx.model.ty(only).is_named("System.Threading", "CancellationToken", 0),
@@ -471,13 +471,13 @@ fn cancellation_guard(ctx: &mut Ctx, node: Node) {
 }
 
 /// `new T { [key] = value, [key] = other }`: the later assignment overwrites the first.
-fn duplicate_initializer(ctx: &mut Ctx, node: Node) {
+fn duplicate_initializer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.parent().is_some_and(|p| p.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression])) {
         return;
     }
-    let mut later: Vec<Vec<(Ty, &Const)>> = Vec::new();
-    let mut found: Vec<Node> = Vec::new();
-    let items: Vec<Node> = node.named().filter(|i| i.is(Kind::AssignmentExpression) && i.op() == "=").collect();
+    let mut later: Vec<Vec<(Ty<'a>, &Const)>> = Vec::new();
+    let mut found: Vec<Node<'a>> = Vec::new();
+    let items: Vec<Node<'a>> = node.named().filter(|i| i.is(Kind::AssignmentExpression) && i.op() == "=").collect();
     for l in items.iter().rev().filter_map(|i| i.left()).filter(|l| l.is(Kind::ElementBindingExpression)) {
         // `1` and `1L` are different keys, so types count too.
         let Some(key) = l.args().map(|a| a.expr().and_then(|e| Some((ctx.model.ty(e), ctx.model.constant(e)?)))).collect::<Option<Vec<_>>>() else { continue };
@@ -550,7 +550,7 @@ fn add_reference(names: &mut Vec<String>, kind: &str, include: &str, private: bo
 }
 
 /// References marked `<Private>false</Private>` in the project file.
-fn non_copied_references(ctx: &Ctx) -> Vec<String> {
+fn non_copied_references<'a>(ctx: &Ctx<'a, '_>) -> Vec<String> {
     let Some(path) = &ctx.project.info.path else { return vec![] };
     let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
     let mut names = Vec::new();
@@ -602,12 +602,12 @@ fn non_copied_references(ctx: &Ctx) -> Vec<String> {
     names
 }
 
-fn not_copied_local(ctx: &mut Ctx, _: Node) {
+fn not_copied_local<'a>(ctx: &mut Ctx<'a, '_>, _: Node<'a>) {
     let names = non_copied_references(ctx);
     if names.is_empty() {
         return;
     }
-    let mut found: Vec<(Node, String)> = Vec::new();
+    let mut found: Vec<(Node<'a>, String)> = Vec::new();
     for (n, info) in ctx.model.nodes() {
         if !n.is_any(&[Kind::Identifier, Kind::GenericName]) {
             continue;
@@ -630,7 +630,7 @@ fn not_copied_local(ctx: &mut Ctx, _: Node) {
     }
 }
 
-fn ignored_type(t: TypeRef) -> bool {
+fn ignored_type<'a>(t: TypeRef<'a>) -> bool {
     matches!(
         t.special,
         Special::Boolean
@@ -656,7 +656,7 @@ fn ignored_type(t: TypeRef) -> bool {
         || t.name.starts_with('<')
 }
 
-fn add_ty(out: &mut FxHashSet<TypeRef>, ty: Ty) {
+fn add_ty<'a>(out: &mut FxHashSet<TypeRef<'a>>, ty: Ty<'a>) {
     match ty.kind {
         TyKind::Named(def, args) => {
             if !ignored_type(def) {
@@ -676,7 +676,7 @@ fn add_ty(out: &mut FxHashSet<TypeRef>, ty: Ty) {
     }
 }
 
-fn add_value(out: &mut FxHashSet<TypeRef>, v: &AttrValue) {
+fn add_value<'a>(out: &mut FxHashSet<TypeRef<'a>>, v: &AttrValue<'a>) {
     match v {
         AttrValue::Type(t) => add_ty(out, *t),
         AttrValue::Array(items) => {
@@ -688,20 +688,20 @@ fn add_value(out: &mut FxHashSet<TypeRef>, v: &AttrValue) {
     }
 }
 
-fn add_attr(out: &mut FxHashSet<TypeRef>, a: &Attr) {
+fn add_attr<'a>(out: &mut FxHashSet<TypeRef<'a>>, a: &Attr<'a>) {
     add_ty(out, a.ty);
     for v in a.args.iter().chain(a.named.iter().map(|(_, v)| v)) {
         add_value(out, v);
     }
 }
 
-fn scan_coupling(ctx: &Ctx, node: Node, out: &mut FxHashSet<TypeRef>, root_type: bool) {
+fn scan_coupling<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, out: &mut FxHashSet<TypeRef<'a>>, root_type: bool) {
     add_ty(out, ctx.model.ty(node));
     if let Some(m) = ctx.model.member(node).filter(|m| m.is_static()) {
-        add_ty(out, Ty::named(m.container, &[]));
+        add_ty(out, Ty::named(ctx.project.world, m.container, &[]));
     }
     if let Some(c) = ctx.model.call(node).filter(|c| c.is_static() || c.is_extension()) {
-        add_ty(out, Ty::named(c.container, &[]));
+        add_ty(out, Ty::named(ctx.project.world, c.container, &[]));
     }
     for child in node.named() {
         let nested = child.kind().is_type_declaration()
@@ -714,7 +714,7 @@ fn scan_coupling(ctx: &Ctx, node: Node, out: &mut FxHashSet<TypeRef>, root_type:
     }
 }
 
-fn member_coupling(ctx: &Ctx, decl: Node, m: MemberRef, out: &mut FxHashSet<TypeRef>) {
+fn member_coupling<'a>(ctx: &Ctx<'a, '_>, decl: Node<'a>, m: MemberRef<'a>, out: &mut FxHashSet<TypeRef<'a>>) {
     add_ty(out, m.ty);
     for p in m.params {
         add_ty(out, p.ty);
@@ -728,7 +728,7 @@ fn member_coupling(ctx: &Ctx, decl: Node, m: MemberRef, out: &mut FxHashSet<Type
     scan_coupling(ctx, decl, out, false);
 }
 
-fn type_coupling(ctx: &Ctx, node: Node, t: TypeRef) -> FxHashSet<TypeRef> {
+fn type_coupling<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, t: TypeRef<'a>) -> FxHashSet<TypeRef<'a>> {
     let mut out = FxHashSet::default();
     for a in t.attributes() {
         add_attr(&mut out, a);
@@ -753,7 +753,7 @@ fn type_coupling(ctx: &Ctx, node: Node, t: TypeRef) -> FxHashSet<TypeRef> {
     out
 }
 
-fn member_coupling_full(ctx: &Ctx, node: Node, m: MemberRef) -> FxHashSet<TypeRef> {
+fn member_coupling_full<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>) -> FxHashSet<TypeRef<'a>> {
     let mut out = FxHashSet::default();
     member_coupling(ctx, node, m, &mut out);
     let mut c = Some(m.container);
@@ -764,7 +764,7 @@ fn member_coupling_full(ctx: &Ctx, node: Node, m: MemberRef) -> FxHashSet<TypeRe
     out
 }
 
-fn coupling(ctx: &mut Ctx, node: Node) {
+fn coupling<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.enabled("CA1506") {
         return;
     }
@@ -799,19 +799,19 @@ fn coupling(ctx: &mut Ctx, node: Node) {
 }
 
 #[derive(Default)]
-struct Metrics {
+struct Metrics<'a> {
     lines: u64,
     ops: u64,
     operands: u64,
-    distinct_ops: FxHashSet<(&'static str, &'static str)>,
-    distinct_operands: FxHashSet<Sym>,
-    literal_operands: FxHashSet<&'static str>,
+    distinct_ops: FxHashSet<(&'static str, &'a str)>,
+    distinct_operands: FxHashSet<Sym<'a>>,
+    literal_operands: FxHashSet<&'a str>,
     complexity: u64,
     any: bool,
 }
 
-impl Metrics {
-    fn union(&mut self, other: &Metrics) {
+impl<'a> Metrics<'a> {
+    fn union(&mut self, other: &Metrics<'a>) {
         self.lines += other.lines;
         self.ops += other.ops;
         self.operands += other.operands;
@@ -833,7 +833,7 @@ impl Metrics {
     }
 }
 
-fn operand(ctx: &Ctx, node: Node, m: &mut Metrics) {
+fn operand<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: &mut Metrics<'a>) {
     let sym = ctx.model.sym(node);
     if sym != Sym::None {
         m.distinct_operands.insert(sym);
@@ -843,7 +843,7 @@ fn operand(ctx: &Ctx, node: Node, m: &mut Metrics) {
     m.operands += 1;
 }
 
-fn count_metrics(ctx: &Ctx, node: Node, m: &mut Metrics, root: Node) {
+fn count_metrics<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: &mut Metrics<'a>, root: Node<'a>) {
     if node != root && (node.kind().is_type_declaration() || node.kind().is_member_declaration() || node.is(Kind::LocalFunctionStatement)) {
         return;
     }
@@ -874,7 +874,7 @@ fn count_metrics(ctx: &Ctx, node: Node, m: &mut Metrics, root: Node) {
     if matches!(kind, Kind::VariableDeclarator) && node.child(Field::Value).is_some() {
         m.lines += 1;
     }
-    let operator: Option<(&'static str, &'static str)> = match kind {
+    let operator: Option<(&'static str, &'a str)> = match kind {
         Kind::BinaryExpression | Kind::PrefixUnaryExpression | Kind::PostfixUnaryExpression | Kind::AssignmentExpression => Some(("op", node.op())),
         Kind::InvocationExpression => Some(("invoke", "")),
         Kind::ObjectCreationExpression | Kind::ImplicitObjectCreationExpression => Some(("new", "")),
@@ -932,7 +932,7 @@ fn count_metrics(ctx: &Ctx, node: Node, m: &mut Metrics, root: Node) {
     }
 }
 
-fn member_metrics(ctx: &Ctx, node: Node, m: MemberRef) -> Metrics {
+fn member_metrics<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>) -> Metrics<'a> {
     let mut out = Metrics::default();
     if m.is_field() || m.kind == MemberKind::Event && node.is(Kind::VariableDeclarator) {
         if let Some(v) = node.child(Field::Value) {
@@ -963,7 +963,7 @@ fn member_metrics(ctx: &Ctx, node: Node, m: MemberRef) -> Metrics {
     out
 }
 
-fn maintainability(ctx: &mut Ctx, node: Node) {
+fn maintainability<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.enabled("CA1505") {
         return;
     }
@@ -977,7 +977,7 @@ fn maintainability(ctx: &mut Ctx, node: Node) {
         let mut effective = 0u64;
         let mut single_mi = None;
         let mut field_threshold = 99i32;
-        let mut fields: Vec<(MemberRef, i32)> = Vec::new();
+        let mut fields: Vec<(MemberRef<'a>, i32)> = Vec::new();
         for m in t.members().all.iter().copied().filter(|m| m.container == t && !m.flags.has(Flags::SYNTHESIZED)) {
             let Some(d) = m.decl.filter(|d| std::ptr::eq(d.file(), ctx.file)) else { continue };
             let metrics = member_metrics(ctx, d, m);
@@ -1030,7 +1030,7 @@ fn maintainability(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn metrics_config(ctx: &mut Ctx, node: Node) {
+fn metrics_config<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.files.first().is_some_and(|f| std::ptr::eq(*f, ctx.file)) {
         return;
     }

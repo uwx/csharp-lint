@@ -22,7 +22,7 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["CA1510"], kinds: &[Kind::IfStatement], run: null_guard },
 ];
 
-fn general_catch(ctx: &mut Ctx, node: Node) {
+fn general_catch<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(keyword) = node.find(Kind::KwCatch) else { return };
     let ty = node.find(Kind::CatchDeclaration).and_then(Node::ty).map(|t| ctx.model.ty(t));
     let general = ty.is_none_or(|t| t.is(Special::Exception) || t.is_named("System", "SystemException", 0));
@@ -32,7 +32,7 @@ fn general_catch(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn throw_in_finally(ctx: &mut Ctx, node: Node) {
+fn throw_in_finally<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let guarded = node
         .ancestors()
         .take_while(|a| !a.kind().is_function_boundary() && !a.kind().is_member_declaration())
@@ -43,7 +43,7 @@ fn throw_in_finally(ctx: &mut Ctx, node: Node) {
 }
 
 /// Weak (`CA5350`) and broken (`CA5351`) algorithms by type name.
-fn weak_algorithm(ty: Ty) -> Option<&'static str> {
+fn weak_algorithm<'a>(ty: Ty<'a>) -> Option<&'static str> {
     let def = ty.def().filter(|d| d.namespace == "System.Security.Cryptography")?;
     ["SHA1", "TripleDES", "HMACSHA1", "RIPEMD160", "HMACRIPEMD160"]
         .iter()
@@ -52,7 +52,7 @@ fn weak_algorithm(ty: Ty) -> Option<&'static str> {
         .or_else(|| ["MD5", "DES", "RC2", "HMACMD5"].iter().find(|n| def.name.starts_with(**n)).map(|_| "CA5351"))
 }
 
-fn creations(ctx: &mut Ctx, node: Node) {
+fn creations<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let ty = ctx.model.ty(node);
     let Some(def) = ty.def() else { return };
     let thrown = node.outer_paren().parent().is_some_and(|p| p.is_any(&[Kind::ThrowStatement, Kind::ThrowExpression]));
@@ -74,13 +74,13 @@ fn creations(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn receiver_and_name(call: Node) -> Option<(Node, Node)> {
+fn receiver_and_name<'a>(call: Node<'a>) -> Option<(Node<'a>, Node<'a>)> {
     let callee = call.expr().filter(|c| c.is(Kind::MemberAccessExpression))?;
     Some((callee.expr()?, callee.name()?))
 }
 
 /// The one-character string constant as a char literal.
-fn as_char(ctx: &Ctx, node: Node) -> Option<String> {
+fn as_char<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<String> {
     let Some(Const::Str(s)) = ctx.model.constant(node).filter(|_| node.is(Kind::StringLiteral)) else { return None };
     if s.encode_utf16().count() != 1 {
         return None;
@@ -93,21 +93,21 @@ fn as_char(ctx: &Ctx, node: Node) -> Option<String> {
     })
 }
 
-fn is_enumerable_call(m: MemberRef, name: &str, params: usize) -> bool {
+fn is_enumerable_call<'a>(m: MemberRef<'a>, name: &str, params: usize) -> bool {
     m.is("System.Linq", "Enumerable", name) && m.params.len() == params
 }
 
 /// `Count`, `Length` or `IsEmpty` when the type has it as a cheap property.
-fn size_property(ctx: &Ctx, ty: Ty) -> Option<&'static str> {
+fn size_property<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> Option<&'static str> {
     if ty.element().is_some() {
         return Some("Length");
     }
     ["Count", "Length"].into_iter().find(|n| ctx.project.lookup(ty, n).first().is_some_and(|f| f.member.is_property() && f.ty().is(Special::Int32)))
 }
 
-fn calls(ctx: &mut Ctx, node: Node) {
+fn calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     if m.is_static() && matches!(m.name, "Create" | "HashData") {
         if let Some(id) = weak_algorithm(m.container.self_ty()) {
             ctx.report(id, node, format!("`{}` no longer protects data", m.container.name));
@@ -163,7 +163,7 @@ fn calls(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn comparisons(ctx: &mut Ctx, node: Node) {
+fn comparisons<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     let op = node.op();
     if matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=") {
@@ -224,7 +224,7 @@ fn comparisons(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn configure_await(ctx: &mut Ctx, node: Node) {
+fn configure_await<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.is_any(&[Kind::LocalDeclarationStatement, Kind::UsingStatement]) {
         // `await using var x = ...;` awaits the disposal.
         let value = node.find(Kind::VariableDeclaration).and_then(|d| d.find(Kind::VariableDeclarator)).and_then(|d| d.child(Field::Value));
@@ -262,13 +262,13 @@ fn configure_await(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn property_self_assignment(ctx: &mut Ctx, node: Node) {
+fn property_self_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(l), Some(r)) = (node.left(), node.right()) else { return };
     if node.op() != "=" || node.parent_kind() == Kind::InitializerExpression {
         return;
     }
     let same = matches!((ctx.model.sym(l), ctx.model.sym(r)), (Sym::Member(a), Sym::Member(b)) if a == b && a.is_property());
-    let bare = |n: Node| n.is(Kind::Identifier) || n.is(Kind::MemberAccessExpression) && n.expr().is_some_and(|e| e.is(Kind::This));
+    let bare = |n: Node<'a>| n.is(Kind::Identifier) || n.is(Kind::MemberAccessExpression) && n.expr().is_some_and(|e| e.is(Kind::This));
     if same && (l.same_code(r) || bare(l) && bare(r)) {
         ctx.report("CA2245", node, format!("`{}` is assigned to itself", l.text()));
     }
@@ -284,7 +284,7 @@ fn multidimensional(ctx: &mut Ctx, node: Node) {
 }
 
 /// `if (x == null) throw new ArgumentNullException(nameof(x));`
-fn null_guard(ctx: &mut Ctx, node: Node) {
+fn null_guard<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let helper = ctx.project.find_type("System", "ArgumentNullException", 0).is_some_and(|t| !t.members().named("ThrowIfNull").is_empty());
     let (Some(c), Some(body)) = (node.condition(), node.child(Field::Consequence)) else { return };
     if !helper || node.child(Field::Alternative).is_some() {
@@ -298,7 +298,7 @@ fn null_guard(ctx: &mut Ctx, node: Node) {
     let statement = if body.is(Kind::Block) { body.named().next().filter(|_| body.named().count() == 1) } else { Some(body) };
     let thrown = statement.filter(|s| s.is(Kind::ThrowStatement)).and_then(Node::expr);
     let (Some(subject), Some(thrown)) = (subject.filter(|s| s.is(Kind::Identifier)), thrown) else { return };
-    let args: Vec<Node> = thrown.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = thrown.args().filter_map(Node::expr).collect();
     let names_subject = matches!(args[..], [a] if ctx.model.constant(a).and_then(Const::as_str) == Some(subject.text()));
     let parameter = ctx.model.local(subject).is_some_and(|l| l.is_parameter() && !l.ty.is_value_type());
     if ctx.model.ty(thrown).is_named("System", "ArgumentNullException", 0) && names_subject && parameter {

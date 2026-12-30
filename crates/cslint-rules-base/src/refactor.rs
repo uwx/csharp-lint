@@ -33,12 +33,12 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// `x == 1 || x == 2` and `x < 1 || x > 9`.
-fn logical_pattern(ctx: &mut Ctx, node: Node) {
+fn logical_pattern<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !ctx.project.info.lang_version.at_least(9) || node.op() != "||" || ctx.in_expression_tree(node) {
         return;
     }
     let (Some(l), Some(r), Some(op)) = (node.left().map(Node::unparen), node.right().map(Node::unparen), node.operator()) else { return };
-    let part = |n: Node| -> Option<(Node, String)> {
+    let part = |n: Node<'a>| -> Option<(Node<'a>, String)> {
         let (subject, value) = (n.left()?, n.right()?);
         let simple = subject.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) && ctx.model.constant(value).is_some();
         if !n.is(Kind::BinaryExpression) || !simple || ctx.model.member(n).is_some() || subject.descendants().any(|d| d.is(Kind::InvocationExpression)) {
@@ -66,23 +66,23 @@ fn logical_pattern(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn only_statement(node: Node) -> Option<Node> {
+fn only_statement<'a>(node: Node<'a>) -> Option<Node<'a>> {
     if !node.is(Kind::Block) {
         return Some(node);
     }
-    let statements: Vec<Node> = node.named().collect();
+    let statements: Vec<Node<'a>> = node.named().collect();
     match statements[..] {
         [s] => Some(s),
         _ => None,
     }
 }
 
-fn only_assignment(node: Node) -> Option<Node> {
+fn only_assignment<'a>(node: Node<'a>) -> Option<Node<'a>> {
     let statement = only_statement(node).filter(|s| s.is(Kind::ExpressionStatement))?;
     statement.expr().filter(|e| e.is(Kind::AssignmentExpression) && e.op() == "=")
 }
 
-fn coalescing_assignment(ctx: &mut Ctx, node: Node) {
+fn coalescing_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(c), Some(body)) = (node.condition(), node.child(Field::Consequence)) else { return };
     if node.child(Field::Alternative).is_some() || !ctx.project.info.lang_version.at_least(8) {
         return;
@@ -117,7 +117,7 @@ fn coalescing_assignment(ctx: &mut Ctx, node: Node) {
         });
         match first {
             Some(first) => {
-                let simple = |n: Node| {
+                let simple = |n: Node<'a>| {
                     n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ObjectCreationExpression])
                         || n.kind().is_literal()
                 };
@@ -134,7 +134,7 @@ fn coalescing_assignment(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn if_to_ternary(ctx: &mut Ctx, node: Node) {
+fn if_to_ternary<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(c), Some(a), Some(b)) = (node.condition(), node.child(Field::Consequence), node.child(Field::Alternative).and_then(Node::body)) else { return };
     if node.parent_kind() == Kind::ElseClause {
         return;
@@ -147,7 +147,7 @@ fn if_to_ternary(ctx: &mut Ctx, node: Node) {
     let plain =
         |n: Node| !n.is_any(&[Kind::ConditionalExpression, Kind::BinaryExpression, Kind::LambdaExpression, Kind::InitializerExpression]) && n.is_single_line();
     let alike = ctx.model.ty(v).is_known() && ctx.model.ty(v).same(ctx.model.ty(w));
-    let null = |n: Node, other: Node| n.is(Kind::NullLiteral) && ctx.model.ty(other).is_reference_type();
+    let null = |n: Node<'a>, other: Node<'a>| n.is(Kind::NullLiteral) && ctx.model.ty(other).is_reference_type();
     let same_type = alike || null(v, w) || null(w, v);
     // Several tests and two values are too much for one expression.
     if c.walk().filter(|n| n.is(Kind::BinaryExpression) && matches!(n.op(), "&&" | "||")).count() > 1 {
@@ -170,15 +170,15 @@ fn if_to_ternary(ctx: &mut Ctx, node: Node) {
 }
 
 /// Both branches make the same call with one different argument.
-fn ternary_argument(ctx: &mut Ctx, node: Node, c: Node, a: Node, b: Node) {
-    let call = |n: Node| only_statement(n).filter(|s| s.is(Kind::ExpressionStatement)).and_then(Node::expr).filter(|e| e.is(Kind::InvocationExpression));
+fn ternary_argument<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, c: Node<'a>, a: Node<'a>, b: Node<'a>) {
+    let call = |n: Node<'a>| only_statement(n).filter(|s| s.is(Kind::ExpressionStatement)).and_then(Node::expr).filter(|e| e.is(Kind::InvocationExpression));
     let (Some(x), Some(y)) = (call(a), call(b)) else { return };
     let same_target = x.expr().zip(y.expr()).is_some_and(|(l, r)| l.same_code(r)) && ctx.model.call(x).is_some() && ctx.model.call(x) == ctx.model.call(y);
-    let (left, right): (Vec<Node>, Vec<Node>) = (x.args().collect(), y.args().collect());
-    let different: Vec<(Node, Node)> = left.iter().copied().zip(right.iter().copied()).filter(|(l, r)| !l.same_code(*r)).collect();
+    let (left, right): (Vec<Node<'a>>, Vec<Node<'a>>) = (x.args().collect(), y.args().collect());
+    let different: Vec<(Node<'a>, Node<'a>)> = left.iter().copied().zip(right.iter().copied()).filter(|(l, r)| !l.same_code(*r)).collect();
     let [(l, r)] = different[..] else { return };
     let (Some(v), Some(w)) = (l.expr(), r.expr()) else { return };
-    let plain = |n: Node| {
+    let plain = |n: Node<'a>| {
         (n.kind().is_literal() || n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression])) && n.parent().is_some_and(|p| p.modifiers().next().is_none())
     };
     let known = ctx.model.ty(v).is_known() && ctx.model.ty(v).same(ctx.model.ty(w));
@@ -194,7 +194,7 @@ fn ternary_argument(ctx: &mut Ctx, node: Node, c: Node, a: Node, b: Node) {
 }
 
 /// Test runners and web services call these on an instance; obsolete members are not worth changing.
-fn stays_instance(a: &Attr) -> bool {
+fn stays_instance<'a>(a: &Attr<'a>) -> bool {
     let runner = |n: &str| ["Xunit", "NUnit.Framework", "Microsoft.VisualStudio.TestTools.UnitTesting", "System.Web.Services"].contains(&n);
     let Some(t) = a.ty.def() else { return true };
     if a.is("System.ObsoleteAttribute") {
@@ -203,7 +203,7 @@ fn stays_instance(a: &Attr) -> bool {
     runner(t.namespace) || t.base().and_then(Ty::def).is_some_and(|b| runner(b.namespace))
 }
 
-fn make_static(ctx: &mut Ctx, node: Node) {
+fn make_static<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let fixed = m.flags.any(Flags::STATIC | Flags::ABSTRACT | Flags::VIRTUAL | Flags::OVERRIDE | Flags::EXTERN | Flags::PARTIAL | Flags::AUTO);
     if fixed
@@ -223,7 +223,7 @@ fn make_static(ctx: &mut Ctx, node: Node) {
                 !u.is_static()
                     && u.kind != MemberKind::Constructor
                     && !u.decl.is_some_and(|d| d.is(Kind::LocalFunctionStatement))
-                    // `x.Member` goes through its own receiver.
+                    // `x.Member<'a>` goes through its own receiver.
                     && n.is_any(&[Kind::Identifier, Kind::GenericName])
                     && !n.parent().is_some_and(|p| {
                         p.is_any(&[Kind::MemberAccessExpression, Kind::MemberBindingExpression, Kind::Subpattern]) && p.name() == Some(n)
@@ -256,7 +256,7 @@ fn make_static(ctx: &mut Ctx, node: Node) {
 }
 
 /// Callers that name an instance would have to change, so the fix is for members that only this file can use, and by name.
-fn static_edits(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::MemberRef) -> Vec<Edit> {
+fn static_edits<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: cslint_lint::semantic::symbol::MemberRef<'a>) -> Vec<Edit> {
     let here = m.access == Access::Private && m.container.decls.get().is_some_and(|d| d.len() == 1);
     let by_name = ctx.model.nodes().filter(|(_, i)| i.sym.member() == Some(m)).all(|(n, _)| {
         !n.is(Kind::MemberAccessExpression)
@@ -272,19 +272,19 @@ fn static_edits(ctx: &Ctx, node: Node, m: cslint_lint::semantic::symbol::MemberR
 }
 
 /// Uses of a local in source order.
-fn uses(ctx: &Ctx, declarator: Node) -> Vec<Node> {
+fn uses<'a>(ctx: &Ctx<'a, '_>, declarator: Node<'a>) -> Vec<Node<'a>> {
     let Some(local) = ctx.model.declared(declarator) else { return Vec::new() };
     ctx.model.nodes().filter(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Local(local)).map(|(n, _)| n).collect()
 }
 
 /// The local declaration statement when it declares nothing else.
-fn sole_statement(declarator: Node) -> Option<Node> {
+fn sole_statement<'a>(declarator: Node<'a>) -> Option<Node<'a>> {
     let declaration = declarator.parent()?;
     let statement = declaration.parent().filter(|s| s.is(Kind::LocalDeclarationStatement))?;
     (declaration.find_all(Kind::VariableDeclarator).count() == 1).then_some(statement)
 }
 
-fn inline_out(ctx: &mut Ctx, node: Node) {
+fn inline_out<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(name), Some(block)) = (node.name(), node.ancestor(Kind::Block)) else { return };
     if node.parent().and_then(Node::parent).is_none_or(|s| !s.is(Kind::LocalDeclarationStatement) || s.modifiers().next().is_some()) {
         return;
@@ -325,7 +325,7 @@ fn inline_out(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn join_declaration(ctx: &mut Ctx, node: Node) {
+fn join_declaration<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.child(Field::Value).is_some() {
         return;
     }
@@ -346,7 +346,7 @@ fn join_declaration(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("JoinDeclarationAndInitializer", name, "Declare the variable where it gets its value", Safety::Safe, edits);
 }
 
-fn redundant_cast(ctx: &mut Ctx, node: Node) {
+fn redundant_cast<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(ty)) = (node.expr(), node.ty()) else { return };
     let (from, to) = (ctx.model.ty(e), ctx.model.ty(ty));
     if !from.is_known() || from.has_error() || to.has_error() || from.is_dynamic() || to.is_dynamic() || ctx.model.member(node).is_some() {
@@ -410,25 +410,25 @@ fn redundant_cast(ctx: &mut Ctx, node: Node) {
         edits.push(replace(t, t.text()));
     }
     for id in ["RedundantCast", "IDE0004"] {
-        ctx.report_fix(id, range.clone(), format!("The value already is `{}`", from.bare().display()), Safety::Safe, edits.clone());
+        ctx.report_fix(id, range.clone(), format!("The value already is `{}`", from.bare(ctx.project.world).display()), Safety::Safe, edits.clone());
     }
 }
 
 /// Whether the short name of `ty`, and of its type arguments, means that type at `node`.
-pub fn is_nameable(ctx: &Ctx, node: Node, ty: Ty) -> bool {
+pub fn is_nameable<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, ty: Ty<'a>) -> bool {
     if let Some(element) = ty.element() {
         return is_nameable(ctx, node, element);
     }
     let TyKind::Named(def, args) = ty.kind else { return ty.is_type_param() };
     let env = ctx.project.env(node, ctx.model.enclosing_type(node));
     let visible = def.special.keyword().is_some()
-        || def.container.is_some_and(|c| is_nameable(ctx, node, Ty::named(c, &[])))
+        || def.container.is_some_and(|c| is_nameable(ctx, node, Ty::named(ctx.project.world, c, &[])))
         || !env.is_ambiguous(node.file(), def.name, def.arity) && matches!(env.simple(node.file(), def.name, def.arity), Some(Named::Type(t)) if t == def);
     visible && args.iter().all(|a| is_nameable(ctx, node, *a))
 }
 
 /// A numeric cast the surrounding operator or target performs anyway.
-fn implied_numeric(ctx: &Ctx, outer: Node, operand: Node, from: Ty, to: Ty) -> bool {
+fn implied_numeric<'a>(ctx: &Ctx<'a, '_>, outer: Node<'a>, operand: Node<'a>, from: Ty<'a>, to: Ty<'a>) -> bool {
     if !from.is_numeric() || !to.is_numeric() {
         return false;
     }
@@ -438,7 +438,7 @@ fn implied_numeric(ctx: &Ctx, outer: Node, operand: Node, from: Ty, to: Ty) -> b
     match parent.kind() {
         Kind::BinaryExpression if matches!(parent.op(), "+" | "-" | "*" | "/" | "%" | "<" | ">" | "<=" | ">=" | "==" | "!=") => {
             let other = if parent.left() == Some(outer) { parent.right() } else { parent.left() };
-            let other = other.map_or_else(Ty::error, |o| ctx.model.ty(o));
+            let other = other.map_or_else(|| Ty::error(ctx.project.world), |o| ctx.model.ty(o));
             // `uint` with a signed operand is computed as `long` with or without the cast.
             let widens = from.is(Special::UInt32) && to.is(Special::Int64) && matches!(other.special(), Special::Int32 | Special::Int16 | Special::SByte);
             other.same(to) || widens
@@ -449,11 +449,11 @@ fn implied_numeric(ctx: &Ctx, outer: Node, operand: Node, from: Ty, to: Ty) -> b
     }
 }
 
-fn converts(ctx: &Ctx, from: Ty, to: Ty) -> bool {
+fn converts<'a>(ctx: &Ctx<'a, '_>, from: Ty<'a>, to: Ty<'a>) -> bool {
     to.is_known() && matches!(ctx.project.implicit(from, None, to), Some(Conversion::Identity | Conversion::Reference))
 }
 
-fn enum_switch(ctx: &mut Ctx, node: Node) {
+fn enum_switch<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(e), Some(keyword)) = (node.expr(), node.find(Kind::KwSwitch)) else { return };
     let Some(def) = ctx.model.ty(e).def().filter(|d| d.is_enum()) else { return };
     let mut handled: Vec<i128> = Vec::new();
@@ -516,13 +516,13 @@ fn enum_switch(ctx: &mut Ctx, node: Node) {
         let message = format!("Only `default` handles {shown}{more}");
         ctx.report_fix("SwitchStatementHandlesSomeKnownEnumValuesWithDefault", keyword, message, Safety::Safe, edits);
     } else {
-        let constants: Vec<Node> = node.find_all(Kind::SwitchSection).flat_map(Node::named).filter_map(|l| l.child(Field::Pattern)?.expr()).collect();
+        let constants: Vec<Node<'a>> = node.find_all(Kind::SwitchSection).flat_map(Node::named).filter_map(|l| l.child(Field::Pattern)?.expr()).collect();
         let edits = super::edits::enum_cases(ctx, node, def, &constants);
         ctx.report_fix("SwitchStatementMissingSomeEnumCasesNoDefault", keyword, format!("Nothing handles {shown}{more}"), Safety::Suggestion, edits);
     }
 }
 
-fn hidden_new_type(ctx: &mut Ctx, node: Node) {
+fn hidden_new_type<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(parent) = node.parent() else { return };
     // A declaration, or an element of a collection whose type is spelled out, shows the type.
     // An expression body sits right next to the return type.
@@ -538,7 +538,7 @@ fn hidden_new_type(ctx: &mut Ctx, node: Node) {
     }
     let ty = ctx.model.converted(node).strip_nullable();
     let Some(new) = node.find(Kind::KwNew).filter(|_| ty.is_known() && !ty.has_error()) else { return };
-    let text = format!("new {}", ty.bare().display());
+    let text = format!("new {}", ty.bare(ctx.project.world).display());
     let mut edits = Vec::new();
     if is_nameable(ctx, node, ty) {
         edits = ctx.pin_imports(ty);

@@ -10,7 +10,7 @@ pub const CHECKS: &[Check] = &[Check {
     run: patterns,
 }];
 
-fn patterns(ctx: &mut Ctx, node: Node) {
+fn patterns<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let regex = m.container.is_named("System.Text.RegularExpressions", "Regex");
     for (i, arg) in node.args().enumerate() {
@@ -54,7 +54,7 @@ struct Char {
 }
 
 /// The characters of a string literal with their places in the source.
-fn characters(literal: Node) -> Option<Vec<Char>> {
+fn characters<'a>(literal: Node<'a>) -> Option<Vec<Char>> {
     let text = literal.text();
     let interpolated = literal.is(Kind::InterpolatedStringExpression);
     if !literal.kind().is_string_literal() && !interpolated || interpolated && text.contains(['{', '}']) || text.ends_with("u8") {
@@ -104,7 +104,7 @@ struct Scan<'a> {
     at: usize,
     /// Where the content of the literal ends.
     end: u32,
-    literal: Node,
+    literal: Node<'a>,
     /// White space and comments are ignored.
     spaced: bool,
     found: Vec<(&'static str, Range<u32>, String)>,

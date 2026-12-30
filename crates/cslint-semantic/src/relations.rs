@@ -3,17 +3,17 @@
 use super::constant;
 use super::symbol::*;
 use super::ty::{Ann, Ty, TyKind};
-use super::world::Project;
+use super::world::{Project, World};
 
 /// Replaces the type parameters of `def` (and its containers) with `args`.
-pub fn substitute(ty: Ty, def: TypeRef, args: &[Ty]) -> Ty {
+pub fn substitute<'a>(world: &'a World<'a>, ty: Ty<'a>, def: TypeRef<'a>, args: &[Ty<'a>]) -> Ty<'a> {
     if args.is_empty() {
         return ty;
     }
-    ty.substitute(&|p| type_argument(p, def, args))
+    ty.substitute(world, &|p| type_argument(p, def, args))
 }
 
-fn type_argument(param: TypeParamRef, def: TypeRef, args: &[Ty]) -> Option<Ty> {
+fn type_argument<'a>(param: TypeParamRef<'a>, def: TypeRef<'a>, args: &[Ty<'a>]) -> Option<Ty<'a>> {
     let own = def.type_params.get().copied().unwrap_or(&[]);
     let split = args.len().checked_sub(own.len())?;
     if let Some(i) = own.iter().position(|p| *p == param) {
@@ -24,26 +24,26 @@ fn type_argument(param: TypeParamRef, def: TypeRef, args: &[Ty]) -> Option<Ty> {
 
 /// A member together with the constructed type it was found in.
 #[derive(Clone, Copy, Debug)]
-pub struct Found {
-    pub member: MemberRef,
-    pub owner: Ty,
+pub struct Found<'a> {
+    pub member: MemberRef<'a>,
+    pub owner: Ty<'a>,
 }
 
-impl Found {
-    pub fn map(self, ty: Ty) -> Ty {
+impl<'a> Found<'a> {
+    pub fn map(self, ty: Ty<'a>) -> Ty<'a> {
         match self.owner.kind {
-            TyKind::Named(d, args) => substitute(ty, d, args),
+            TyKind::Named(d, args) => substitute(self.member.container.assembly.world, ty, d, args),
             _ => ty,
         }
     }
-    pub fn ty(self) -> Ty {
+    pub fn ty(self) -> Ty<'a> {
         self.map(self.member.ty)
     }
 }
 
-impl Project {
+impl<'a> Project<'a> {
     /// The class or struct a type behaves as for member lookup.
-    pub fn underlying(&self, ty: Ty) -> Ty {
+    pub fn underlying(&self, ty: Ty<'a>) -> Ty<'a> {
         match ty.kind {
             TyKind::Array(..) => self.special(Special::Array),
             TyKind::Dynamic => self.special(Special::Object),
@@ -52,19 +52,19 @@ impl Project {
         }
     }
 
-    pub fn value_tuple(&self, elements: &[Ty]) -> Ty {
+    pub fn value_tuple(&self, elements: &[Ty<'a>]) -> Ty<'a> {
         if elements.len() > 7 {
             let rest = self.value_tuple(&elements[7..]);
             let mut args = elements[..7].to_vec();
             args.push(rest);
-            return self.world.find("System", "ValueTuple", 8).map_or_else(Ty::error, |d| Ty::named(d, &args));
+            return self.world.find("System", "ValueTuple", 8).map_or_else(|| Ty::error(self.world), |d| Ty::named(self.world, d, &args));
         }
-        self.world.find("System", "ValueTuple", elements.len()).map_or_else(Ty::error, |d| Ty::named(d, elements))
+        self.world.find("System", "ValueTuple", elements.len()).map_or_else(|| Ty::error(self.world), |d| Ty::named(self.world, d, elements))
     }
 
-    pub fn base_of(&self, ty: Ty) -> Option<Ty> {
+    pub fn base_of(&self, ty: Ty<'a>) -> Option<Ty<'a>> {
         match ty.kind {
-            TyKind::Named(d, args) => d.base().map(|b| substitute(b, d, args)),
+            TyKind::Named(d, args) => d.base().map(|b| substitute(self.world, b, d, args)),
             TyKind::Array(..) => Some(self.special(Special::Array)),
             TyKind::Tuple(..) => Some(self.special(Special::ValueType)),
             _ => None,
@@ -72,14 +72,14 @@ impl Project {
     }
 
     /// The type and its base classes, most derived first.
-    pub fn base_chain(&self, ty: Ty) -> impl Iterator<Item = Ty> {
+    pub fn base_chain(&self, ty: Ty<'a>) -> impl Iterator<Item = Ty<'a>> {
         std::iter::successors(Some(ty), |t| self.base_of(*t)).take(64)
     }
 
     /// Every implemented interface, inherited ones included.
-    pub fn all_interfaces(&self, ty: Ty) -> Vec<Ty> {
+    pub fn all_interfaces(&self, ty: Ty<'a>) -> Vec<Ty<'a>> {
         match ty.kind {
-            TyKind::Named(d, args) => interfaces_of(d).iter().map(|i| substitute(*i, d, args)).collect(),
+            TyKind::Named(d, args) => interfaces_of(d).iter().map(|i| substitute(self.world, *i, d, args)).collect(),
             TyKind::Array(e, 1) => {
                 let mut out = interfaces_of(match self.special(Special::Array).def() {
                     Some(d) => d,
@@ -87,7 +87,7 @@ impl Project {
                 })
                 .to_vec();
                 for name in ["IList", "ICollection", "IEnumerable", "IReadOnlyList", "IReadOnlyCollection"] {
-                    out.extend(self.world.find("System.Collections.Generic", name, 1).map(|d| Ty::named(d, &[e])));
+                    out.extend(self.world.find("System.Collections.Generic", name, 1).map(|d| Ty::named(self.world, d, &[e])));
                 }
                 out
             }
@@ -108,7 +108,7 @@ impl Project {
     }
 
     /// `ty` itself, a base class or an interface constructed from `def`.
-    pub fn as_instance_of(&self, ty: Ty, def: TypeRef) -> Option<Ty> {
+    pub fn as_instance_of(&self, ty: Ty<'a>, def: TypeRef<'a>) -> Option<Ty<'a>> {
         if def.is_interface() {
             if ty.def() == Some(def) {
                 return Some(ty);
@@ -121,16 +121,16 @@ impl Project {
         self.base_chain(ty).find(|t| t.def() == Some(def))
     }
 
-    pub fn implements(&self, ty: Ty, namespace: &str, name: &str, arity: usize) -> Option<Ty> {
+    pub fn implements(&self, ty: Ty<'a>, namespace: &str, name: &str, arity: usize) -> Option<Ty<'a>> {
         self.world.find(namespace, name, arity).and_then(|d| self.as_instance_of(ty, d))
     }
 
-    pub fn is_disposable(&self, ty: Ty) -> bool {
+    pub fn is_disposable(&self, ty: Ty<'a>) -> bool {
         self.implements(ty, "System", "IDisposable", 0).is_some()
     }
 
     /// Whether `ty` is `base` or derives from it.
-    pub fn derives_from(&self, ty: Ty, base: Ty) -> bool {
+    pub fn derives_from(&self, ty: Ty<'a>, base: Ty<'a>) -> bool {
         if base.is_object() {
             return true;
         }
@@ -143,18 +143,18 @@ impl Project {
         self.base_chain(ty).any(|t| t.same(base))
     }
 
-    pub fn is_exception(&self, ty: Ty) -> bool {
+    pub fn is_exception(&self, ty: Ty<'a>) -> bool {
         self.derives_from(ty, self.special(Special::Exception))
     }
 
-    /// Members called `name`, most derived first; members hidden or overridden by a found one are dropped.
-    pub fn lookup(&self, ty: Ty, name: &str) -> Vec<Found> {
-        let mut out: Vec<Found> = Vec::new();
+    /// Members<'a> called `name`, most derived first; members hidden or overridden by a found one are dropped.
+    pub fn lookup(&self, ty: Ty<'a>, name: &str) -> Vec<Found<'a>> {
+        let mut out: Vec<Found<'a>> = Vec::new();
         self.lookup_into(ty, name, &mut out, 0);
         out
     }
 
-    fn lookup_into(&self, ty: Ty, name: &str, out: &mut Vec<Found>, depth: usize) {
+    fn lookup_into(&self, ty: Ty<'a>, name: &str, out: &mut Vec<Found<'a>>, depth: usize) {
         if depth > 32 {
             return;
         }
@@ -190,7 +190,7 @@ impl Project {
         }
     }
 
-    fn collect(&self, owner: Ty, name: &str, out: &mut Vec<Found>) {
+    fn collect(&self, owner: Ty<'a>, name: &str, out: &mut Vec<Found<'a>>) {
         let Some(def) = owner.def() else { return };
         for member in def.members().named(name) {
             if member.explicit_interface.is_some() || member.kind == MemberKind::Constructor || member.is_extension() && !member.is_static() {
@@ -200,7 +200,7 @@ impl Project {
             let hidden = out.iter().any(|o| {
                 (o.member.is_method() && member.is_method() || o.member.kind == MemberKind::Indexer && member.kind == MemberKind::Indexer)
                     && o.member.type_params.len() == member.type_params.len()
-                    && same_params(*o, found)
+                    && same_params(self.world, *o, found)
             });
             if !hidden {
                 out.push(found);
@@ -208,13 +208,13 @@ impl Project {
         }
     }
 
-    pub fn constructors(&self, ty: Ty) -> Vec<Found> {
+    pub fn constructors(&self, ty: Ty<'a>) -> Vec<Found<'a>> {
         let owner = self.underlying(ty);
         owner.def().map_or(vec![], |d| d.members().named(".ctor").iter().map(|member| Found { member, owner }).collect())
     }
 
     /// The member `member` overrides or, failing that, `None`.
-    pub fn overridden(&self, member: MemberRef) -> Option<Found> {
+    pub fn overridden(&self, member: MemberRef<'a>) -> Option<Found<'a>> {
         if !member.is_override() {
             return None;
         }
@@ -225,12 +225,12 @@ impl Project {
                 .named(member.name)
                 .iter()
                 .map(|m| Found { member: m, owner: t })
-                .find(|f| f.member.kind == member.kind && f.member.type_params.len() == member.type_params.len() && same_params(*f, me))
+                .find(|f| f.member.kind == member.kind && f.member.type_params.len() == member.type_params.len() && same_params(self.world, *f, me))
         })
     }
 
     /// Interface members implemented by `member`, explicitly or by name and signature.
-    pub fn implemented(&self, member: MemberRef) -> Vec<Found> {
+    pub fn implemented(&self, member: MemberRef<'a>) -> Vec<Found<'a>> {
         let owner = member.container.self_ty();
         if member.container.is_interface() || member.kind == MemberKind::Constructor {
             return Vec::new();
@@ -248,22 +248,22 @@ impl Project {
                     f.member.kind == member.kind
                         && f.member.is_static() == member.is_static()
                         && f.member.type_params.len() == member.type_params.len()
-                        && same_params(*f, me)
-                        && same_return(*f, me)
+                        && same_params(self.world, *f, me)
+                        && same_return(self.world, *f, me)
                 })
             })
             .collect()
     }
 
     /// Whether the signature is dictated by a base member or interface.
-    pub fn is_contract(&self, member: MemberRef) -> bool {
+    pub fn is_contract(&self, member: MemberRef<'a>) -> bool {
         member.is_override() || member.explicit_interface.is_some() || !self.implemented(member).is_empty()
     }
 
     // ---- conversions ----
 
     /// Classifies the implicit conversion from a type (with optional constant value) to another.
-    pub fn implicit(&self, from: Ty, constant: Option<&Const>, to: Ty) -> Option<Conversion> {
+    pub fn implicit(&self, from: Ty<'a>, constant: Option<&Const>, to: Ty<'a>) -> Option<Conversion> {
         use Conversion as C;
         if from.has_error() || to.has_error() {
             return Some(C::Unknown);
@@ -282,10 +282,10 @@ impl Project {
         if let Some(c) = self.standard(from, constant, to) {
             return Some(c);
         }
-        self.user_defined(from, constant, to, false).map(C::User)
+        self.user_defined(from, constant, to, false).map(|_| C::User)
     }
 
-    fn standard(&self, from: Ty, constant: Option<&Const>, to: Ty) -> Option<Conversion> {
+    fn standard(&self, from: Ty<'a>, constant: Option<&Const>, to: Ty<'a>) -> Option<Conversion> {
         use Conversion as C;
         if let Some(inner) = to.nullable_underlying() {
             let source = from.nullable_underlying().unwrap_or(from);
@@ -297,7 +297,7 @@ impl Project {
         self.standard_same(from, constant, to)
     }
 
-    fn standard_same(&self, from: Ty, constant: Option<&Const>, to: Ty) -> Option<Conversion> {
+    fn standard_same(&self, from: Ty<'a>, constant: Option<&Const>, to: Ty<'a>) -> Option<Conversion> {
         use Conversion as C;
         if from.same(to) {
             return Some(C::Identity);
@@ -356,7 +356,7 @@ impl Project {
     }
 
     /// Identity, inheritance, interface implementation and variance.
-    pub fn implicit_reference(&self, from: Ty, to: Ty) -> bool {
+    pub fn implicit_reference(&self, from: Ty<'a>, to: Ty<'a>) -> bool {
         if from.same(to) || to.is_object() {
             return true;
         }
@@ -367,7 +367,7 @@ impl Project {
                 _ => false,
             };
         };
-        let candidates: Vec<Ty> = if def.is_interface() {
+        let candidates: Vec<Ty<'a>> = if def.is_interface() {
             let mut all = self.all_interfaces(from);
             if from.is_interface() {
                 all.push(from);
@@ -394,12 +394,12 @@ impl Project {
         })
     }
 
-    pub fn user_defined(&self, from: Ty, constant: Option<&Const>, to: Ty, explicit: bool) -> Option<MemberRef> {
+    pub fn user_defined(&self, from: Ty<'a>, constant: Option<&Const>, to: Ty<'a>, explicit: bool) -> Option<MemberRef<'a>> {
         let (source, target) = (from.strip_nullable(), to.strip_nullable());
         if source.is_interface() || target.is_interface() && !explicit {
             return None;
         }
-        let mut best: Option<MemberRef> = None;
+        let mut best: Option<MemberRef<'a>> = None;
         for holder in self.base_chain(source).chain(self.base_chain(target)) {
             let Some(def) = holder.def() else { continue };
             let names: &[&str] = if explicit { &["op_Implicit", "op_Explicit"] } else { &["op_Implicit"] };
@@ -428,17 +428,17 @@ impl Project {
     }
 
     /// Whether a cast from `from` to `to` can compile.
-    pub fn explicit(&self, from: Ty, constant: Option<&Const>, to: Ty) -> bool {
+    pub fn explicit(&self, from: Ty<'a>, constant: Option<&Const>, to: Ty<'a>) -> bool {
         if self.implicit(from, constant, to).is_some() {
             return true;
         }
         let (f, t) = (from.strip_nullable(), to.strip_nullable());
-        let numeric = |t: Ty| t.is_numeric() || t.is_enum();
+        let numeric = |t: Ty<'a>| t.is_numeric() || t.is_enum();
         if numeric(f) && numeric(t) || matches!((f.kind, t.kind), (TyKind::Pointer(_), _) | (_, TyKind::Pointer(_))) {
             return true;
         }
         if from.is_reference_type() && to.is_reference_type() {
-            let sealed = |t: Ty| t.def().is_some_and(|d| d.is_sealed()) || t.element().is_some();
+            let sealed = |t: Ty<'a>| t.def().is_some_and(|d| d.is_sealed()) || t.element().is_some();
             return self.implicit_reference(to, from)
                 || from.is_interface() && !sealed(to)
                 || to.is_interface() && !sealed(from)
@@ -455,11 +455,11 @@ impl Project {
     }
 }
 
-fn interfaces_of(def: TypeRef) -> &'static [Ty] {
+fn interfaces_of<'a>(def: TypeRef<'a>) -> &'a [Ty<'a>] {
     // Bases of source types are set before anyone asks, so caching is safe.
     def.all_interfaces.get_or_init(|| {
-        let mut out: Vec<Ty> = Vec::new();
-        let mut add = |t: Ty| {
+        let mut out: Vec<Ty<'a>> = Vec::new();
+        let mut add = |t: Ty<'a>| {
             if !out.contains(&t) {
                 out.push(t);
             }
@@ -468,13 +468,13 @@ fn interfaces_of(def: TypeRef) -> &'static [Ty] {
             add(*direct);
             if let TyKind::Named(d, args) = direct.kind {
                 if d != def {
-                    interfaces_of(d).iter().for_each(|i| add(substitute(*i, d, args)));
+                    interfaces_of(d).iter().for_each(|i| add(substitute(def.assembly.world, *i, d, args)));
                 }
             }
         }
         if let Some(TyKind::Named(b, args)) = def.base().map(|b| b.kind) {
             if b != def {
-                interfaces_of(b).iter().for_each(|i| add(substitute(*i, b, args)));
+                interfaces_of(b).iter().for_each(|i| add(substitute(b.assembly.world, *i, b, args)));
             }
         }
         out
@@ -482,24 +482,24 @@ fn interfaces_of(def: TypeRef) -> &'static [Ty] {
 }
 
 /// Equal parameter types and ref kinds, method type parameters matched by position.
-pub fn same_params(a: Found, b: Found) -> bool {
+pub fn same_params<'a>(world: &'a World<'a>, a: Found<'a>, b: Found<'a>) -> bool {
     a.member.params.len() == b.member.params.len()
         && a.member.params.iter().zip(b.member.params).all(|(p, q)| {
-            let by_position = |t: Ty| {
-                t.substitute(&|tp| {
+            let by_position = |t: Ty<'a>| {
+                t.substitute(world, &|tp| {
                     let i = b.member.type_params.iter().position(|x| *x == tp)?;
-                    a.member.type_params.get(i).map(|x| Ty::param(x))
+                    a.member.type_params.get(i).map(|x| Ty::param(a.member.container.assembly.world, x))
                 })
             };
             p.by_ref() == q.by_ref() && a.map(p.ty).same(by_position(b.map(q.ty)))
         })
 }
 
-fn same_return(a: Found, b: Found) -> bool {
-    let by_position = |t: Ty| {
-        t.substitute(&|tp| {
+fn same_return<'a>(world: &'a World<'a>, a: Found<'a>, b: Found<'a>) -> bool {
+    let by_position = |t: Ty<'a>| {
+        t.substitute(world, &|tp| {
             let i = b.member.type_params.iter().position(|x| *x == tp)?;
-            a.member.type_params.get(i).map(|x| Ty::param(x))
+            a.member.type_params.get(i).map(|x| Ty::param(a.member.container.assembly.world, x))
         })
     };
     a.ty().same(by_position(b.ty()))
@@ -520,7 +520,7 @@ pub enum Conversion {
     Span,
     Pointer,
     Dynamic,
-    User(MemberRef),
+    User,
     Lambda,
     MethodGroup,
     /// `new()`, collection expressions and other target-typed forms.
@@ -547,7 +547,7 @@ pub fn numeric_widening(from: Special, to: Special) -> bool {
 }
 
 /// Constant as seen after an implicit conversion.
-pub fn converted_constant(value: &Const, to: Ty) -> Option<Const> {
+pub fn converted_constant<'a>(value: &Const, to: Ty<'a>) -> Option<Const> {
     let target = to.strip_nullable();
     let special = match target.def() {
         Some(d) if d.is_enum() => d.enum_underlying(),

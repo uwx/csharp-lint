@@ -39,41 +39,41 @@ pub enum LocalKind {
     Fixed,
 }
 
-pub struct Local {
-    pub name: &'static str,
+pub struct Local<'a> {
+    pub name: &'a str,
     pub kind: LocalKind,
-    pub ty: Ty,
+    pub ty: Ty<'a>,
     /// Declaring node: declarator, parameter, pattern, designation identifier, ...
-    pub decl: Node,
+    pub decl: Node<'a>,
     pub flags: Flags,
     pub constant: Option<Const>,
 }
 
-pub type LocalRef = &'static Local;
+pub type LocalRef<'a> = &'a Local<'a>;
 
-impl PartialEq for Local {
+impl PartialEq for Local<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self, other)
     }
 }
-impl Eq for Local {}
-impl Hash for Local {
+impl Eq for Local<'_> {}
+impl Hash for Local<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         std::ptr::hash(self, state);
     }
 }
-impl std::fmt::Debug for Local {
+impl std::fmt::Debug for Local<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.name)
     }
 }
 
-impl Local {
+impl<'a> Local<'a> {
     pub fn is_parameter(&self) -> bool {
         matches!(self.kind, LocalKind::Parameter | LocalKind::LambdaParameter | LocalKind::Value)
     }
-    /// Function-like node or block that owns the variable.
-    pub fn function(&self) -> Option<Node> {
+    /// Function<'a>-like node or block that owns the variable.
+    pub fn function(&self) -> Option<Node<'a>> {
         self.decl.ancestors().find(|n| {
             matches!(
                 n.kind(),
@@ -85,26 +85,26 @@ impl Local {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Sym {
+pub enum Sym<'a> {
     None,
-    Local(LocalRef),
-    Member(MemberRef),
-    Type(TypeRef),
-    Param(TypeParamRef),
-    Namespace(&'static str),
+    Local(LocalRef<'a>),
+    Member(MemberRef<'a>),
+    Type(TypeRef<'a>),
+    Param(TypeParamRef<'a>),
+    Namespace(&'a str),
 }
 
-impl Sym {
+impl<'a> Sym<'a> {
     pub fn is_some(self) -> bool {
         self != Sym::None
     }
-    pub fn member(self) -> Option<MemberRef> {
+    pub fn member(self) -> Option<MemberRef<'a>> {
         match self {
             Sym::Member(m) => Some(m),
             _ => None,
         }
     }
-    pub fn local(self) -> Option<LocalRef> {
+    pub fn local(self) -> Option<LocalRef<'a>> {
         match self {
             Sym::Local(l) => Some(l),
             _ => None,
@@ -123,48 +123,48 @@ pub const TYPE_NAME: u8 = 8;
 pub const METHOD_GROUP: u8 = 16;
 
 #[derive(Clone, Copy, Debug)]
-pub struct Info {
-    pub ty: Ty,
+pub struct Info<'a> {
+    pub ty: Ty<'a>,
     /// Type the expression is converted to by its context; equals `ty` when unconverted.
-    pub target: Ty,
-    pub sym: Sym,
-    pub constant: Option<&'static Const>,
+    pub target: Ty<'a>,
+    pub sym: Sym<'a>,
+    pub constant: Option<&'a Const>,
     /// Constructed type the member was found in.
-    pub owner: Ty,
+    pub owner: Ty<'a>,
     /// Type arguments of a generic method call, explicit or inferred.
-    pub type_args: &'static [Ty],
+    pub type_args: &'a [Ty<'a>],
     pub flags: u8,
 }
 
 /// Binding results of one file.
-pub struct Model {
-    pub project: &'static Project,
-    pub file: &'static SourceFile,
+pub struct Model<'a> {
+    pub project: &'a Project<'a>,
+    pub file: &'a SourceFile,
     index: Vec<u32>,
-    infos: Vec<Info>,
-    locals: FxHashMap<u32, LocalRef>,
+    infos: Vec<Info<'a>>,
+    locals: FxHashMap<u32, LocalRef<'a>>,
     /// Type or member owning each bound body; used to find the enclosing symbol of a node.
-    members: FxHashMap<u32, MemberRef>,
-    types: FxHashMap<u32, TypeRef>,
+    members: FxHashMap<u32, MemberRef<'a>>,
+    types: FxHashMap<u32, TypeRef<'a>>,
 }
 
-impl Model {
-    pub fn info(&self, node: Node) -> Option<&Info> {
+impl<'a> Model<'a> {
+    pub fn info(&self, node: Node<'a>) -> Option<&Info<'a>> {
         let i = *self.index.get(node.id() as usize)?;
         (i != 0).then(|| &self.infos[i as usize - 1])
     }
 
     /// Natural type of an expression, or the type denoted by type syntax.
-    pub fn ty(&self, node: Node) -> Ty {
-        self.info(node).map_or_else(Ty::error, |i| i.ty)
+    pub fn ty(&self, node: Node<'a>) -> Ty<'a> {
+        self.info(node).map_or_else(|| Ty::error(self.project.world), |i| i.ty)
     }
 
     /// Type after the implicit conversion applied by the context.
-    pub fn converted(&self, node: Node) -> Ty {
-        self.info(node).map_or_else(Ty::error, |i| i.target)
+    pub fn converted(&self, node: Node<'a>) -> Ty<'a> {
+        self.info(node).map_or_else(|| Ty::error(self.project.world), |i| i.target)
     }
 
-    pub fn sym(&self, node: Node) -> Sym {
+    pub fn sym(&self, node: Node<'a>) -> Sym<'a> {
         match self.info(node) {
             Some(i) if i.sym != Sym::None => i.sym,
             _ => match node.kind() {
@@ -176,18 +176,18 @@ impl Model {
         }
     }
 
-    pub fn member(&self, node: Node) -> Option<MemberRef> {
+    pub fn member(&self, node: Node<'a>) -> Option<MemberRef<'a>> {
         self.sym(node).member()
     }
 
     /// The resolved method of an invocation; `None` for guesses.
-    pub fn call(&self, node: Node) -> Option<MemberRef> {
+    pub fn call(&self, node: Node<'a>) -> Option<MemberRef<'a>> {
         let info = self.info(node)?;
         if info.flags & GUESS != 0 { None } else { info.sym.member() }
     }
 
     /// How many of the parameters of `m` come before the first argument: one where the receiver of an extension fills it.
-    pub fn receiver_parameters(&self, call: Node, m: MemberRef) -> usize {
+    pub fn receiver_parameters(&self, call: Node<'a>, m: MemberRef<'a>) -> usize {
         let Some(callee) = call.expr().filter(|_| m.is_extension()) else { return 0 };
         let receiver = if callee.is(Kind::MemberAccessExpression) { callee.expr() } else { return usize::from(callee.is(Kind::MemberBindingExpression)) };
         // `Vector.F()` of `extension(Vector) { static … }` against `Extensions.F(vector)`.
@@ -196,110 +196,110 @@ impl Model {
         )
     }
 
-    pub fn local(&self, node: Node) -> Option<LocalRef> {
+    pub fn local(&self, node: Node<'a>) -> Option<LocalRef<'a>> {
         self.sym(node).local()
     }
 
-    pub fn constant(&self, node: Node) -> Option<&'static Const> {
+    pub fn constant(&self, node: Node<'a>) -> Option<&'a Const> {
         self.info(node)?.constant
     }
 
-    pub fn flags(&self, node: Node) -> u8 {
+    pub fn flags(&self, node: Node<'a>) -> u8 {
         self.info(node).map_or(0, |i| i.flags)
     }
 
     /// The expression names a type (`Console` in `Console.Out`).
-    pub fn is_type_name(&self, node: Node) -> bool {
+    pub fn is_type_name(&self, node: Node<'a>) -> bool {
         node.is(Kind::PredefinedType) || self.flags(node) & TYPE_NAME != 0
     }
 
     /// Variable declared at a declaration node.
-    pub fn declared(&self, node: Node) -> Option<LocalRef> {
+    pub fn declared(&self, node: Node<'a>) -> Option<LocalRef<'a>> {
         self.locals.get(&node.id()).copied()
     }
 
-    pub fn locals(&self) -> impl Iterator<Item = LocalRef> {
+    pub fn locals(&self) -> impl Iterator<Item = LocalRef<'a>> {
         self.locals.values().copied()
     }
 
-    pub fn member_at(&self, decl: Node) -> Option<MemberRef> {
+    pub fn member_at(&self, decl: Node<'a>) -> Option<MemberRef<'a>> {
         self.members.get(&decl.id()).copied()
     }
 
-    pub fn type_at(&self, decl: Node) -> Option<TypeRef> {
+    pub fn type_at(&self, decl: Node<'a>) -> Option<TypeRef<'a>> {
         self.types.get(&decl.id()).copied()
     }
 
     /// Type declarations of this file.
-    pub fn declared_types(&self) -> impl Iterator<Item = (Node, TypeRef)> {
+    pub fn declared_types(&self) -> impl Iterator<Item = (Node<'a>, TypeRef<'a>)> {
         self.types.iter().map(|(id, t)| (self.file.node(*id), *t))
     }
 
     /// Innermost member or local function containing `node`.
-    pub fn enclosing_member(&self, node: Node) -> Option<MemberRef> {
+    pub fn enclosing_member(&self, node: Node<'a>) -> Option<MemberRef<'a>> {
         std::iter::once(node).chain(node.ancestors()).find_map(|n| self.member_at(n))
     }
 
-    pub fn enclosing_type(&self, node: Node) -> Option<TypeRef> {
+    pub fn enclosing_type(&self, node: Node<'a>) -> Option<TypeRef<'a>> {
         node.ancestors().find_map(|n| self.type_at(n))
     }
 
     /// Every bound node with its info, in source order.
-    pub fn nodes(&self) -> impl Iterator<Item = (Node, &Info)> {
+    pub fn nodes(&self) -> impl Iterator<Item = (Node<'a>, &Info<'a>)> {
         self.index.iter().enumerate().filter(|(_, i)| **i != 0).map(|(id, i)| (self.file.node(id as u32), &self.infos[*i as usize - 1]))
     }
 
-    pub fn nullable_at(&self, node: Node) -> crate::project::Nullable {
+    pub fn nullable_at(&self, node: Node<'a>) -> crate::project::Nullable {
         self.project.nullable_at(self.file, node.start())
     }
 }
 
 #[derive(Clone, Copy)]
-enum Entry {
-    Local(LocalRef),
-    Function(MemberRef),
+enum Entry<'a> {
+    Local(LocalRef<'a>),
+    Function(MemberRef<'a>),
 }
 
 #[derive(Default)]
-struct Function {
+struct Function<'a> {
     /// Declared return type after unwrapping `async`; `None` while inferring a lambda.
-    result: Option<Ty>,
+    result: Option<Ty<'a>>,
     /// Every returned expression.
-    returns: Vec<Node>,
-    yields: Option<Ty>,
+    returns: Vec<Node<'a>>,
+    yields: Option<Ty<'a>>,
 }
 
-struct LambdaResult {
+struct LambdaResult<'a> {
     /// Best common type of returned values; `None` when nothing is returned.
-    ty: Option<Ty>,
-    returns: Vec<Node>,
+    ty: Option<Ty<'a>>,
+    returns: Vec<Node<'a>>,
     /// An expression body that is also valid as a statement.
     statement_like: bool,
 }
 
-pub(super) struct Binder {
-    project: &'static Project,
-    file: &'static SourceFile,
+pub(super) struct Binder<'a> {
+    project: &'a Project<'a>,
+    file: &'a SourceFile,
     env_scope: usize,
-    enclosing: Option<TypeRef>,
-    member: Option<MemberRef>,
-    generics: Vec<TypeParamRef>,
-    scope: Vec<Entry>,
-    functions: Vec<Function>,
+    enclosing: Option<TypeRef<'a>>,
+    member: Option<MemberRef<'a>>,
+    generics: Vec<TypeParamRef<'a>>,
+    scope: Vec<Entry<'a>>,
+    functions: Vec<Function<'a>>,
     index: Vec<u32>,
-    infos: Vec<Info>,
-    locals: FxHashMap<u32, LocalRef>,
-    members: FxHashMap<u32, MemberRef>,
-    types: FxHashMap<u32, TypeRef>,
-    lambdas: FxHashMap<(u32, Vec<Ty>), Rc<LambdaResult>>,
+    infos: Vec<Info<'a>>,
+    locals: FxHashMap<u32, LocalRef<'a>>,
+    members: FxHashMap<u32, MemberRef<'a>>,
+    types: FxHashMap<u32, TypeRef<'a>>,
+    lambdas: FxHashMap<(u32, Vec<Ty<'a>>), Rc<LambdaResult<'a>>>,
     /// Parameter types the infos inside a lambda currently reflect.
-    lambda_state: FxHashMap<u32, Vec<Ty>>,
+    lambda_state: FxHashMap<u32, Vec<Ty<'a>>>,
     /// Receiver type for `.x` in a conditional access chain.
-    conditional: Vec<Ty>,
+    conditional: Vec<Ty<'a>>,
 }
 
 /// Binds one file. All projects must be declared.
-pub fn bind(project: &'static Project, file: &'static SourceFile) -> Model {
+pub fn bind<'a>(project: &'a Project<'a>, file: &'a SourceFile) -> Model<'a> {
     let mut binder = Binder {
         project,
         file,
@@ -322,18 +322,18 @@ pub fn bind(project: &'static Project, file: &'static SourceFile) -> Model {
     Model { project, file, index: binder.index, infos: binder.infos, locals: binder.locals, members: binder.members, types: binder.types }
 }
 
-impl Binder {
-    fn env(&self) -> Env<'_> {
+impl<'a> Binder<'a> {
+    fn env(&self) -> Env<'a, '_> {
         Env { project: self.project, scope: self.env_scope, enclosing: self.enclosing, method_params: &self.generics, shallow: false }
     }
 
-    fn special(&self, s: Special) -> Ty {
+    fn special(&self, s: Special) -> Ty<'a> {
         self.project.special(s)
     }
 
     // ---- recording ----
 
-    fn slot(&mut self, node: Node) -> &mut Info {
+    fn slot(&mut self, node: Node<'a>) -> &mut Info<'a> {
         let i = self.index[node.id() as usize];
         if i != 0 {
             return &mut self.infos[i as usize - 1];
@@ -344,36 +344,37 @@ impl Binder {
         &mut self.infos[last]
     }
 
-    fn info(&self, node: Node) -> Option<&Info> {
+    fn info(&self, node: Node<'a>) -> Option<&Info<'a>> {
         let i = self.index[node.id() as usize];
         (i != 0).then(|| &self.infos[i as usize - 1])
     }
 
-    fn set(&mut self, node: Node, ty: Ty, sym: Sym) -> Ty {
+    fn set(&mut self, node: Node<'a>, ty: Ty<'a>, sym: Sym<'a>) -> Ty<'a> {
+        let owner = Ty::error(self.project.world);
         let info = self.slot(node);
-        *info = Info { ty, target: ty, sym, constant: None, owner: Ty::error(), type_args: &[], flags: 0 };
+        *info = Info { ty, target: ty, sym, constant: None, owner, type_args: &[], flags: 0 };
         ty
     }
 
-    fn set_constant(&mut self, node: Node, value: Option<Const>) {
+    fn set_constant(&mut self, node: Node<'a>, value: Option<Const>) {
         if let Some(value) = value {
-            self.slot(node).constant = Some(Box::leak(Box::new(value)));
+            self.slot(node).constant = Some(self.project.world.arena.alloc(value));
         }
     }
 
-    fn known_ty(&self, node: Node) -> Ty {
-        self.info(node).map_or_else(Ty::error, |i| i.ty)
+    fn known_ty(&self, node: Node<'a>) -> Ty<'a> {
+        self.info(node).map_or_else(|| Ty::error(self.project.world), |i| i.ty)
     }
 
     /// Resolves type syntax and records the symbol of every name in it.
-    fn type_syntax(&mut self, node: Node) -> Ty {
+    fn type_syntax(&mut self, node: Node<'a>) -> Ty<'a> {
         let ty = self.env().ty(node);
         self.set(node, ty, Sym::None);
         self.record_type_names(node);
         ty
     }
 
-    fn record_type_names(&mut self, node: Node) {
+    fn record_type_names(&mut self, node: Node<'a>) {
         match node.kind() {
             Kind::Identifier | Kind::GenericName | Kind::QualifiedName | Kind::AliasQualifiedName => {
                 let named = self.env().name(node);
@@ -419,12 +420,12 @@ impl Binder {
 
     // ---- scopes ----
 
-    fn declare(&mut self, name: &'static str, kind: LocalKind, ty: Ty, decl: Node) -> LocalRef {
+    fn declare(&mut self, name: &'a str, kind: LocalKind, ty: Ty<'a>, decl: Node<'a>) -> LocalRef<'a> {
         self.declare_with(name, kind, ty, decl, Flags::default(), None)
     }
 
-    fn declare_with(&mut self, name: &'static str, kind: LocalKind, ty: Ty, decl: Node, flags: Flags, constant: Option<Const>) -> LocalRef {
-        let local: LocalRef = Box::leak(Box::new(Local { name, kind, ty, decl, flags, constant }));
+    fn declare_with(&mut self, name: &'a str, kind: LocalKind, ty: Ty<'a>, decl: Node<'a>, flags: Flags, constant: Option<Const>) -> LocalRef<'a> {
+        let local: LocalRef<'a> = self.project.world.arena.alloc(Local { name, kind, ty, decl, flags, constant });
         self.locals.insert(decl.id(), local);
         self.scope.push(Entry::Local(local));
         local
@@ -437,7 +438,7 @@ impl Binder {
         result
     }
 
-    fn find_local(&self, name: &str) -> Option<Entry> {
+    fn find_local(&self, name: &str) -> Option<Entry<'a>> {
         self.scope.iter().rev().copied().find(|e| match e {
             Entry::Local(l) => l.name == name,
             Entry::Function(f) => f.name == name,
@@ -475,22 +476,22 @@ impl Binder {
             self.generics.clear();
             self.scope.clear();
             let string = self.special(Special::String);
-            let args = Ty::array(string, 1);
+            let args = Ty::array(self.project.world, string, 1);
             self.declare("args", LocalKind::Parameter, args, root);
             self.functions.push(Function { result: Some(self.special(Special::Int32)), ..Function::default() });
-            let statements: Vec<Node> = root.find_all(Kind::GlobalStatement).filter_map(Node::first_named).collect();
+            let statements: Vec<Node<'a>> = root.find_all(Kind::GlobalStatement).filter_map(Node::first_named).collect();
             self.statements(&statements);
             self.functions.pop();
         }
     }
 
-    fn using_directive(&mut self, node: Node, scope: usize) {
+    fn using_directive(&mut self, node: Node<'a>, scope: usize) {
         let target =
             self.project.scopes_of(self.file).get(scope).and_then(|s| s.usings.get()).and_then(|u| u.iter().find(|u| u.node == Some(node))).map(|u| u.target);
         let Some(ty) = node.ty() else { return };
         match target {
             Some(super::world::UsingTarget::Namespace(n)) => {
-                self.set(ty, Ty::error(), Sym::Namespace(n));
+                self.set(ty, Ty::error(self.project.world), Sym::Namespace(n));
             }
             _ => {
                 // Do not mark sibling usings: directives cannot see each other.
@@ -503,7 +504,7 @@ impl Binder {
         }
     }
 
-    fn attribute_list(&mut self, list: Node) {
+    fn attribute_list(&mut self, list: Node<'a>) {
         for a in list.find_all(Kind::Attribute) {
             let Some(name) = a.name() else { continue };
             let ty = declare::attribute_type(&self.env(), name);
@@ -513,14 +514,14 @@ impl Binder {
                 let simple = if name.is_any(&[Kind::QualifiedName, Kind::AliasQualifiedName]) { name.name().unwrap_or(name) } else { name };
                 self.set(simple, ty, Sym::Type(d));
             }
-            let args: Vec<Node> = a.args().collect();
+            let args: Vec<Node<'a>> = a.args().collect();
             let mut positional = Vec::new();
             for arg in &args {
                 let Some(e) = arg.expr() else { continue };
                 match arg.name().filter(|_| arg.has(Kind::Eq)) {
                     Some(n) => {
                         let found = self.project.lookup(ty, identifier(n)).into_iter().next();
-                        let target = found.map_or_else(Ty::error, Found::ty);
+                        let target = found.map_or_else(|| Ty::error(self.project.world), Found::ty);
                         if let Some(f) = found {
                             self.set(n, target, Sym::Member(f.member));
                         }
@@ -540,13 +541,13 @@ impl Binder {
         }
     }
 
-    fn attributes(&mut self, node: Node) {
+    fn attributes(&mut self, node: Node<'a>) {
         for list in node.find_all(Kind::AttributeList).collect::<Vec<_>>() {
             self.attribute_list(list);
         }
     }
 
-    fn type_declaration(&mut self, symbol: TypeRef, decl: Node) {
+    fn type_declaration(&mut self, symbol: TypeRef<'a>, decl: Node<'a>) {
         self.env_scope = self.project.scope_at(decl);
         self.enclosing = Some(symbol);
         self.member = None;
@@ -572,7 +573,7 @@ impl Binder {
         }
         for base in decl.find(Kind::BaseList).into_iter().flat_map(Node::named) {
             if base.is(Kind::PrimaryConstructorBaseType) {
-                let ty = base.ty().map_or_else(Ty::error, |t| self.type_syntax(t));
+                let ty = base.ty().map_or_else(|| Ty::error(self.project.world), |t| self.type_syntax(t));
                 self.creation_call(base, ty);
             } else {
                 self.type_syntax(base);
@@ -581,7 +582,7 @@ impl Binder {
         if decl.is(Kind::DelegateDeclaration) {
             return;
         }
-        let by_decl: FxHashMap<u32, MemberRef> = symbol
+        let by_decl: FxHashMap<u32, MemberRef<'a>> = symbol
             .members()
             .all
             .iter()
@@ -603,7 +604,7 @@ impl Binder {
         }
     }
 
-    fn declare_foreign(&mut self, param: &Param, _decl: Node) {
+    fn declare_foreign(&mut self, param: &Param<'a>, _decl: Node<'a>) {
         if let Some(d) = param.decl {
             let local: LocalRef =
                 Box::leak(Box::new(Local { name: param.name, kind: LocalKind::Parameter, ty: param.ty, decl: d, flags: param.flags, constant: None }));
@@ -611,10 +612,10 @@ impl Binder {
         }
     }
 
-    fn extension_block(&mut self, node: Node, by_decl: &FxHashMap<u32, MemberRef>) {
+    fn extension_block(&mut self, node: Node<'a>, by_decl: &FxHashMap<u32, MemberRef<'a>>) {
         self.attributes(node);
         let depth = self.scope.len();
-        let generics: Vec<TypeParamRef> = node
+        let generics: Vec<TypeParamRef<'a>> = node
             .body()
             .into_iter()
             .flat_map(Node::named)
@@ -635,14 +636,14 @@ impl Binder {
     }
 
     /// Attributes and constraints of the type parameters.
-    fn type_parameters(&mut self, node: Node) {
+    fn type_parameters(&mut self, node: Node<'a>) {
         for p in node.child(Field::TypeParameters).into_iter().flat_map(|l| l.find_all(Kind::TypeParameter)) {
             self.attributes(p);
         }
         for c in node.find_all(Kind::TypeParameterConstraintsClause).collect::<Vec<_>>() {
             if let Some(n) = c.name() {
                 if let Some(Named::Param(p)) = self.env().simple(self.file, identifier(n), 0) {
-                    self.set(n, Ty::param(p), Sym::Param(p));
+                    self.set(n, Ty::param(self.project.world, p), Sym::Param(p));
                 }
             }
             for t in c.find_all(Kind::TypeConstraint).filter_map(Node::ty) {
@@ -653,10 +654,10 @@ impl Binder {
         }
     }
 
-    fn parameters(&mut self, node: Node, kind: LocalKind) {
+    fn parameters(&mut self, node: Node<'a>, kind: LocalKind) {
         for p in node.params().collect::<Vec<_>>() {
             self.attributes(p);
-            let ty = p.ty().map_or_else(Ty::error, |t| self.type_syntax(t));
+            let ty = p.ty().map_or_else(|| Ty::error(self.project.world), |t| self.type_syntax(t));
             if let Some(v) = p.child(Field::Value) {
                 self.value(v);
                 self.coerce(v, ty);
@@ -678,7 +679,7 @@ impl Binder {
         }
     }
 
-    fn member_declaration(&mut self, node: Node, by_decl: &FxHashMap<u32, MemberRef>) {
+    fn member_declaration(&mut self, node: Node<'a>, by_decl: &FxHashMap<u32, MemberRef<'a>>) {
         let member = by_decl.get(&node.id()).copied();
         self.member = member;
         if let Some(m) = member {
@@ -692,7 +693,7 @@ impl Binder {
         match node.kind() {
             Kind::FieldDeclaration | Kind::EventFieldDeclaration => {
                 let Some(v) = node.find(Kind::VariableDeclaration) else { return };
-                let ty = v.ty().map_or_else(Ty::error, |t| self.type_syntax(t));
+                let ty = v.ty().map_or_else(|| Ty::error(self.project.world), |t| self.type_syntax(t));
                 for d in v.find_all(Kind::VariableDeclarator).collect::<Vec<_>>() {
                     if let Some(m) = by_decl.get(&d.id()) {
                         self.members.insert(d.id(), m);
@@ -714,7 +715,7 @@ impl Binder {
                 }
             }
             Kind::PropertyDeclaration | Kind::IndexerDeclaration | Kind::EventDeclaration => {
-                let ty = node.ty().map_or_else(Ty::error, |t| self.type_syntax(t));
+                let ty = node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.type_syntax(t));
                 self.parameters(node, LocalKind::Parameter);
                 if node.is(Kind::PropertyDeclaration) && self.project.info.lang_version.at_least(14) {
                     let flags = Flags::SYNTHESIZED;
@@ -749,8 +750,8 @@ impl Binder {
                 self.type_parameters(node);
                 self.parameters(node, LocalKind::Parameter);
                 if let Some(init) = node.child(Field::Initializer) {
-                    let own = self.enclosing.map_or_else(Ty::error, |t| t.self_ty());
-                    let target = if init.has(Kind::This) { own } else { self.project.base_of(own).unwrap_or_else(Ty::error) };
+                    let own = self.enclosing.map_or_else(|| Ty::error(self.project.world), |t| t.self_ty());
+                    let target = if init.has(Kind::This) { own } else { self.project.base_of(own).unwrap_or_else(|| Ty::error(self.project.world)) };
                     self.creation_call(init, target);
                 }
                 self.function_body(node.body(), Some(ty), node.has_modifier("async"));
@@ -759,7 +760,7 @@ impl Binder {
         }
     }
 
-    fn initializer_value(&mut self, value: Node, ty: Ty) {
+    fn initializer_value(&mut self, value: Node<'a>, ty: Ty<'a>) {
         if value.is(Kind::InitializerExpression) {
             self.array_initializer(value, ty);
         } else {
@@ -769,18 +770,18 @@ impl Binder {
     }
 
     /// Return type of the body after removing the async or iterator wrapper.
-    fn body_result(&self, ty: Ty, is_async: bool) -> Ty {
+    fn body_result(&self, ty: Ty<'a>, is_async: bool) -> Ty<'a> {
         if !is_async {
             return ty;
         }
         match ty.special() {
             Special::Task | Special::ValueTask | Special::Void => self.special(Special::Void),
             Special::TaskT | Special::ValueTaskT => ty.args()[0],
-            _ => ty.args().first().copied().unwrap_or_else(Ty::error),
+            _ => ty.args().first().copied().unwrap_or_else(|| Ty::error(self.project.world)),
         }
     }
 
-    fn function_body(&mut self, body: Option<Node>, declared: Option<Ty>, is_async: bool) {
+    fn function_body(&mut self, body: Option<Node<'a>>, declared: Option<Ty<'a>>, is_async: bool) {
         let Some(body) = body else { return };
         let result = declared.map(|t| self.body_result(t, is_async));
         let yields = declared.and_then(|t| t.args().first().copied());
@@ -802,7 +803,7 @@ impl Binder {
 
     // ---- statements ----
 
-    fn statements(&mut self, statements: &[Node]) {
+    fn statements(&mut self, statements: &[Node<'a>]) {
         for s in statements {
             if s.is(Kind::LocalFunctionStatement) {
                 self.declare_function(*s);
@@ -813,27 +814,27 @@ impl Binder {
         }
     }
 
-    fn declare_function(&mut self, node: Node) {
+    fn declare_function(&mut self, node: Node<'a>) {
         let mut generics = self.generics.clone();
-        let own: Vec<TypeParamRef> = node
+        let own: Vec<TypeParamRef<'a>> = node
             .child(Field::TypeParameters)
             .into_iter()
             .flat_map(|l| l.find_all(Kind::TypeParameter))
             .enumerate()
-            .map(|(i, p)| declare::type_param(p, i, true))
+            .map(|(i, p)| declare::type_param(self.project.world.arena, p, i, true))
             .collect();
         generics.extend(&own);
         let env = Env { method_params: &generics, ..self.env() };
         declare::set_constraints(&env, node, &own, true);
         let params = declare::params(&env, node);
-        let ty = node.ty().map_or_else(Ty::error, |t| env.ty(t));
+        let ty = node.ty().map_or_else(|| Ty::error(self.project.world), |t| env.ty(t));
         let mut flags = declare::modifier_flags(node) | Flags::HAS_BODY;
         if node.body().is_some_and(|b| b.walk_same_function().any(|n| n.is(Kind::YieldStatement))) {
             flags |= Flags::ITERATOR;
         }
         let Some(container) = self.enclosing.or_else(|| self.special(Special::Object).def()) else { return };
         let attributes = declare::attributes(&env, node, None);
-        let member: MemberRef = Box::leak(Box::new(Member {
+        let member: MemberRef<'a> = self.project.world.arena.alloc(Member {
             name: node.name().map_or("", identifier),
             kind: MemberKind::Method,
             container,
@@ -841,7 +842,7 @@ impl Binder {
             flags,
             ty,
             params,
-            type_params: super::ty::leak(&own),
+            type_params: super::ty::alloc_slice(self.project.world.arena, &own),
             getter: None,
             setter: None,
             explicit_interface: None,
@@ -850,12 +851,12 @@ impl Binder {
             row: 0,
             attributes: OnceLock::from(attributes),
             return_attributes: OnceLock::new(),
-        }));
+        });
         self.members.insert(node.id(), member);
         self.scope.push(Entry::Function(member));
     }
 
-    fn statement(&mut self, node: Node) {
+    fn statement(&mut self, node: Node<'a>) {
         match node.kind() {
             Kind::Block => self.scoped(|b| b.statements(&node.named().collect::<Vec<_>>())),
             Kind::LocalDeclarationStatement => {
@@ -955,7 +956,7 @@ impl Binder {
                 for c in node.find_all(Kind::CatchClause).collect::<Vec<_>>() {
                     self.scoped(|b| {
                         if let Some(d) = c.find(Kind::CatchDeclaration) {
-                            let ty = d.ty().map_or_else(Ty::error, |t| b.type_syntax(t));
+                            let ty = d.ty().map_or_else(|| Ty::error(self.project.world), |t| b.type_syntax(t));
                             if let Some(n) = d.name() {
                                 b.declare(identifier(n), LocalKind::Catch, ty, d);
                             }
@@ -994,13 +995,13 @@ impl Binder {
         }
     }
 
-    fn body(&mut self, node: Node) {
+    fn body(&mut self, node: Node<'a>) {
         if let Some(b) = node.body() {
             self.scoped(|s| s.statement(b));
         }
     }
 
-    fn condition(&mut self, node: Node) {
+    fn condition(&mut self, node: Node<'a>) {
         if let Some(c) = node.condition() {
             self.value(c);
             let bool_ty = self.special(Special::Boolean);
@@ -1008,7 +1009,7 @@ impl Binder {
         }
     }
 
-    fn variable_declaration(&mut self, node: Node, kind: LocalKind) {
+    fn variable_declaration(&mut self, node: Node<'a>, kind: LocalKind) {
         let Some(ty_node) = node.ty() else { return };
         let implicit = ty_node.is(Kind::ImplicitType) || ty_node.is(Kind::RefType) && ty_node.ty().is_some_and(|t| t.is(Kind::ImplicitType));
         let declared = if implicit { None } else { Some(self.type_syntax(ty_node)) };
@@ -1027,7 +1028,7 @@ impl Binder {
                 (None, Some(v)) => {
                     let mut t = self.value(v);
                     if t.is_typeless() {
-                        t = self.natural_delegate(v).unwrap_or_else(Ty::error);
+                        t = self.natural_delegate(v).unwrap_or_else(|| Ty::error(self.project.world));
                         self.coerce(v, t);
                     }
                     let inferred = self.inferred_local(t);
@@ -1036,7 +1037,7 @@ impl Binder {
                     }
                     inferred
                 }
-                (None, None) => Ty::error(),
+                (None, None) => Ty::error(self.project.world),
             };
             let constant = if kind == LocalKind::Const {
                 value.and_then(|v| self.info(v)?.constant).and_then(|c| super::relations::converted_constant(c, ty).or(Some(c.clone())))
@@ -1050,21 +1051,21 @@ impl Binder {
     }
 
     /// Type of a tuple or anonymous-type element; unlike a `var` local it keeps the value's nullability.
-    fn inferred_part(&self, ty: Ty) -> Ty {
+    fn inferred_part(&self, ty: Ty<'a>) -> Ty<'a> {
         let inferred = self.inferred_local(ty);
-        if ty.is_known() && ty.ann == Ann::NotNull { inferred.with_ann(Ann::NotNull) } else { inferred }
+        if ty.is_known() && ty.ann == Ann::NotNull { inferred.with_ann(self.project.world, Ann::NotNull) } else { inferred }
     }
 
     /// `var` over a reference type is annotated nullable, as in Roslyn.
-    fn inferred_local(&self, ty: Ty) -> Ty {
+    fn inferred_local(&self, ty: Ty<'a>) -> Ty<'a> {
         match ty.kind {
-            TyKind::Null | TyKind::Default | TyKind::Typeless => Ty::error(),
-            _ if ty.ann == Ann::NotNull => ty.with_ann(Ann::Nullable),
+            TyKind::Null | TyKind::Default | TyKind::Typeless => Ty::error(self.project.world),
+            _ if ty.ann == Ann::NotNull => ty.with_ann(self.project.world, Ann::Nullable),
             _ => ty,
         }
     }
 
-    fn foreach(&mut self, node: Node) {
+    fn foreach(&mut self, node: Node<'a>) {
         self.scoped(|b| {
             let Some(source) = node.expr() else { return };
             let collection = b.value(source);
@@ -1093,9 +1094,9 @@ impl Binder {
     }
 
     /// Element type of a collection as `foreach` sees it.
-    fn element_type(&self, ty: Ty, is_async: bool) -> Ty {
+    fn element_type(&self, ty: Ty<'a>, is_async: bool) -> Ty<'a> {
         match ty.kind {
-            TyKind::Error => return Ty::error(),
+            TyKind::Error => return Ty::error(self.project.world),
             TyKind::Array(e, _) => return e,
             TyKind::Dynamic => return ty,
             _ => {}
@@ -1124,7 +1125,7 @@ impl Binder {
         for m in self.extension_candidates(enumerator) {
             if let Some(p) = m.params.first() {
                 if let Some(args) = self.infer_receiver(m, p.ty, ty) {
-                    let e = m.ty.substitute(&|p| m.type_params.iter().position(|q| *q == p).and_then(|i| args.get(i).copied()));
+                    let e = m.ty.substitute(self.project.world, &|p| m.type_params.iter().position(|q| *q == p).and_then(|i| args.get(i).copied()));
                     if let Some(c) = self.project.lookup(e, current).into_iter().find(|f| f.member.is_property()) {
                         return c.ty();
                     }
@@ -1134,14 +1135,14 @@ impl Binder {
         if !is_async && self.project.implements(ty, "System.Collections", "IEnumerable", 0).is_some() {
             return self.special(Special::Object);
         }
-        Ty::error()
+        Ty::error(self.project.world)
     }
 
-    fn switch_statement(&mut self, node: Node) {
+    fn switch_statement(&mut self, node: Node<'a>) {
         self.scoped(|b| {
-            let input = node.expr().map_or_else(Ty::error, |e| b.value(e));
+            let input = node.expr().map_or_else(|| Ty::error(self.project.world), |e| b.value(e));
             // All sections share one scope for locals, but pattern variables belong to their section.
-            let sections: Vec<Node> = node.find_all(Kind::SwitchSection).collect();
+            let sections: Vec<Node<'a>> = node.find_all(Kind::SwitchSection).collect();
             for s in sections.iter().flat_map(|s| s.named()).filter(|s| s.is(Kind::LocalFunctionStatement)) {
                 b.declare_function(s);
             }
@@ -1164,7 +1165,7 @@ impl Binder {
     // ---- patterns and designations ----
 
     /// Declares the variables of `var (a, b)`, `(int a, var b)`, `x` against a source type.
-    fn deconstruct(&mut self, node: Node, source: Ty) {
+    fn deconstruct(&mut self, node: Node<'a>, source: Ty<'a>) {
         match node.kind() {
             Kind::DeclarationExpression => {
                 let declared = match node.ty() {
@@ -1184,7 +1185,7 @@ impl Binder {
                 }
             }
             Kind::TupleExpression => {
-                let parts: Vec<Node> = node.find_all(Kind::Argument).filter_map(Node::expr).collect();
+                let parts: Vec<Node<'a>> = node.find_all(Kind::Argument).filter_map(Node::expr).collect();
                 let types = self.deconstructed(source, parts.len());
                 for (part, ty) in parts.iter().zip(types) {
                     self.deconstruct(*part, ty);
@@ -1200,11 +1201,11 @@ impl Binder {
         }
     }
 
-    fn designation(&mut self, node: Node, source: Ty, kind: LocalKind) {
+    fn designation(&mut self, node: Node<'a>, source: Ty<'a>, kind: LocalKind) {
         if !node.is(Kind::ParenthesizedDesignation) {
             return;
         }
-        let parts: Vec<Node> = node.named().collect();
+        let parts: Vec<Node<'a>> = node.named().collect();
         let types = self.deconstructed(source, parts.len());
         for (part, ty) in parts.iter().zip(types) {
             match part.kind() {
@@ -1218,13 +1219,13 @@ impl Binder {
     }
 
     /// Component types when a value is deconstructed into `count` parts.
-    fn deconstructed(&self, ty: Ty, count: usize) -> Vec<Ty> {
+    fn deconstructed(&self, ty: Ty<'a>, count: usize) -> Vec<Ty<'a>> {
         if let TyKind::Tuple(elements, _) = ty.kind {
             if elements.len() == count {
                 return elements.to_vec();
             }
         }
-        let matches = |m: &MemberRef, skip: usize| m.params.len() == count + skip && m.params[skip..].iter().all(|p| p.flags.has(Flags::OUT));
+        let matches = |m: &MemberRef<'a>, skip: usize| m.params.len() == count + skip && m.params[skip..].iter().all(|p| p.flags.has(Flags::OUT));
         if let Some(f) = self.project.lookup(ty, "Deconstruct").into_iter().find(|f| matches(&f.member, 0)) {
             return f.member.params.iter().map(|p| f.map(p.ty)).collect();
         }
@@ -1234,16 +1235,16 @@ impl Binder {
                     if let Some(args) = self.infer_receiver(m, m.params[0].ty, ty) {
                         return m.params[1..]
                             .iter()
-                            .map(|p| p.ty.substitute(&|p| m.type_params.iter().position(|q| *q == p).and_then(|i| args.get(i).copied())))
+                            .map(|p| p.ty.substitute(self.project.world, &|p| m.type_params.iter().position(|q| *q == p).and_then(|i| args.get(i).copied())))
                             .collect();
                     }
                 }
             }
         }
-        vec![Ty::error(); count]
+        vec![Ty::error(self.project.world); count]
     }
 
-    fn pattern(&mut self, node: Node, input: Ty) {
+    fn pattern(&mut self, node: Node<'a>, input: Ty<'a>) {
         self.set(node, input, Sym::None);
         match node.kind() {
             Kind::ConstantPattern | Kind::RelationalPattern => {
@@ -1262,11 +1263,11 @@ impl Binder {
                 }
             }
             Kind::TypePattern => {
-                let ty = node.ty().map_or_else(Ty::error, |t| self.type_syntax(t));
+                let ty = node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.type_syntax(t));
                 self.slot(node).target = ty;
             }
             Kind::DeclarationPattern => {
-                let ty = node.ty().map_or_else(Ty::error, |t| self.type_syntax(t));
+                let ty = node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.type_syntax(t));
                 self.slot(node).target = ty;
                 if let Some(n) = node.name() {
                     self.declare(identifier(n), LocalKind::Pattern, ty, node);
@@ -1284,10 +1285,10 @@ impl Binder {
                 }
             }
             Kind::RecursivePattern => {
-                let ty = node.ty().map_or_else(|| input.strip_nullable(), |t| self.type_syntax(t)).with_ann(Ann::Oblivious);
+                let ty = node.ty().map_or_else(|| input.strip_nullable(), |t| self.type_syntax(t)).with_ann(self.project.world, Ann::Oblivious);
                 self.slot(node).target = ty;
                 if let Some(p) = node.find(Kind::PositionalPatternClause) {
-                    let subs: Vec<Node> = p.find_all(Kind::Subpattern).collect();
+                    let subs: Vec<Node<'a>> = p.find_all(Kind::Subpattern).collect();
                     let types = self.deconstructed(ty, subs.len());
                     for (s, t) in subs.iter().zip(types) {
                         if let Some(inner) = s.child(Field::Pattern) {
@@ -1296,7 +1297,7 @@ impl Binder {
                     }
                 }
                 for s in node.find(Kind::PropertyPatternClause).into_iter().flat_map(|p| p.find_all(Kind::Subpattern)).collect::<Vec<_>>() {
-                    let member_ty = s.name().map_or_else(Ty::error, |n| self.pattern_member(n, ty));
+                    let member_ty = s.name().map_or_else(|| Ty::error(self.project.world), |n| self.pattern_member(n, ty));
                     if let Some(inner) = s.child(Field::Pattern) {
                         self.pattern(inner, member_ty);
                     }
@@ -1343,10 +1344,10 @@ impl Binder {
     }
 
     /// `A` or `A.B` in a property pattern.
-    fn pattern_member(&mut self, node: Node, receiver: Ty) -> Ty {
+    fn pattern_member(&mut self, node: Node<'a>, receiver: Ty<'a>) -> Ty<'a> {
         let (receiver, name) = match node.kind() {
             Kind::MemberAccessExpression => {
-                let left = node.expr().map_or_else(Ty::error, |e| self.pattern_member(e, receiver));
+                let left = node.expr().map_or_else(|| Ty::error(self.project.world), |e| self.pattern_member(e, receiver));
                 (left.strip_nullable(), node.name().unwrap_or(node))
             }
             _ => (receiver, node),
@@ -1357,14 +1358,14 @@ impl Binder {
             self.slot(name).owner = found.owner;
             Some(found.ty())
         });
-        let ty = ty.unwrap_or_else(Ty::error);
+        let ty = ty.unwrap_or_else(|| Ty::error(self.project.world));
         if name != node {
             self.set(node, ty, Sym::None);
         }
         ty
     }
 
-    fn tuple_element(&self, ty: Ty, name: &str) -> Option<Ty> {
+    fn tuple_element(&self, ty: Ty<'a>, name: &str) -> Option<Ty<'a>> {
         let TyKind::Tuple(elements, names) = ty.kind else { return None };
         if let Some(i) = names.iter().position(|n| *n == Some(name)) {
             return elements.get(i).copied();
@@ -1373,7 +1374,7 @@ impl Binder {
     }
 
     /// Looks a simple name up in the enclosing types, innermost first.
-    fn find_member(&self, name: &str) -> Option<Vec<Found>> {
+    fn find_member(&self, name: &str) -> Option<Vec<Found<'a>>> {
         let mut current = self.enclosing;
         while let Some(t) = current {
             let found = self.project.lookup(t.self_ty(), name);
@@ -1385,7 +1386,7 @@ impl Binder {
         None
     }
 
-    fn fold(&mut self, node: Node, value: Option<Const>, ty: Ty) {
+    fn fold(&mut self, node: Node<'a>, value: Option<Const>, ty: Ty<'a>) {
         let special = if ty.is_enum() { ty.def().map_or(Special::None, |d| d.enum_underlying()) } else { ty.special() };
         let value = value.map(|v| match v {
             Const::Int(_) | Const::Float(_) => constant::convert(&v, special).unwrap_or(v),

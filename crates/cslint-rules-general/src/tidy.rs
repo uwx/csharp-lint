@@ -107,14 +107,14 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["MathClampMinGreaterThanMax"], kinds: &[Kind::InvocationExpression], run: math_clamp },
 ];
 
-fn empty_statement(ctx: &mut Ctx, node: Node) {
+fn empty_statement<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // An embedded `;` is the compiler's business; a statement of its own is not.
     if matches!(node.parent_kind(), Kind::Block | Kind::SwitchSection) {
         ctx.report_fix("EmptyStatement", node, "Empty statement is redundant", Safety::Safe, vec![delete(whole_lines(node))]);
     }
 }
 
-fn for_statement(ctx: &mut Ctx, node: Node) {
+fn for_statement<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if let Some(condition) = node.condition().filter(|c| c.is(Kind::BooleanLiteral) && c.text() == "true") {
         ctx.report_fix(
             "ForStatementConditionIsTrue",
@@ -131,7 +131,7 @@ fn for_statement(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn finally_clause(ctx: &mut Ctx, node: Node) {
+fn finally_clause<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let empty = node.body().is_some_and(|b| b.is(Kind::Block) && b.first_named().is_none() && !b.has_comments());
     if empty {
         let guarded = node.parent().is_some_and(|t| t.has(Kind::CatchClause));
@@ -146,7 +146,7 @@ fn finally_clause(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn catch_clause(ctx: &mut Ctx, node: Node) {
+fn catch_clause<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.has(Kind::CatchFilterClause) {
         return;
     }
@@ -158,7 +158,7 @@ fn catch_clause(ctx: &mut Ctx, node: Node) {
             .parent()
             .filter(|p| p.is(Kind::TryStatement) && std::ptr::eq(p.file(), ctx.file))
             .and_then(|try_stmt| {
-                let empty_general = |c: Node| {
+                let empty_general = |c: Node<'a>| {
                     c.find(Kind::CatchFilterClause).is_none()
                         && c.find(Kind::CatchDeclaration).is_none_or(|d| d.ty().is_some_and(|t| ctx.model.ty(t).is_named("System", "Exception", 0)))
                         && c.body().is_some_and(|b| b.is(Kind::Block) && b.first_named().is_none() && !b.has_comments())
@@ -176,7 +176,7 @@ fn catch_clause(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn case_label(ctx: &mut Ctx, node: Node) {
+fn case_label<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.parent().is_some_and(|p| p.has(Kind::DefaultLabel)) {
         let value = node.child(Field::Pattern).or_else(|| node.first_named()).map(|p| p.expr().or_else(|| p.first_named()).unwrap_or(p));
         let named = value.is_some_and(|v| ctx.model.ty(v).is_enum());
@@ -185,7 +185,7 @@ fn case_label(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn creation_statement(ctx: &mut Ctx, node: Node) {
+fn creation_statement<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(expr) = node.expr().filter(|e| e.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression])) else {
         return;
     };
@@ -193,7 +193,7 @@ fn creation_statement(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("ObjectCreationAsStatement", at, "The new object is never used", Safety::Safe, vec![cslint_lint::insert(expr.start(), "_ = ")]);
 }
 
-fn unsafe_block(ctx: &mut Ctx, node: Node) {
+fn unsafe_block<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(body) = node.body() else { return };
     if node.is(Kind::ConstructorDeclaration)
         && ctx
@@ -203,7 +203,7 @@ fn unsafe_block(ctx: &mut Ctx, node: Node) {
     {
         return;
     }
-    let safe_sizeof = |n: &Node| n.is(Kind::SizeofExpression) && n.ty().is_some_and(|t| ctx.model.ty(t).special().keyword().is_some());
+    let safe_sizeof = |n: &Node<'a>| n.is(Kind::SizeofExpression) && n.ty().is_some_and(|t| ctx.model.ty(t).special().keyword().is_some());
     let pointer_sig = ctx.model.member_at(node).is_some_and(|m| m.ty.is_any_pointer() || m.params.iter().any(|p| p.ty.is_any_pointer()));
     let method_group = body.walk().any(|n| {
         n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression])
@@ -237,7 +237,7 @@ fn unsafe_block(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("RedundantUnsafeContext", at, "No `unsafe` construct is used here", Safety::Safe, edits);
 }
 
-fn conditional_assignment(ctx: &mut Ctx, node: Node) {
+fn conditional_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(condition) = node.condition().map(Node::unparen) else { return };
     if condition.is(Kind::AssignmentExpression) {
         let edits = condition.leaves().find(|l| l.text() == "=").map(|eq| vec![replace(eq, "==")]).unwrap_or_default();
@@ -245,7 +245,7 @@ fn conditional_assignment(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn stackalloc_in_loop(ctx: &mut Ctx, node: Node) {
+fn stackalloc_in_loop<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let looped = node.ancestors().take_while(|a| !a.kind().is_function_boundary() && !a.kind().is_member_declaration()).any(|a| a.kind().is_loop());
     if looped {
         let at = node.find(Kind::KwStackalloc).unwrap_or(node.first_leaf());
@@ -254,11 +254,11 @@ fn stackalloc_in_loop(ctx: &mut Ctx, node: Node) {
 }
 
 /// `a || b` for `a ? true : b`, and the like.
-fn logical(ctx: &Ctx, node: Node, condition: Node, yes: Node, no: Node) -> Vec<Edit> {
+fn logical<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, condition: Node<'a>, yes: Node<'a>, no: Node<'a>) -> Vec<Edit> {
     if yes.is(Kind::ThrowExpression) || no.is(Kind::ThrowExpression) {
         return vec![];
     }
-    let part = |n: Node, op: &str| {
+    let part = |n: Node<'a>, op: &str| {
         let loose = n.is_any(&[Kind::ConditionalExpression, Kind::AssignmentExpression, Kind::LambdaExpression])
             || n.is(Kind::BinaryExpression) && (n.op() == "??" || n.op() == "||" && op == "&&");
         if loose { format!("({})", n.text()) } else { n.text().to_string() }
@@ -278,7 +278,7 @@ fn logical(ctx: &Ctx, node: Node, condition: Node, yes: Node, no: Node) -> Vec<E
     vec![replace_operation(node, &text)]
 }
 
-fn ternary(ctx: &mut Ctx, node: Node) {
+fn ternary<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(condition), Some(consequence), Some(alternative)) = (node.condition(), node.child(Field::Consequence), node.child(Field::Alternative)) else {
         return;
     };
@@ -313,7 +313,7 @@ fn ternary(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn negative_equality(ctx: &mut Ctx, node: Node) {
+fn negative_equality<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(inner) = node.expr().map(Node::unparen).filter(|e| e.is(Kind::BinaryExpression)) else { return };
     if node.op() == "!" && matches!(inner.op(), "==" | "!=") && ctx.model.member(inner).is_none() {
         let opposite = if inner.op() == "==" { "!=" } else { "==" };
@@ -323,7 +323,7 @@ fn negative_equality(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn logical_operand(ctx: &mut Ctx, node: Node) {
+fn logical_operand<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let wanted = match node.op() {
         "&&" => "true",
         "||" => "false",
@@ -342,7 +342,7 @@ fn logical_operand(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn enum_bitwise(ctx: &mut Ctx, node: Node) {
+fn enum_bitwise<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let op = node.operator();
     let named = match node.kind() {
         Kind::AssignmentExpression if matches!(node.op(), "|=" | "&=" | "^=") => node.left().map(|l| ctx.model.ty(l)),
@@ -359,7 +359,7 @@ fn enum_bitwise(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn loss_of_fraction(ctx: &mut Ctx, node: Node) {
+fn loss_of_fraction<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "/" {
         return;
     }
@@ -369,14 +369,14 @@ fn loss_of_fraction(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn division_by_zero(ctx: &mut Ctx, node: Node) {
+fn division_by_zero<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(r), Some(op)) = (node.right(), node.operator()) else { return };
     if node.op() == "/" && matches!(ctx.model.constant(r), Some(Const::Int(0))) {
         ctx.report("IntDivisionByZero", op.start()..r.end(), "Division by zero");
     }
 }
 
-fn shift_count(ctx: &mut Ctx, node: Node) {
+fn shift_count<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !matches!(node.op(), "<<" | ">>" | ">>>") {
         return;
     }
@@ -402,7 +402,7 @@ fn shift_count(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn zero_index_from_end(ctx: &mut Ctx, node: Node) {
+fn zero_index_from_end<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "^" {
         return;
     }
@@ -416,14 +416,14 @@ fn zero_index_from_end(ctx: &mut Ctx, node: Node) {
 }
 
 /// The expression an element access indexes, for `s[..]`-style ranges.
-fn indexed_range(node: Node) -> Option<(Node, Node)> {
+fn indexed_range<'a>(node: Node<'a>) -> Option<(Node<'a>, Node<'a>)> {
     let arg = node.parent().filter(|p| p.is(Kind::Argument) && p.expr() == Some(node))?;
     let list = arg.parent().filter(|p| p.is(Kind::BracketedArgumentList))?;
     let access = list.parent().filter(|p| p.is(Kind::ElementAccessExpression))?;
     Some((access, access.expr()?))
 }
 
-fn range_bound(ctx: &mut Ctx, node: Node) {
+fn range_bound<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some((_, receiver)) = indexed_range(node) else { return };
     if let Some(left) = node.left() {
         if left.is(Kind::IntegerLiteral) && ctx.model.constant(left) == Some(&Const::Int(0)) {
@@ -440,7 +440,7 @@ fn range_bound(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn verbatim_string(ctx: &mut Ctx, node: Node) {
+fn verbatim_string<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let text = node.text();
     let offset = if node.is(Kind::VerbatimStringLiteral) {
         if !text.starts_with('@') {
@@ -465,7 +465,7 @@ fn verbatim_string(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("RedundantVerbatimStringPrefix", at..at + 1, "The string needs no verbatim prefix", Safety::Safe, vec![delete(at..at + 1)]);
 }
 
-fn verbatim_prefix(ctx: &mut Ctx, node: Node) {
+fn verbatim_prefix<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let text = node.text();
     let Some(rest) = text.strip_prefix('@') else { return };
     let valid = rest.chars().next().is_some_and(|c| c == '_' || c.is_alphabetic())
@@ -483,8 +483,8 @@ fn verbatim_prefix(ctx: &mut Ctx, node: Node) {
 }
 
 /// Either all parameters have a type or none.
-fn untyped_parameters(parameters: Vec<Node>) -> Vec<Edit> {
-    let plain = |p: &Node| p.modifiers().next().is_none() && !p.has(Kind::AttributeList) && p.child(Field::Value).is_none();
+fn untyped_parameters<'a>(parameters: Vec<Node<'a>>) -> Vec<Edit> {
+    let plain = |p: &Node<'a>| p.modifiers().next().is_none() && !p.has(Kind::AttributeList) && p.child(Field::Value).is_none();
     if !parameters.iter().all(plain) {
         return vec![];
     }
@@ -492,7 +492,7 @@ fn untyped_parameters(parameters: Vec<Node>) -> Vec<Edit> {
 }
 
 /// The string without its `$`.
-fn plain_text(ctx: &Ctx, node: Node) -> Vec<Edit> {
+fn plain_text<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Vec<Edit> {
     let text = node.text();
     let start = text.find('"').unwrap_or(0);
     let raw = text[start..].starts_with("\"\"\"");
@@ -503,10 +503,10 @@ fn plain_text(ctx: &Ctx, node: Node) -> Vec<Edit> {
 }
 
 /// `string.Format("{0} {1:x}", a, b)` as `$"{a} {b:x}"`.
-fn interpolated(ctx: &Ctx, node: Node, args: &[Node]) -> Vec<Edit> {
+fn interpolated<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, args: &[Node<'a>]) -> Vec<Edit> {
     let Some((format, values)) = args.split_first().filter(|(f, _)| f.is(Kind::StringLiteral)) else { return vec![] };
     let nested_quotes = ctx.project.info.lang_version.at_least(11);
-    let simple = |a: &Node| {
+    let simple = |a: &Node<'a>| {
         let text = a.text();
         a.is_single_line() && (nested_quotes || !text.contains(['"', '\\'])) && !a.has_comments() && a.parent().is_some_and(|p| p.name().is_none())
     };
@@ -538,13 +538,13 @@ fn interpolated(ctx: &Ctx, node: Node, args: &[Node]) -> Vec<Edit> {
     }
     out.push_str(rest);
     // Each value is computed once, in the same order.
-    let harmless = |v: &Node| v.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) || v.kind().is_literal();
+    let harmless = |v: &Node<'a>| v.is_any(&[Kind::Identifier, Kind::MemberAccessExpression]) || v.kind().is_literal();
     let faithful = used.iter().zip(values).all(|(n, v)| *n == 1 || harmless(v)) && (values.len() == 1 || values.iter().filter(|v| !harmless(v)).count() < 2);
     if faithful { vec![replace(node, out)] } else { vec![] }
 }
 
 /// `x is T` for a check on `typeof(T)`.
-fn type_test(node: Node, checked: Node, object: Node) -> Option<Edit> {
+fn type_test<'a>(node: Node<'a>, checked: Node<'a>, object: Node<'a>) -> Option<Edit> {
     let ty = checked.ty().or_else(|| checked.first_named())?;
     let open = ty.text().contains("<>") || ty.text().contains("<,");
     let value = if object.is_any(&[Kind::ConditionalExpression, Kind::AssignmentExpression, Kind::LambdaExpression, Kind::BinaryExpression]) {
@@ -556,7 +556,7 @@ fn type_test(node: Node, checked: Node, object: Node) -> Option<Edit> {
 }
 
 /// `not (< 5)` as `>= 5`.
-fn opposite_relation(node: Node, relation: Node) -> Vec<Edit> {
+fn opposite_relation<'a>(node: Node<'a>, relation: Node<'a>) -> Vec<Edit> {
     let opposite = match relation.op() {
         "<" => ">=",
         "<=" => ">",
@@ -568,7 +568,7 @@ fn opposite_relation(node: Node, relation: Node) -> Vec<Edit> {
 }
 
 /// `x => x + 1` for `x => { return x + 1; }` and `delegate (int x) { return x + 1; }`.
-fn lambda_expression(lambda: Node, body: Node, statement: Node) -> Vec<Edit> {
+fn lambda_expression<'a>(lambda: Node<'a>, body: Node<'a>, statement: Node<'a>) -> Vec<Edit> {
     let Some(e) = statement.expr() else { return vec![] };
     let range = body.prev_leaf().map_or(body.start(), Node::end)..body.end();
     if !lambda.is(Kind::AnonymousMethodExpression) {
@@ -578,10 +578,10 @@ fn lambda_expression(lambda: Node, body: Node, statement: Node) -> Vec<Edit> {
     word.map_or(vec![], |w| vec![without_word(w), Edit { range, text: format!(" => {}", e.text()) }])
 }
 
-fn plain_interpolation(ctx: &mut Ctx, node: Node) {
+fn plain_interpolation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.children().all(|c| !c.is(Kind::Interpolation)) {
         // An interpolated string handler requires the `$`.
-        let is_handler = |t: Ty| t.def().is_some_and(|d| d.attribute("InterpolatedStringHandlerAttribute").is_some());
+        let is_handler = |t: Ty<'a>| t.def().is_some_and(|d| d.attribute("InterpolatedStringHandlerAttribute").is_some());
         let handler = is_handler(ctx.model.converted(node))
             || node
                 .parent()
@@ -613,8 +613,8 @@ fn plain_interpolation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn suspicious_interpolation(ctx: &mut Ctx, node: Node) {
-    let named: Vec<Node> = node.named().filter(|n| n.is_any(&[Kind::Interpolation, Kind::StringContent])).collect();
+fn suspicious_interpolation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let named: Vec<Node<'a>> = node.named().filter(|n| n.is_any(&[Kind::Interpolation, Kind::StringContent])).collect();
     if let [only] = named[..] {
         if only.is(Kind::Interpolation) && only.expr().is_some_and(|e| e.is(Kind::IntegerLiteral)) {
             let text = node.text();
@@ -667,12 +667,12 @@ fn format_indexes(text: &str) -> Option<Vec<usize>> {
     Some(out)
 }
 
-fn string_format(ctx: &mut Ctx, node: Node) {
+fn string_format<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     if !ctx.model.call(node).is_some_and(|m| m.is("System", "String", "Format")) {
         return;
     }
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let Some(Const::Str(format)) = args.first().and_then(|a| ctx.model.constant(*a)) else { return };
     // `string.Format("...")` with nothing to fill in is the format string itself.
     if args.len() == 1 && format_indexes(format).is_some_and(|i| i.is_empty()) {
@@ -717,7 +717,7 @@ fn string_format(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn safe_cast_check(ctx: &mut Ctx, node: Node) {
+fn safe_cast_check<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "!=" {
         return;
     }
@@ -735,7 +735,7 @@ fn safe_cast_check(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn type_checks(ctx: &mut Ctx, node: Node) {
+fn type_checks<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name), Some(m)) = (callee.expr(), callee.name(), ctx.model.call(node)) else { return };
     if !receiver.is(Kind::TypeofExpression) || node.args().count() != 1 {
@@ -754,7 +754,7 @@ fn type_checks(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn array_size(ctx: &mut Ctx, node: Node) {
+fn array_size<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(initializer) = node.child(Field::Initializer) else { return };
     let Some(ty) = node.ty() else { return };
     let Some(rank) = ty.find(Kind::ArrayRankSpecifier).filter(|r| !r.has(Kind::Comma)) else { return };
@@ -765,7 +765,7 @@ fn array_size(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn is_params_argument(ctx: &Ctx, arg: Node) -> bool {
+fn is_params_argument<'a>(ctx: &Ctx<'a, '_>, arg: Node<'a>) -> bool {
     let Some(list) = arg.parent().filter(|p| p.is(Kind::ArgumentList)) else { return false };
     let Some(call) = list.parent().filter(|p| p.is(Kind::InvocationExpression)) else { return false };
     let Some(m) = ctx.model.call(call) else { return false };
@@ -773,7 +773,7 @@ fn is_params_argument(ctx: &Ctx, arg: Node) -> bool {
     m.param_for(index).is_some_and(|p| p.is_params())
 }
 
-fn array_empty(ctx: &mut Ctx, node: Node) {
+fn array_empty<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(ty) = node.ty() else { return };
     let Some(rank) = ty.find(Kind::ArrayRankSpecifier).filter(|r| !r.has(Kind::Comma)) else { return };
     if !rank.first_named().is_some_and(|s| ctx.model.constant(s) == Some(&Const::Int(0)))
@@ -805,7 +805,7 @@ fn array_empty(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn nullable_creation(ctx: &mut Ctx, node: Node) {
+fn nullable_creation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(ty), Some(inner)) = (node.ty(), ctx.model.ty(node).nullable_underlying()) else { return };
     let _ = inner;
     if node.args().count() != 1 || node.child(Field::Initializer).is_some() {
@@ -826,7 +826,7 @@ fn nullable_creation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn tuple_name(ctx: &mut Ctx, node: Node) {
+fn tuple_name<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(name), Some(value)) = (node.name(), node.expr()) else { return };
     if node.parent().is_some_and(|p| p.is(Kind::TupleExpression)) && value.is(Kind::Identifier) && value.text() == name.text() {
         ctx.report_fix(
@@ -840,7 +840,7 @@ fn tuple_name(ctx: &mut Ctx, node: Node) {
 }
 
 /// The text of a plain string in place of the hole it fills.
-fn joined_text(hole: Node, inner: Node) -> Vec<Edit> {
+fn joined_text<'a>(hole: Node<'a>, inner: Node<'a>) -> Vec<Edit> {
     let outer = hole.parent().map_or("", Node::text);
     let plain = |t: &str, start: &str| t.starts_with(start) && !t.starts_with(&format!("{start}\"")) && t.len() > start.len();
     if !plain(outer, "$\"") {
@@ -857,7 +857,7 @@ fn joined_text(hole: Node, inner: Node) -> Vec<Edit> {
     vec![replace(hole, joined)]
 }
 
-fn interpolation(ctx: &mut Ctx, node: Node) {
+fn interpolation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(expr) = node.expr() else { return };
     if node.has(Kind::InterpolationFormat) || node.has(Kind::InterpolationAlignment) {
         return;
@@ -882,7 +882,7 @@ fn interpolation(ctx: &mut Ctx, node: Node) {
     let Some(call) = expr.is(Kind::InvocationExpression).then_some(expr) else { return };
     let Some(callee) = call.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name), Some(m)) = (callee.expr(), callee.name(), ctx.model.call(call)) else { return };
-    let args: Vec<Node> = call.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = call.args().filter_map(Node::expr).collect();
     if m.name == "ToString" && args.len() == 1 && args[0].is(Kind::StringLiteral) && ctx.model.ty(receiver).is_string() {
         ctx.report("SimplifyStringInterpolation", receiver.end()..call.end(), "The format belongs in the interpolation");
     } else if matches!(m.name, "PadLeft" | "PadRight") && args.len() == 1 && ctx.model.ty(receiver).is_string() {
@@ -893,7 +893,7 @@ fn interpolation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn event_args(ctx: &mut Ctx, node: Node) {
+fn event_args<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if ctx.model.ty(node).is_named("System", "EventArgs", 0) && node.args().next().is_none() && node.child(Field::Initializer).is_none() {
         ctx.report_fix(
             "UseEventArgsEmptyField",
@@ -905,13 +905,13 @@ fn event_args(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn nameof_type_args(ctx: &mut Ctx, node: Node) {
+fn nameof_type_args<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|c| c.is(Kind::Identifier) && c.text() == "nameof") else { return };
     let _ = callee;
     let Some(arg) = node.args().next().and_then(Node::expr) else { return };
     // Only the name is used, so any type arguments in it are noise.
     for list in arg.walk().filter(|n| n.is(Kind::TypeArgumentList)) {
-        let items: Vec<Node> = list.named().collect();
+        let items: Vec<Node<'a>> = list.named().collect();
         if let (Some(first), Some(last)) = (items.first(), items.last()) {
             ctx.report_fix(
                 "RedundantTypeArgumentsInsideNameof",
@@ -924,7 +924,7 @@ fn nameof_type_args(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn name_of_type(ctx: &mut Ctx, node: Node) {
+fn name_of_type<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(receiver), Some(name)) = (node.expr(), node.name()) else { return };
     if !receiver.is(Kind::TypeofExpression) || name.text() != "Name" {
         return;
@@ -946,7 +946,7 @@ fn name_of_type(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn delegate_creation(ctx: &mut Ctx, node: Node) {
+fn delegate_creation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(ty) = node.ty() else { return };
     if !ctx.model.ty(node).is_delegate() || node.args().count() != 1 {
         return;
@@ -971,7 +971,7 @@ fn delegate_creation(ctx: &mut Ctx, node: Node) {
 }
 
 /// The delegate type the context of a lambda expects, when it names one.
-fn expected_delegate(ctx: &Ctx, node: Node) -> Option<Ty> {
+fn expected_delegate<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<Ty<'a>> {
     let mut at = node.outer_paren();
     let parent = at.parent()?;
     let target = match parent.kind() {
@@ -985,7 +985,7 @@ fn expected_delegate(ctx: &Ctx, node: Node) -> Option<Ty> {
             let declared = m.params.get(index + offset)?.ty;
             let found = cslint_lint::semantic::relations::Found { member: m, owner: info.owner };
             let substituted = found.map(declared);
-            substituted.substitute(&|tp| m.type_params.iter().position(|q| *q == tp).and_then(|i| info.type_args.get(i).copied()))
+            substituted.substitute(ctx.project.world, &|tp| m.type_params.iter().position(|q| *q == tp).and_then(|i| info.type_args.get(i).copied()))
         }
         Kind::VariableDeclarator => parent.parent().and_then(Node::ty).filter(|t| !t.is(Kind::ImplicitType)).map(|t| ctx.model.ty(t))?,
         Kind::AssignmentExpression if parent.right() == Some(at) => ctx.model.ty(parent.left()?),
@@ -995,19 +995,19 @@ fn expected_delegate(ctx: &Ctx, node: Node) -> Option<Ty> {
     (target.def().and_then(|d| d.invoke()).is_some()).then_some(target)
 }
 
-fn lambda_signature(ctx: &mut Ctx, node: Node) {
+fn lambda_signature<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let list = node.find(Kind::ParameterList);
-    let params: Vec<Node> = list.into_iter().flat_map(|l| l.find_all(Kind::Parameter)).collect();
-    let single_params: Vec<Node> = node.children().filter(|c| c.is(Kind::Parameter)).collect();
+    let params: Vec<Node<'a>> = list.into_iter().flat_map(|l| l.find_all(Kind::Parameter)).collect();
+    let single_params: Vec<Node<'a>> = node.children().filter(|c| c.is(Kind::Parameter)).collect();
     let count = if params.is_empty() { single_params.len() } else { params.len() };
-    let converted = expected_delegate(ctx, node).unwrap_or(Ty::error());
+    let converted = expected_delegate(ctx, node).unwrap_or(Ty::error(ctx.project.world));
     let def = converted.def();
     let invoke = def.and_then(|d| d.invoke());
     let known = invoke.is_some_and(|inv| {
         inv.params.len() == count
             && !inv.params.iter().any(|p| p.is_params())
             && params.iter().zip(inv.params.iter()).all(|(p, q)| {
-                let want = def.map_or(q.ty, |d| cslint_lint::semantic::relations::substitute(q.ty, d, converted.args()));
+                let want = def.map_or(q.ty, |d| cslint_lint::semantic::relations::substitute(ctx.project.world, q.ty, d, converted.args()));
                 p.ty().is_none_or(|t| ctx.model.ty(t).same(want))
             })
     });
@@ -1035,13 +1035,13 @@ fn lambda_signature(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn p_is_plain(p: Node) -> bool {
+fn p_is_plain<'a>(p: Node<'a>) -> bool {
     p.ty().is_none() && p.name().is_some() && p.modifiers().next().is_none() && !p.has(Kind::AttributeList)
 }
 
-fn to_lambda(ctx: &mut Ctx, node: Node) {
+fn to_lambda<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(body) = node.body().filter(|b| b.is(Kind::Block)) else { return };
-    let statements: Vec<Node> = body.named().collect();
+    let statements: Vec<Node<'a>> = body.named().collect();
     if let [only] = statements[..] {
         if only.is(Kind::ReturnStatement) && only.expr().is_some() {
             let at = only.find(Kind::KwReturn).unwrap_or(only.first_leaf());
@@ -1051,12 +1051,12 @@ fn to_lambda(ctx: &mut Ctx, node: Node) {
 }
 
 /// The elements of an array in place of the array.
-fn params_elements(ctx: &Ctx, argument: Node, array: Node, params: Ty) -> Vec<Edit> {
+fn params_elements<'a>(ctx: &Ctx<'a, '_>, argument: Node<'a>, array: Node<'a>, params: Ty<'a>) -> Vec<Edit> {
     if argument.name().is_some() {
         return vec![];
     }
     let holder = if array.is(Kind::CollectionExpression) { Some(array) } else { array.child(Field::Initializer) };
-    let values: Vec<Node> = holder.into_iter().flat_map(Node::named).collect();
+    let values: Vec<Node<'a>> = holder.into_iter().flat_map(Node::named).collect();
     let (Some(first), Some(last)) = (values.first(), values.last()) else {
         let empty = holder.is_some() || array.is(Kind::InvocationExpression) || array.text().ends_with("[0]");
         return if empty { vec![cslint_rules_base::edits::without_element(argument)] } else { vec![] };
@@ -1070,7 +1070,7 @@ fn params_elements(ctx: &Ctx, argument: Node, array: Node, params: Ty) -> Vec<Ed
     vec![delete(array.start()..first.start()), delete(last.end()..array.end())]
 }
 
-fn params_argument(ctx: &mut Ctx, node: Node) {
+fn params_argument<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(list) = node.parent().filter(|p| p.is(Kind::ArgumentList)) else { return };
     let Some(call) = list.parent().filter(|p| p.is(Kind::InvocationExpression)) else { return };
     let Some(m) = ctx.model.call(call) else { return };
@@ -1081,8 +1081,8 @@ fn params_argument(ctx: &mut Ctx, node: Node) {
     let Some(expr) = node.expr() else { return };
     // Another overload may fit the elements better.
     let safety = if ctx.project.lookup(m.container.self_ty(), m.name).len() > 1 { Safety::Suggestion } else { Safety::Safe };
-    let edits = params_elements(ctx, node, expr, m.params.last().map_or(Ty::error(), |p| p.ty));
-    let report = |ctx: &mut Ctx, at: std::ops::Range<u32>| {
+    let edits = params_elements(ctx, node, expr, m.params.last().map_or(Ty::error(ctx.project.world), |p| p.ty));
+    let report = |ctx: &mut Ctx<'a, '_>, at: std::ops::Range<u32>| {
         ctx.report_fix("RedundantExplicitParamsArrayCreation", at, "`params` takes the elements directly", safety, edits.clone());
     };
     // Only an array of exactly the parameter's element type is redundant.
@@ -1116,7 +1116,7 @@ fn params_argument(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn negated_is(ctx: &mut Ctx, node: Node) {
+fn negated_is<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "!" {
         return;
     }
@@ -1132,7 +1132,7 @@ fn negated_is(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn negated_pattern(ctx: &mut Ctx, node: Node) {
+fn negated_pattern<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(inner) = node.child(Field::Pattern) else { return };
     let (core, wrapped) = match inner.child(Field::Pattern) {
         Some(c) if inner.is(Kind::ParenthesizedPattern) => (c, true),
@@ -1171,7 +1171,7 @@ fn negated_pattern(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn pattern_parens(ctx: &mut Ctx, node: Node) {
+fn pattern_parens<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(inner) = node.child(Field::Pattern) else { return };
     let needed = match node.parent_kind() {
         Kind::NegatedPattern => inner.is(Kind::AndPattern) || inner.is(Kind::OrPattern),
@@ -1190,7 +1190,7 @@ fn pattern_parens(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn property_clause(ctx: &mut Ctx, node: Node) {
+fn property_clause<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.ty().is_none() {
         return;
     }
@@ -1206,7 +1206,7 @@ fn property_clause(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn discard_designation(ctx: &mut Ctx, node: Node) {
+fn discard_designation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if let Some(d) = node.child(Field::Designation).filter(|d| d.is(Kind::Discard)) {
         ctx.report_fix(
             "RedundantDiscardDesignation",
@@ -1218,12 +1218,12 @@ fn discard_designation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn discarded_assignment(ctx: &mut Ctx, node: Node) {
+fn discarded_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "=" {
         return;
     }
     let (Some(left), Some(op)) = (node.left().filter(|l| l.is(Kind::TupleExpression)), node.operator()) else { return };
-    let args: Vec<Node> = left.named().filter(|n| n.is(Kind::Argument)).collect();
+    let args: Vec<Node<'a>> = left.named().filter(|n| n.is(Kind::Argument)).collect();
     let all = !args.is_empty() && args.iter().all(|a| a.expr().is_some_and(|e| e.is_any(&[Kind::Discard]) || e.text() == "_"));
     if all {
         let edits = if node.op() == "=" { node.right().map(|r| vec![replace(node, format!("_ = {}", r.text()))]).unwrap_or_default() } else { vec![] };
@@ -1231,7 +1231,7 @@ fn discarded_assignment(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn coalescing_compound(ctx: &mut Ctx, node: Node) {
+fn coalescing_compound<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "=" {
         return;
     }
@@ -1247,7 +1247,7 @@ fn coalescing_compound(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn constant_coalescing(ctx: &mut Ctx, node: Node) {
+fn constant_coalescing<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "??" {
         return;
     }
@@ -1272,11 +1272,11 @@ fn constant_coalescing(ctx: &mut Ctx, node: Node) {
 }
 
 /// A local that the nearest assignment before this point gave a non-null value.
-fn known_non_null(ctx: &Ctx, expr: Node) -> bool {
+fn known_non_null<'a>(ctx: &Ctx<'a, '_>, expr: Node<'a>) -> bool {
     let Some(local) = ctx.model.local(expr).filter(|_| expr.is(Kind::Identifier)) else { return false };
     let here = expr.ancestors().find(|a| a.kind().is_statement());
     let Some(container) = here.and_then(|h| h.parent()) else { return false };
-    let mut last: Option<Node> = None;
+    let mut last: Option<Node<'a>> = None;
     for (n, i) in ctx.model.nodes() {
         if n.start() >= expr.start() || i.sym != cslint_lint::semantic::bind::Sym::Local(local) || !n.is(Kind::Identifier) {
             continue;
@@ -1293,7 +1293,7 @@ fn known_non_null(ctx: &Ctx, expr: Node) -> bool {
     })
 }
 
-fn stream_read_ignored(ctx: &mut Ctx, node: Node) {
+fn stream_read_ignored<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(call) = node.expr().filter(|e| e.is(Kind::InvocationExpression)) else { return };
     let Some(callee) = call.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let Some(m) = ctx.model.call(call) else { return };
@@ -1307,8 +1307,8 @@ fn stream_read_ignored(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn confusing_char_ctor(ctx: &mut Ctx, node: Node) {
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+fn confusing_char_ctor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let [only] = args[..] else { return };
     if !only.is(Kind::CharacterLiteral) {
         return;
@@ -1323,10 +1323,10 @@ fn confusing_char_ctor(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn pass_interpolation(ctx: &mut Ctx, node: Node) {
+fn pass_interpolation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.name == "AppendFormat") else { return };
     let _ = m;
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let Some(first) = args.first().filter(|a| a.is(Kind::StringLiteral)) else { return };
     let Some(Const::Str(format)) = ctx.model.constant(*first) else { return };
     let Some(indexes) = format_indexes(format) else { return };
@@ -1388,7 +1388,7 @@ fn pass_interpolation(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn arguments(ctx: &mut Ctx, node: Node) {
+fn arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     let offset = ctx.model.receiver_parameters(node, m);
     let declared = enclosing_member_name(node);
@@ -1429,11 +1429,11 @@ fn arguments(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn enclosing_member_name(node: Node) -> Option<String> {
+fn enclosing_member_name<'a>(node: Node<'a>) -> Option<String> {
     node.ancestors().find(|a| a.kind().is_member_declaration()).and_then(Node::name).map(|n| n.text().to_string())
 }
 
-fn covariant_array(ctx: &mut Ctx, node: Node) {
+fn covariant_array<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(ty), Some(converted)) = (node.ty(), Some(ctx.model.converted(node))) else { return };
     let source = ctx.model.ty(node);
     let Some(element) = source.element().filter(|e| e.is_reference_type()) else { return };
@@ -1447,11 +1447,11 @@ fn covariant_array(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn seq_element(ctx: &Ctx, ty: Ty) -> Option<Ty> {
+fn seq_element<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>) -> Option<Ty<'a>> {
     ty.element().or_else(|| ctx.project.implements(ty, "System.Collections.Generic", "IEnumerable", 1)?.args().first().copied())
 }
 
-fn enumerable_calls(ctx: &mut Ctx, node: Node) {
+fn enumerable_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // `x.ToList();` has to stay a call.
     let statement = node.parent().is_some_and(|p| p.is(Kind::ExpressionStatement));
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
@@ -1498,7 +1498,7 @@ fn enumerable_calls(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn linq_negation(ctx: &mut Ctx, node: Node) {
+fn linq_negation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.op() != "!" {
         return;
     }
@@ -1523,7 +1523,7 @@ fn linq_negation(ctx: &mut Ctx, node: Node) {
 }
 
 /// Lets the call at the start of a branch decide, instead of the test in front of it.
-fn single_call(branch: Node, test: Node, body: Node, is_call: impl Fn(Node) -> bool) -> Vec<Edit> {
+fn single_call<'a>(branch: Node<'a>, test: Node<'a>, body: Node<'a>, is_call: impl Fn(Node<'a>) -> bool) -> Vec<Edit> {
     let first = if body.is(Kind::Block) { body.first_named() } else { Some(body) };
     let Some((statement, call)) =
         first.and_then(|s| Some((s, s.expr().filter(|e| s.is(Kind::ExpressionStatement) && e.is(Kind::InvocationExpression) && is_call(*e))?)))
@@ -1536,7 +1536,7 @@ fn single_call(branch: Node, test: Node, body: Node, is_call: impl Fn(Node) -> b
     if body.is(Kind::Block) { vec![replace(test, call.text()), delete(whole_lines(statement))] } else { vec![] }
 }
 
-fn set_adding(ctx: &mut Ctx, node: Node) {
+fn set_adding<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(condition), Some(body)) = (node.condition(), node.child(Field::Consequence)) else { return };
     let condition = condition.unparen();
     if !(condition.is(Kind::PrefixUnaryExpression) && condition.op() == "!") {
@@ -1563,7 +1563,7 @@ fn set_adding(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn dict_calls(ctx: &mut Ctx, node: Node) {
+fn dict_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(condition), Some(body)) = (node.condition(), node.child(Field::Consequence)) else { return };
     let condition = condition.unparen();
     let Some(test) = condition.is(Kind::InvocationExpression).then_some(condition) else { return };
@@ -1598,7 +1598,7 @@ fn dict_calls(ctx: &mut Ctx, node: Node) {
 }
 
 /// `d.GetValueOrDefault(key, other)` for `d.TryGetValue(key, out var v) ? v : other`.
-fn value_or_default(ctx: &Ctx, node: Node, target: Node, name: Node, args: &[Node]) -> Vec<Edit> {
+fn value_or_default<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, target: Node<'a>, name: Node<'a>, args: &[Node<'a>]) -> Vec<Edit> {
     let Some(other) = node.child(Field::Alternative).filter(|_| node.is(Kind::ConditionalExpression)) else { return vec![] };
     let ([key, value], dict) = (args, ctx.model.ty(target)) else { return vec![] };
     let Some(result) = dict.args().get(1).copied() else { return vec![] };
@@ -1614,7 +1614,7 @@ fn value_or_default(ctx: &Ctx, node: Node, target: Node, name: Node, args: &[Nod
     vec![Edit { range: name.start()..node.end(), text: format!("GetValueOrDefault({}{end}", key.text()) }, delete(node.start()..target.start())]
 }
 
-fn dict_try_get(ctx: &mut Ctx, node: Node) {
+fn dict_try_get<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(test) = node.condition().map(Node::unparen) else { return };
     let Some(callee) = test.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     if ctx.model.call(test).is_none_or(|m| m.name != "TryGetValue") {
@@ -1631,14 +1631,14 @@ fn dict_try_get(ctx: &mut Ctx, node: Node) {
     if !dictionary {
         return;
     }
-    let args: Vec<Node> = test.args().collect();
+    let args: Vec<Node<'a>> = test.args().collect();
     let Some(value) = args.get(1).copied().and_then(Node::expr) else { return };
     let variable = value.last_leaf().text();
-    let reads = |e: Node| e.is(Kind::Identifier) && e.text() == variable;
+    let reads = |e: Node<'a>| e.is(Kind::Identifier) && e.text() == variable;
     let matched = match node.kind() {
         Kind::ConditionalExpression => node.child(Field::Consequence).is_some_and(reads) && node.child(Field::Alternative).is_some(),
         Kind::IfStatement => {
-            let assign = |body: Node| {
+            let assign = |body: Node<'a>| {
                 let stmt = if body.is(Kind::Block) { body.first_named().filter(|_| body.named().count() == 1) } else { Some(body) };
                 stmt.and_then(Node::expr).filter(|e| e.is(Kind::AssignmentExpression) && e.op() == "=")
             };
@@ -1661,7 +1661,7 @@ fn dict_try_get(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn indexed_property(ctx: &mut Ctx, node: Node) {
+fn indexed_property<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name)) = (callee.expr(), callee.name()) else { return };
     let accessor = name.text();
@@ -1681,7 +1681,7 @@ fn indexed_property(ctx: &mut Ctx, node: Node) {
         a.and_then(|a| a.method).is_some_and(|m| m.name == accessor)
     });
     let Some(found) = found.filter(|f| f.member.kind == MemberKind::Indexer || !f.member.params.is_empty()) else { return };
-    let args: Vec<Node> = node.args().collect();
+    let args: Vec<Node<'a>> = node.args().collect();
     if args.iter().any(|a| a.name().is_some()) {
         return;
     }
@@ -1707,7 +1707,7 @@ fn indexed_property(ctx: &mut Ctx, node: Node) {
     ctx.report_fix("UseIndexedProperty", name, "Use the indexed property instead of its accessor", Safety::Suggestion, vec![replace(node, replacement)]);
 }
 
-fn get_type_call(ctx: &mut Ctx, node: Node) {
+fn get_type_call<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let (Some(receiver), Some(name)) = (callee.expr(), callee.name()) else { return };
     if name.text() != "GetType" || node.args().next().is_some() {
@@ -1719,7 +1719,7 @@ fn get_type_call(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn lock_primitive(ctx: &mut Ctx, node: Node) {
+fn lock_primitive<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(expr) = node.expr() else { return };
     let ty = ctx.model.ty(expr);
     let primitive = ty.def().is_some_and(|d| {
@@ -1730,7 +1730,7 @@ fn lock_primitive(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn default_concrete(ctx: &mut Ctx, node: Node) {
+fn default_concrete<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // `CancellationToken token = default` is an idiom.
     if node.ty().is_none() && node.parent().is_some_and(|p| p.is(Kind::Parameter)) {
         return;
@@ -1772,8 +1772,8 @@ fn default_concrete(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn unused_label(ctx: &mut Ctx, root: Node) {
-    let mut used: rustc_hash::FxHashSet<&'static str> = Default::default();
+fn unused_label<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
+    let mut used: rustc_hash::FxHashSet<&'a str> = Default::default();
     for n in root.walk().filter(|n| n.is(Kind::GotoStatement)) {
         if let Some(name) = n.name() {
             used.insert(name.text());
@@ -1794,12 +1794,12 @@ fn unused_label(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn switch_arms(ctx: &mut Ctx, node: Node) {
-    let arms: Vec<Node> = node.find_all(Kind::SwitchExpressionArm).collect();
+fn switch_arms<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let arms: Vec<Node<'a>> = node.find_all(Kind::SwitchExpressionArm).collect();
     if arms.len() < 2 {
         return;
     }
-    let value = |a: &Node| a.child(Field::Expression);
+    let value = |a: &Node<'a>| a.child(Field::Expression);
     let same = value(&arms[0]).is_some_and(|first| arms.iter().all(|a| value(a).is_some_and(|v| v.same_code(first))));
     if !same {
         return;
@@ -1815,7 +1815,7 @@ fn switch_arms(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn merge_and(ctx: &mut Ctx, node: Node) {
+fn merge_and<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(left), Some(right)) = (node.left(), node.right()) else { return };
     let not_null = left.is(Kind::NegatedPattern) && left.child(Field::Pattern).is_some_and(|p| p.is(Kind::ConstantPattern) && p.text().trim() == "null");
     if not_null && right.ty().is_some() {
@@ -1841,12 +1841,12 @@ fn merge_and(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn math_clamp(ctx: &mut Ctx, node: Node) {
+fn math_clamp<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node) else { return };
     if !(m.name == "Clamp" && m.container.is_named("System", "Math")) {
         return;
     }
-    let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
+    let args: Vec<Node<'a>> = node.args().filter_map(Node::expr).collect();
     let [_, min, max] = args[..] else { return };
     if let (Some(a), Some(b)) = (ctx.model.constant(min).and_then(Const::as_int), ctx.model.constant(max).and_then(Const::as_int)) {
         if a > b {

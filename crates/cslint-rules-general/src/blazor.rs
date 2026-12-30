@@ -18,17 +18,17 @@ pub const CHECKS: &[Check] = &[
 
 const COMPONENTS: &str = "Microsoft.AspNetCore.Components";
 
-fn attribute<'a>(m: MemberRef, name: &str) -> Option<&'a cslint_lint::semantic::symbol::Attr> {
+fn attribute<'a>(m: MemberRef<'a>, name: &str) -> Option<&'a cslint_lint::semantic::symbol::Attr<'a>> {
     m.attributes().iter().find(|a| a.ty.def().is_some_and(|d| d.namespace == COMPONENTS && d.name == name))
 }
 
-fn takes_the_rest(m: MemberRef) -> bool {
+fn takes_the_rest<'a>(m: MemberRef<'a>) -> bool {
     let set = attribute(m, "ParameterAttribute").and_then(|a| a.named_arg("CaptureUnmatchedValues"));
     matches!(set, Some(AttrValue::Const(Const::Bool(true))))
 }
 
 /// Blazor compares the numbers of two renderings, so they have to be the same each time.
-fn sequence_numbers(ctx: &mut Ctx, node: Node) {
+fn sequence_numbers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.call(node).filter(|m| m.container.is_named("Microsoft.AspNetCore.Components.Rendering", "RenderTreeBuilder")) else { return };
     if m.params.first().is_none_or(|p| p.name != "sequence") {
         return;
@@ -39,7 +39,7 @@ fn sequence_numbers(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn component_parameter(ctx: &mut Ctx, node: Node) {
+fn component_parameter<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     if node.has(Kind::Eq) || node.expr().is_some() {
         for (id, attribute_name) in [("BL0008", "SupplyParameterFromFormAttribute"), ("BL0009", "PersistentStateAttribute")] {
@@ -54,7 +54,7 @@ fn component_parameter(ctx: &mut Ctx, node: Node) {
         return;
     }
     if m.access != Access::Public {
-        let modifiers: Vec<Node> = node.modifiers().filter(|w| matches!(w.text(), "private" | "protected" | "internal")).collect();
+        let modifiers: Vec<Node<'a>> = node.modifiers().filter(|w| matches!(w.text(), "private" | "protected" | "internal")).collect();
         let edits = match modifiers[..] {
             [only] => vec![replace(only, "public")],
             [] => node.ty().map(|t| insert(t.start(), "public ")).into_iter().collect(),
@@ -78,9 +78,9 @@ fn component_parameter(ctx: &mut Ctx, node: Node) {
 }
 
 /// `{ get; set; }`, or accessors that only read and write a field.
-fn stores_its_value(node: Node) -> bool {
+fn stores_its_value<'a>(node: Node<'a>) -> bool {
     let Some(list) = node.find(Kind::AccessorList).filter(|_| !node.has_modifier("abstract")) else { return false };
-    let only = |a: Node| {
+    let only = |a: Node<'a>| {
         let body = a.body().or_else(|| a.find(Kind::ArrowExpressionClause))?;
         let inner = if body.is(Kind::Block) {
             body.first_named().filter(|_| body.named().count() == 1)?.expr()?
@@ -89,8 +89,8 @@ fn stores_its_value(node: Node) -> bool {
         };
         Some(inner)
     };
-    let accessors: Vec<Node> = list.named().collect();
-    let plain = |a: &Node| {
+    let accessors: Vec<Node<'a>> = list.named().collect();
+    let plain = |a: &Node<'a>| {
         let auto = a.last_leaf().is(Kind::Semi) && a.body().is_none() && !a.has(Kind::ArrowExpressionClause);
         auto || only(*a).is_some_and(|e| match e.kind() {
             Kind::AssignmentExpression => e.op() == "=" && e.right().is_some_and(|r| r.text() == "value"),
@@ -102,17 +102,17 @@ fn stores_its_value(node: Node) -> bool {
     reads && accessors.iter().all(plain)
 }
 
-fn several_catch_alls(ctx: &mut Ctx, node: Node) {
+fn several_catch_alls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) == Some(&node) && t.members().all.iter().filter(|m| m.is_property() && takes_the_rest(m)).count() > 1 {
         ctx.report("BL0002", name, "Only one parameter can take all other attributes");
     }
 }
 
-fn outside_assignment(ctx: &mut Ctx, node: Node) {
+fn outside_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(left) = node.left() else { return };
     let Some(m) = ctx.model.member(left).filter(|m| m.is_property() && attribute(m, "ParameterAttribute").is_some()) else { return };
-    let component = |t: Ty| t.is_named(COMPONENTS, "IComponent", 0);
+    let component = |t: Ty<'a>| t.is_named(COMPONENTS, "IComponent", 0);
     if !ctx.project.all_interfaces(m.container.self_ty()).into_iter().any(component) {
         return;
     }
@@ -123,8 +123,8 @@ fn outside_assignment(ctx: &mut Ctx, node: Node) {
 }
 
 /// The types of the render tree change without notice.
-fn render_tree(ctx: &mut Ctx, node: Node) {
-    let internal = |t: Ty| t.def().is_some_and(|d| d.namespace == "Microsoft.AspNetCore.Components.RenderTree");
+fn render_tree<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let internal = |t: Ty<'a>| t.def().is_some_and(|d| d.namespace == "Microsoft.AspNetCore.Components.RenderTree");
     const MESSAGE: &str = "These types belong to the inner workings of Blazor and may change";
     if node.is(Kind::MemberAccessExpression) {
         if ctx.model.member(node).is_some_and(|m| m.container.namespace == "Microsoft.AspNetCore.Components.RenderTree") {

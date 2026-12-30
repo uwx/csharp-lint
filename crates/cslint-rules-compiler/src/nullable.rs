@@ -32,133 +32,133 @@ pub const CHECKS: &[Check] = &[
 type Maybe = bool;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Root {
-    Local(LocalRef),
+enum Root<'a> {
+    Local(LocalRef<'a>),
     This,
     Static,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Step {
-    Member(MemberRef),
+enum Step<'a> {
+    Member(MemberRef<'a>),
     /// A named or numbered tuple element.
-    Element(&'static str),
+    Element(&'a str),
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct Slot {
-    root: Root,
-    path: Vec<Step>,
+struct Slot<'a> {
+    root: Root<'a>,
+    path: Vec<Step<'a>>,
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct State {
+struct State<'a> {
     dead: bool,
-    slots: FxHashMap<Slot, Maybe>,
+    slots: FxHashMap<Slot<'a>, Maybe>,
 }
 
-struct Flow<'a> {
-    model: &'a Model,
+struct Flow<'a, 'm> {
+    model: &'m Model<'a>,
     /// What each slot's declared type promises.
-    declared: FxHashMap<Slot, Maybe>,
+    declared: FxHashMap<Slot<'a>, Maybe>,
     found: FxHashSet<(u32, u32, &'static str)>,
     quiet: u32,
-    breaks: Vec<State>,
-    continues: Vec<State>,
+    breaks: Vec<State<'a>>,
+    continues: Vec<State<'a>>,
     /// Everything that may hold when the innermost `try` is left by an exception.
-    thrown: Vec<State>,
+    thrown: Vec<State<'a>>,
     /// Declared result; `None` where returns are not checked.
-    result: Option<Ty>,
-    exits: State,
-    /// State of the receiver inside `a?.b`.
-    receivers: Vec<Option<Slot>>,
+    result: Option<Ty<'a>>,
+    exits: State<'a>,
+    /// State<'a> of the receiver inside `a?.b`.
+    receivers: Vec<Option<Slot<'a>>>,
     /// What attributes promise about the end of the function.
-    duties: Vec<Duty>,
+    duties: Vec<Duty<'a>>,
     /// `[DoesNotReturn]`.
     never_returns: bool,
     /// Parameters of `[return: NotNullIfNotNull]`.
-    follows: Vec<Slot>,
+    follows: Vec<Slot<'a>>,
 }
 
 /// A slot that must not be null when the function returns, or returns the given value.
 #[derive(Clone)]
-struct Duty {
-    slot: Slot,
+struct Duty<'a> {
+    slot: Slot<'a>,
     when: Option<bool>,
     ids: (&'static str, &'static str),
 }
 
-fn dead() -> State {
+fn dead<'a>() -> State<'a> {
     State { dead: true, slots: FxHashMap::default() }
 }
 
-fn promises_null(ty: Ty) -> Maybe {
+fn promises_null<'a>(ty: Ty<'a>) -> Maybe {
     ty.ann == Ann::Nullable || ty.nullable_underlying().is_some()
 }
 
 /// `var (a, b) = ...` infers nullable types, but the parts hold what they were taken from.
-fn local_promise(l: LocalRef) -> Maybe {
+fn local_promise<'a>(l: LocalRef<'a>) -> Maybe {
     l.kind != LocalKind::Deconstruction && promises_null(l.ty)
 }
 
 /// A reference type that must not hold null.
-fn rejects_null(ty: Ty) -> bool {
+fn rejects_null<'a>(ty: Ty<'a>) -> bool {
     let promised = ty.ann == Ann::NotNull || ty.is_type_param() && ty.ann != Ann::Nullable;
     promised && ty.is_reference_type() && !ty.has_error()
 }
 
 /// An unconstrained `T` may stand for a type that rejects null, so its `default` is suspicious.
-fn rejects_default(ty: Ty, value: Node) -> bool {
+fn rejects_default<'a>(ty: Ty<'a>, value: Node<'a>) -> bool {
     ty.is_type_param() && ty.ann != Ann::Nullable && !ty.is_value_type() && value.unparen().is(Kind::DefaultExpression)
 }
 
 /// `null` itself, or a `default` that certainly means it.
-fn is_null_literal(model: &Model, node: Node) -> bool {
+fn is_null_literal<'a>(model: &Model<'a>, node: Node<'a>) -> bool {
     let n = node.unparen();
     n.is(Kind::NullLiteral) || n.is(Kind::DefaultExpression) && !(if n.ty().is_some() { model.ty(n) } else { model.converted(n) }).is_type_param()
 }
 
-fn when(attributes: &[Attr], name: &str) -> Option<bool> {
+fn when<'a>(attributes: &[Attr<'a>], name: &str) -> Option<bool> {
     let a = attributes.iter().find(|a| a.is(name))?;
     a.args.first().and_then(|v| if let AttrValue::Const(Const::Bool(b)) = v { Some(*b) } else { None })
 }
 
-fn has(attributes: &[Attr], name: &str) -> bool {
+fn has<'a>(attributes: &[Attr<'a>], name: &str) -> bool {
     attributes.iter().any(|a| a.is(name))
 }
 
-impl Flow<'_> {
-    fn report(&mut self, id: &'static str, at: Node, state: &State) {
+impl<'a, 'm> Flow<'a, 'm> {
+    fn report(&mut self, id: &'static str, at: Node<'a>, state: &State<'a>) {
         if self.quiet == 0 && !state.dead && self.model.nullable_at(at).warnings {
             self.found.insert((at.start(), at.end(), id));
         }
     }
 
-    fn get(&self, slot: &Slot, state: &State) -> Maybe {
+    fn get(&self, slot: &Slot<'a>, state: &State<'a>) -> Maybe {
         state.slots.get(slot).or_else(|| self.declared.get(slot)).copied().unwrap_or(false)
     }
 
-    fn set(&mut self, slot: Slot, value: Maybe, state: &mut State) {
+    fn set(&mut self, slot: Slot<'a>, value: Maybe, state: &mut State<'a>) {
         // Whatever was known about members of the old value is gone.
         state.slots.retain(|s, _| !(s.root == slot.root && s.path.len() > slot.path.len() && s.path.starts_with(&slot.path)));
         state.slots.insert(slot, value);
         self.note_throw(state);
     }
 
-    fn note_throw(&mut self, state: &State) {
+    fn note_throw(&mut self, state: &State<'a>) {
         if let Some(t) = self.thrown.pop() {
             let joined = self.join(t, state.clone());
             self.thrown.push(joined);
         }
     }
 
-    fn learn(&self, slot: Option<Slot>, value: Maybe, state: &mut State) {
+    fn learn(&self, slot: Option<Slot<'a>>, value: Maybe, state: &mut State<'a>) {
         if let Some(s) = slot {
             state.slots.insert(s, value);
         }
     }
 
-    fn join(&self, mut a: State, b: State) -> State {
+    fn join(&self, mut a: State<'a>, b: State<'a>) -> State<'a> {
         if a.dead {
             return b;
         }
@@ -177,7 +177,7 @@ impl Flow<'_> {
         a
     }
 
-    fn slot(&mut self, node: Node) -> Option<Slot> {
+    fn slot(&mut self, node: Node<'a>) -> Option<Slot<'a>> {
         let node = node.unparen();
         let promised = |me: &Self| promises_null(me.model.ty(node));
         let slot = match node.kind() {
@@ -232,7 +232,7 @@ impl Flow<'_> {
     }
 
     /// The value turned out not to be null, and neither were the receivers it was reached through.
-    fn learn_not_null(&mut self, node: Node, state: &mut State) {
+    fn learn_not_null(&mut self, node: Node<'a>, state: &mut State<'a>) {
         let node = node.unparen();
         match node.kind() {
             Kind::ConditionalAccessExpression => {
@@ -259,7 +259,7 @@ impl Flow<'_> {
         }
     }
 
-    fn dereference(&mut self, receiver: Node, value: Maybe, state: &mut State) {
+    fn dereference(&mut self, receiver: Node<'a>, value: Maybe, state: &mut State<'a>) {
         if value {
             self.report("CS8602", receiver, state);
             self.learn_not_null(receiver, state);
@@ -267,7 +267,7 @@ impl Flow<'_> {
     }
 
     /// Evaluates an expression and checks the value against the type it is stored in.
-    fn stored(&mut self, value: Node, target: Ty, ids: (&'static str, &'static str), state: &mut State) -> Maybe {
+    fn stored(&mut self, value: Node<'a>, target: Ty<'a>, ids: (&'static str, &'static str), state: &mut State<'a>) -> Maybe {
         let maybe = self.eval(value, state);
         if maybe && (rejects_null(target) || rejects_default(target, value)) {
             let literal = is_null_literal(self.model, value);
@@ -276,24 +276,24 @@ impl Flow<'_> {
         maybe
     }
 
-    fn eval_all(&mut self, nodes: impl Iterator<Item = Node>, state: &mut State) {
+    fn eval_all(&mut self, nodes: impl Iterator<Item = Node<'a>>, state: &mut State<'a>) {
         for n in nodes {
             self.eval(n, state);
         }
     }
 
-    fn arguments(&mut self, call: Node, state: &mut State) {
+    fn arguments(&mut self, call: Node<'a>, state: &mut State<'a>) {
         let method = self.model.call(call);
         let reduced = self.model.flags(call) & cslint_lint::semantic::bind::REDUCED != 0;
-        let args: Vec<Node> = call.args().collect();
-        let parameter = |i: usize, a: Node| -> Option<&'static Param> {
+        let args: Vec<Node<'a>> = call.args().collect();
+        let parameter = |i: usize, a: Node<'a>| -> Option<&'a Param<'a>> {
             let m = method?;
             if let Some(n) = a.name().filter(|n| n.field() == Field::Name) {
                 return m.params.iter().find(|p| p.name == n.text());
             }
             m.params.get(i + usize::from(reduced)).or_else(|| m.params.last().filter(|p| p.is_params()))
         };
-        let mut after: Vec<(Node, &'static Param)> = Vec::new();
+        let mut after: Vec<(Node<'a>, &'a Param<'a>)> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let Some(e) = a.expr() else { continue };
             let p = parameter(i, *a);
@@ -306,9 +306,9 @@ impl Flow<'_> {
             let maybe = self.eval(e, state);
             let Some(p) = p else { continue };
             // Inferred type arguments follow the argument, so only fixed types reject null.
-            let inferred = method.is_some_and(|m| m.type_params.iter().any(|t| Ty::param(t).same(p.ty)));
+            let inferred = method.is_some_and(|m| m.type_params.iter().any(|t| Ty::param(self.model.project.world, t).same(p.ty)));
             let target = if inferred {
-                Ty::error()
+                Ty::error(self.model.project.world)
             } else if p.ty.is_type_param() {
                 self.out_type(call, p)
             } else {
@@ -364,7 +364,7 @@ impl Flow<'_> {
         }
     }
 
-    fn members_not_null(&mut self, m: MemberRef, a: &Attr, skip: usize, state: &mut State) {
+    fn members_not_null(&mut self, m: MemberRef<'a>, a: &Attr<'a>, skip: usize, state: &mut State<'a>) {
         let mut names = Vec::new();
         for v in a.args.iter().skip(skip) {
             match v {
@@ -384,9 +384,9 @@ impl Flow<'_> {
     }
 
     /// Type of an `out` parameter with the type arguments of this call.
-    fn out_type(&self, call: Node, p: &'static Param) -> Ty {
+    fn out_type(&self, call: Node<'a>, p: &'a Param<'a>) -> Ty<'a> {
         let (Some(m), Some(info)) = (self.model.call(call), self.model.info(call)) else { return p.ty };
-        p.ty.substitute(&|t| {
+        p.ty.substitute(self.model.project.world, &|t| {
             if let Some(i) = m.type_params.iter().position(|x| *x == t) {
                 return info.type_args.get(i).copied();
             }
@@ -396,15 +396,15 @@ impl Flow<'_> {
     }
 
     /// `[MaybeNullWhen(false)] out T value` may be assigned null.
-    fn may_leave_null(&self, node: Node) -> bool {
+    fn may_leave_null(&self, node: Node<'a>) -> bool {
         self.model.sym(node.unparen()).local().is_some_and(|l| l.is_parameter() && l.decl.find_all(Kind::AttributeList).any(|a| a.text().contains("MaybeNull")))
     }
 
-    fn is_local(&self, node: Node) -> bool {
+    fn is_local(&self, node: Node<'a>) -> bool {
         matches!(self.model.sym(node.unparen()), Sym::Local(l) if !l.is_parameter())
     }
 
-    fn declared_slot(&mut self, node: Node) -> Option<Slot> {
+    fn declared_slot(&mut self, node: Node<'a>) -> Option<Slot<'a>> {
         let local = self.model.declared(node).or_else(|| node.descendants().find_map(|n| self.model.declared(n)))?;
         let slot = Slot { root: Root::Local(local), path: vec![] };
         self.declared.entry(slot.clone()).or_insert_with(|| local_promise(local));
@@ -412,7 +412,7 @@ impl Flow<'_> {
     }
 
     /// Evaluates an expression; the result says whether its value may be null.
-    fn eval(&mut self, node: Node, state: &mut State) -> Maybe {
+    fn eval(&mut self, node: Node<'a>, state: &mut State<'a>) -> Maybe {
         let ty = self.model.ty(node);
         match node.kind() {
             Kind::ParenthesizedExpression | Kind::CheckedExpression => node.expr().is_some_and(|e| self.eval(e, state)),
@@ -614,7 +614,7 @@ impl Flow<'_> {
                 self.eval(e, state);
                 let mut rest = std::mem::replace(state, dead());
                 let mut maybe = false;
-                let arms: Vec<Node> =
+                let arms: Vec<Node<'a>> =
                     node.descendants().filter(|n| n.is(Kind::SwitchExpressionArm) && n.ancestor(Kind::SwitchExpression) == Some(node)).collect();
                 for arm in arms {
                     let Some(p) = arm.child(Field::Pattern) else { continue };
@@ -652,7 +652,7 @@ impl Flow<'_> {
                 false
             }
             _ => {
-                let children: Vec<Node> = node
+                let children: Vec<Node<'a>> = node
                     .named()
                     .filter(|c| {
                         c.kind().is_expression()
@@ -672,13 +672,13 @@ impl Flow<'_> {
         }
     }
 
-    fn both(&mut self, node: Node, state: &mut State) -> Maybe {
+    fn both(&mut self, node: Node<'a>, state: &mut State<'a>) -> Maybe {
         let (a, b) = self.condition(node, state);
         *state = self.join(a, b);
         false
     }
 
-    fn initializer(&mut self, node: Node, state: &mut State) {
+    fn initializer(&mut self, node: Node<'a>, state: &mut State<'a>) {
         for e in node.named().collect::<Vec<_>>() {
             if e.is(Kind::AssignmentExpression) {
                 let (Some(l), Some(r)) = (e.left(), e.right()) else { continue };
@@ -686,7 +686,7 @@ impl Flow<'_> {
                     self.initializer(r, state);
                 } else {
                     let open = self.model.member(l).is_some_and(|m| has(m.attributes(), "AllowNullAttribute"));
-                    let target = if open { Ty::error() } else { self.model.ty(l) };
+                    let target = if open { Ty::error(self.model.project.world) } else { self.model.ty(l) };
                     self.stored(r, target, ("CS8625", "CS8601"), state);
                 }
             } else {
@@ -695,7 +695,7 @@ impl Flow<'_> {
         }
     }
 
-    fn assignment(&mut self, node: Node, state: &mut State) -> Maybe {
+    fn assignment(&mut self, node: Node<'a>, state: &mut State<'a>) -> Maybe {
         let (Some(l), Some(r)) = (node.left(), node.right()) else { return false };
         // Evaluate what the target is reached through, but do not read the target.
         let target = l.unparen();
@@ -731,9 +731,9 @@ impl Flow<'_> {
         // Clearing an array slot with `default` is how generic collections drop references.
         let cleared = target.is(Kind::ElementAccessExpression) && !rejects_null(self.model.ty(target));
         let ty = if open || cleared {
-            Ty::error()
+            Ty::error(self.model.project.world)
         } else {
-            self.model.sym(target).local().map_or_else(|| self.model.ty(target), |l| if is_inferred(l) { Ty::error() } else { l.ty })
+            self.model.sym(target).local().map_or_else(|| self.model.ty(target), |l| if is_inferred(l) { Ty::error(self.model.project.world) } else { l.ty })
         };
         let ids = if local { ("CS8600", "CS8600") } else { ("CS8625", "CS8601") };
         match node.op() {
@@ -767,7 +767,7 @@ impl Flow<'_> {
         }
     }
 
-    fn throw(&mut self, value: Option<Node>, state: &mut State) {
+    fn throw(&mut self, value: Option<Node<'a>>, state: &mut State<'a>) {
         if let Some(e) = value {
             if self.eval(e, state) {
                 self.report("CS8597", e, state);
@@ -777,7 +777,7 @@ impl Flow<'_> {
     }
 
     /// States after a condition was true and false.
-    fn condition(&mut self, node: Node, state: &State) -> (State, State) {
+    fn condition(&mut self, node: Node<'a>, state: &State<'a>) -> (State<'a>, State<'a>) {
         let node = node.unparen();
         let mut state = state.clone();
         if let Some(Const::Bool(b)) = self.model.constant(node) {
@@ -803,7 +803,7 @@ impl Flow<'_> {
             Kind::BinaryExpression if matches!(node.op(), "==" | "!=") => {
                 let (Some(l), Some(r)) = (node.left(), node.right()) else { return (state.clone(), state) };
                 let (lv, rv) = (self.eval(l, &mut state), self.eval(r, &mut state));
-                let is_null = |n: Node| n.unparen().is(Kind::NullLiteral);
+                let is_null = |n: Node<'a>| n.unparen().is(Kind::NullLiteral);
                 // User-defined operators are calls whose parameters may reject null.
                 if let Some(m) = self.model.member(node).filter(|m| m.params.len() == 2) {
                     for (e, maybe, p) in [(l, lv, &m.params[0]), (r, rv, &m.params[1])] {
@@ -829,7 +829,7 @@ impl Flow<'_> {
                     if !lv {
                         self.learn_not_null(r, &mut same);
                     }
-                    let truth = |me: &Self, n: Node| if let Some(Const::Bool(b)) = me.model.constant(n) { Some(*b) } else { None };
+                    let truth = |me: &Self, n: Node<'a>| if let Some(Const::Bool(b)) = me.model.constant(n) { Some(*b) } else { None };
                     // `x?.Any() == true`
                     if truth(self, r) == Some(true) && l.unparen().is(Kind::ConditionalAccessExpression) {
                         // `x?.Try(out y) == true` only holds when the call happened and returned true.
@@ -920,7 +920,7 @@ impl Flow<'_> {
         (state.clone(), state)
     }
 
-    fn refine(&mut self, argument: Node, value: Maybe, state: &mut State) {
+    fn refine(&mut self, argument: Node<'a>, value: Maybe, state: &mut State<'a>) {
         let slot = if argument.is(Kind::DeclarationExpression) { self.declared_slot(argument) } else { self.slot(argument) };
         if value {
             self.learn(slot, true, state);
@@ -932,13 +932,13 @@ impl Flow<'_> {
     }
 
     /// States after `subject` matched and did not match. A missing subject is a value without a slot.
-    fn pattern(&mut self, subject: Option<Node>, p: Node, state: State) -> (State, State) {
+    fn pattern(&mut self, subject: Option<Node<'a>>, p: Node<'a>, state: State<'a>) -> (State<'a>, State<'a>) {
         let slot = subject.and_then(|s| self.slot(s));
         self.slot_pattern(subject, slot, p, state)
     }
 
-    fn slot_pattern(&mut self, subject: Option<Node>, slot: Option<Slot>, p: Node, mut state: State) -> (State, State) {
-        let not_null = |me: &mut Self, state: &mut State| match subject {
+    fn slot_pattern(&mut self, subject: Option<Node<'a>>, slot: Option<Slot<'a>>, p: Node<'a>, mut state: State<'a>) -> (State<'a>, State<'a>) {
+        let not_null = |me: &mut Self, state: &mut State<'a>| match subject {
             Some(s) => me.learn_not_null(s, state),
             None => me.learn(slot.clone(), false, state),
         };
@@ -955,7 +955,7 @@ impl Flow<'_> {
                 None => (state.clone(), state),
             },
             Kind::AndPattern | Kind::OrPattern => {
-                let parts: Vec<Node> = p.named().collect();
+                let parts: Vec<Node<'a>> = p.named().collect();
                 let [l, r] = parts[..] else { return (state.clone(), state) };
                 let (a, b) = self.slot_pattern(subject, slot.clone(), l, state);
                 if p.is(Kind::AndPattern) {
@@ -996,7 +996,7 @@ impl Flow<'_> {
                     let Some(inner) = s.child(Field::Pattern) else { continue };
                     // `{ A.B: pattern }` reaches through `A`.
                     let mut path = slot.clone();
-                    let names: Vec<Node> =
+                    let names: Vec<Node<'a>> =
                         s.children().take_while(|c| !c.is(Kind::Colon)).flat_map(|c| c.walk().collect::<Vec<_>>()).filter(|n| n.is(Kind::Identifier)).collect();
                     for n in &names {
                         let m = self.model.sym(*n).member();
@@ -1024,7 +1024,7 @@ impl Flow<'_> {
         }
     }
 
-    fn body(&mut self, body: Node, state: &mut State) {
+    fn body(&mut self, body: Node<'a>, state: &mut State<'a>) {
         if body.is(Kind::Block) {
             self.statement(body, state);
         } else {
@@ -1036,7 +1036,7 @@ impl Flow<'_> {
     }
 
     /// Checks what attributes promise wherever the function ends.
-    fn leaves(&mut self, at: Node, value: Option<Node>, state: &State) {
+    fn leaves(&mut self, at: Node<'a>, value: Option<Node<'a>>, state: &State<'a>) {
         if state.dead {
             return;
         }
@@ -1054,7 +1054,7 @@ impl Flow<'_> {
         }
     }
 
-    fn returned(&mut self, e: Node, state: &mut State) {
+    fn returned(&mut self, e: Node<'a>, state: &mut State<'a>) {
         let maybe = self.eval(e, state);
         let at = e.parent().filter(|p| p.is(Kind::ReturnStatement)).unwrap_or(e);
         if !e.unparen().is(Kind::ThrowExpression) {
@@ -1070,7 +1070,7 @@ impl Flow<'_> {
     }
 
     /// Runs a loop until its entry state no longer changes, then once more to report.
-    fn repeat(&mut self, state: &mut State, mut turn: impl FnMut(&mut Self, &mut State) -> State) {
+    fn repeat(&mut self, state: &mut State<'a>, mut turn: impl FnMut(&mut Self, &mut State<'a>) -> State<'a>) {
         self.quiet += 1;
         let mut entry = state.clone();
         for _ in 0..20 {
@@ -1096,30 +1096,30 @@ impl Flow<'_> {
         *state = self.join(exit, breaks);
     }
 
-    fn block(&mut self, nodes: impl Iterator<Item = Node>, state: &mut State) {
+    fn block(&mut self, nodes: impl Iterator<Item = Node<'a>>, state: &mut State<'a>) {
         for s in nodes.collect::<Vec<_>>() {
             self.statement(s, state);
         }
     }
 
-    fn end_of_turn(&mut self, state: &mut State) {
+    fn end_of_turn(&mut self, state: &mut State<'a>) {
         let c = self.continues.last().cloned().unwrap_or_else(dead);
         *state = self.join(std::mem::replace(state, dead()), c);
     }
 
-    fn declarators(&mut self, declaration: Node, state: &mut State) {
+    fn declarators(&mut self, declaration: Node<'a>, state: &mut State<'a>) {
         let inferred = declaration.ty().is_some_and(|t| t.text() == "var");
         for d in declaration.find_all(Kind::VariableDeclarator).collect::<Vec<_>>() {
             let Some(local) = self.model.declared(d) else { continue };
             let Some(value) = d.child(Field::Value) else { continue };
-            let maybe = self.stored(value, if inferred { Ty::error() } else { local.ty }, ("CS8600", "CS8600"), state);
+            let maybe = self.stored(value, if inferred { Ty::error(self.model.project.world) } else { local.ty }, ("CS8600", "CS8600"), state);
             let slot = Slot { root: Root::Local(local), path: vec![] };
             self.declared.entry(slot.clone()).or_insert_with(|| local_promise(local));
             self.set(slot, maybe, state);
         }
     }
 
-    fn statement(&mut self, node: Node, state: &mut State) {
+    fn statement(&mut self, node: Node<'a>, state: &mut State<'a>) {
         match node.kind() {
             Kind::Block => self.block(node.named(), state),
             Kind::LocalDeclarationStatement => {
@@ -1189,7 +1189,7 @@ impl Flow<'_> {
                     }
                 }
                 let (c, b) = (node.condition(), node.body());
-                let updates: Vec<Node> = node.children().filter(|c| c.field() == Field::Update).collect();
+                let updates: Vec<Node<'a>> = node.children().filter(|c| c.field() == Field::Update).collect();
                 self.repeat(state, |me, s| {
                     let (yes, no) = c.map_or_else(|| (s.clone(), dead()), |c| me.condition(c, s));
                     *s = yes;
@@ -1333,18 +1333,18 @@ impl Flow<'_> {
 }
 
 /// The part of `a?.b` behind the question mark.
-fn access_part(node: Node) -> Option<Node> {
+fn access_part<'a>(node: Node<'a>) -> Option<Node<'a>> {
     let receiver = node.expr();
     node.named().filter(|n| Some(*n) != receiver).last()
 }
 
-fn is_inferred(local: LocalRef) -> bool {
+fn is_inferred<'a>(local: LocalRef<'a>) -> bool {
     local.decl.parent().and_then(Node::ty).is_some_and(|t| t.text() == "var")
 }
 
-fn analyze(ctx: &mut Ctx, root: Node) {
+fn analyze<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
     let model = ctx.model;
-    let enabled = |n: Node| model.nullable_at(n);
+    let enabled = |n: Node<'a>| model.nullable_at(n);
     let mut flow = Flow {
         model,
         declared: FxHashMap::default(),
@@ -1362,7 +1362,7 @@ fn analyze(ctx: &mut Ctx, root: Node) {
     };
     for n in root.walk() {
         if n.is(Kind::NullableType) {
-            let inner = n.first_named().map_or_else(Ty::error, |t| model.ty(t));
+            let inner = n.first_named().map_or_else(|| Ty::error(model.project.world), |t| model.ty(t));
             if inner.is_reference_type() && !enabled(n).annotations {
                 if let Some(q) = n.find(Kind::Question) {
                     ctx.report("CS8632", q, "Nullable annotations have no effect where they are not enabled");
@@ -1395,7 +1395,7 @@ fn analyze(ctx: &mut Ctx, root: Node) {
         .flatten();
         if let (Some(v), Some(m)) = (initializer, model.member_at(n)) {
             let open = has(m.attributes(), "AllowNullAttribute") || has(m.attributes(), "MaybeNullAttribute");
-            flow.stored(v, if open { Ty::error() } else { m.ty }, ("CS8625", "CS8601"), &mut State::default());
+            flow.stored(v, if open { Ty::error(ctx.project.world) } else { m.ty }, ("CS8625", "CS8601"), &mut State::default());
         }
         let Some(body) = arrow.or_else(|| if function { n.body().or_else(|| n.find(Kind::ArrowExpressionClause)) } else { None }) else { continue };
         if body.walk_same_function().any(|x| x.is_any(&[Kind::GotoStatement, Kind::LabeledStatement])) {
@@ -1532,14 +1532,14 @@ fn analyze(ctx: &mut Ctx, root: Node) {
     }
 }
 
-fn duties(ctx: &Ctx, node: Node) -> Vec<Duty> {
+fn duties<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Vec<Duty<'a>> {
     let mut found = Vec::new();
     for p in node.params() {
         let Some(l) = ctx.model.declared(p) else { continue };
         let Some(parameter) = ctx.model.member_at(node).and_then(|m| m.params.iter().find(|x| x.name == l.name)) else { continue };
         let slot = Slot { root: Root::Local(l), path: vec![] };
         // JetBrains has a `[NotNull]` too, which promises something else.
-        let own = |a: &&Attr| a.is("NotNullAttribute") && a.ty.def().is_some_and(|d| d.namespace == "System.Diagnostics.CodeAnalysis");
+        let own = |a: &&Attr<'a>| a.is("NotNullAttribute") && a.ty.def().is_some_and(|d| d.namespace == "System.Diagnostics.CodeAnalysis");
         if parameter.attributes.iter().any(|a| own(&a)) {
             found.push(Duty { slot, when: None, ids: ("CS8777", "CS8762") });
         } else if let Some(value) = when(parameter.attributes, "NotNullWhenAttribute").filter(|_| parameter.flags.any(Flags::OUT | Flags::REF)).or_else(|| {
@@ -1568,7 +1568,7 @@ fn duties(ctx: &Ctx, node: Node) -> Vec<Duty> {
 }
 
 /// `[MemberNotNull("name")]` with a name that is not a member.
-fn unknown_member(ctx: &mut Ctx, node: Node) {
+fn unknown_member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.name().is_some_and(|n| matches!(n.text().rsplit('.').next(), Some("MemberNotNull" | "MemberNotNullWhen"))) {
         return;
     }
@@ -1580,7 +1580,7 @@ fn unknown_member(ctx: &mut Ctx, node: Node) {
 }
 
 /// The type `return` must match, without the task around it.
-fn result_type(ctx: &Ctx, node: Node) -> Option<Ty> {
+fn result_type<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<Ty<'a>> {
     let owner = if node.is(Kind::AccessorDeclaration) {
         if !node.name().is_some_and(|n| n.is(Kind::KwGet)) {
             return None;
@@ -1604,7 +1604,7 @@ fn result_type(ctx: &Ctx, node: Node) -> Option<Ty> {
 }
 
 /// Fields, auto-properties and events that must not be null but have no initializer.
-fn candidates(t: cslint_lint::semantic::symbol::TypeRef) -> impl Iterator<Item = MemberRef> {
+fn candidates<'a>(t: cslint_lint::semantic::symbol::TypeRef<'a>) -> impl Iterator<Item = MemberRef<'a>> {
     t.members().all.iter().copied().filter(|m| {
         let stored = m.is_field() || m.is_property() && m.flags.has(Flags::AUTO) || m.kind == MemberKind::Event && m.flags.has(Flags::AUTO);
         let open = has(m.attributes(), "MaybeNullAttribute") || has(m.attributes(), "AllowNullAttribute") || has(m.attributes(), "NotNullAttribute");
@@ -1619,7 +1619,7 @@ fn candidates(t: cslint_lint::semantic::symbol::TypeRef) -> impl Iterator<Item =
 }
 
 /// The getter hands out the `field` keyword as it is.
-fn returns_backing_field(property: Node) -> bool {
+fn returns_backing_field<'a>(property: Node<'a>) -> bool {
     let mut accessors = property.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration));
     let body = property
         .find(Kind::ArrowExpressionClause)
@@ -1634,7 +1634,7 @@ fn returns_backing_field(property: Node) -> bool {
     })
 }
 
-fn uninitialized(ctx: &Ctx, constructor: Node) -> Vec<MemberRef> {
+fn uninitialized<'a>(ctx: &Ctx<'a, '_>, constructor: Node<'a>) -> Vec<MemberRef<'a>> {
     let is_static = constructor.has_modifier("static");
     let Some(t) = ctx.model.member_at(constructor).map(|m| m.container) else { return vec![] };
     candidates(t).filter(|m| m.is_static() == is_static).collect()
@@ -1642,7 +1642,7 @@ fn uninitialized(ctx: &Ctx, constructor: Node) -> Vec<MemberRef> {
 
 /// Overrides and implementations must accept and return what their contract does.
 /// `= default!` for a member that would otherwise start as null.
-fn default_init(ctx: &Ctx, m: cslint_lint::semantic::symbol::MemberRef) -> Vec<cslint_lint::Edit> {
+fn default_init<'a>(ctx: &Ctx<'a, '_>, m: cslint_lint::semantic::symbol::MemberRef<'a>) -> Vec<cslint_lint::Edit> {
     let Some(decl) = m.decl.filter(|d| d.child(cslint_lint::syntax::Field::Value).is_none() && std::ptr::eq(d.file(), ctx.file)) else {
         return vec![];
     };
@@ -1658,7 +1658,7 @@ fn default_init(ctx: &Ctx, m: cslint_lint::semantic::symbol::MemberRef) -> Vec<c
     }
 }
 
-fn contracts(ctx: &mut Ctx, node: Node) {
+fn contracts<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node) else { return };
     let Some(name) = node.name().or_else(|| node.children().find(|c| c.is(Kind::This))) else { return };
     if !ctx.model.nullable_at(name).warnings {

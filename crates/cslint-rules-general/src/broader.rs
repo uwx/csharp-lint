@@ -53,14 +53,14 @@ pub const CHECKS: &[Check] = &[
 ];
 
 /// What one use of a parameter asks of its type.
-enum Need {
+enum Need<'a> {
     Nothing,
-    Type(Ty),
+    Type(Ty<'a>),
     /// A member with this signature.
-    Member(Found, bool),
+    Member(Found<'a>, bool),
 }
 
-fn need(ctx: &Ctx, ty: Ty, reference: Node) -> Option<Need> {
+fn need<'a>(ctx: &Ctx<'a, '_>, ty: Ty<'a>, reference: Node<'a>) -> Option<Need<'a>> {
     let whole = reference.outer_paren();
     let parent = whole.parent()?;
     let member = match parent.kind() {
@@ -121,7 +121,7 @@ fn need(ctx: &Ctx, ty: Ty, reference: Node) -> Option<Need> {
     }
 }
 
-fn offers(ctx: &Ctx, candidate: Ty, needed: &Need) -> bool {
+fn offers<'a>(ctx: &Ctx<'a, '_>, candidate: Ty<'a>, needed: &Need<'a>) -> bool {
     match needed {
         Need::Nothing => true,
         Need::Type(t) => candidate.same(*t) || ctx.project.implicit_reference(candidate, *t),
@@ -139,7 +139,7 @@ fn offers(ctx: &Ctx, candidate: Ty, needed: &Need) -> bool {
     }
 }
 
-fn references(ctx: &Ctx, local: LocalRef) -> Vec<Node> {
+fn references<'a>(ctx: &Ctx<'a, '_>, local: LocalRef<'a>) -> Vec<Node<'a>> {
     ctx.model
         .nodes()
         .filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && local.decl.name() != Some(*n) && *n != local.decl)
@@ -147,7 +147,7 @@ fn references(ctx: &Ctx, local: LocalRef) -> Vec<Node> {
         .collect()
 }
 
-fn array_base(ctx: &Ctx, element: Ty, uses: &[Node]) -> Option<Ty> {
+fn array_base<'a>(ctx: &Ctx<'a, '_>, element: Ty<'a>, uses: &[Node<'a>]) -> Option<Ty<'a>> {
     let mut indexed = false;
     for u in uses {
         let p = u.outer_paren().parent()?;
@@ -164,12 +164,12 @@ fn array_base(ctx: &Ctx, element: Ty, uses: &[Node]) -> Option<Ty> {
     }
     // `Length` is only on arrays themselves, not on the collection interfaces.
     if !indexed {
-        return ctx.project.find_type("System", "Array", 0).map(|d| Ty::named(d, &[]));
+        return ctx.project.find_type("System", "Array", 0).map(|d| Ty::named(ctx.project.world, d, &[]));
     }
-    ctx.project.find_type("System.Collections.Generic", "IReadOnlyList", 1).map(|d| Ty::named(d, &[element]))
+    ctx.project.find_type("System.Collections.Generic", "IReadOnlyList", 1).map(|d| Ty::named(ctx.project.world, d, &[element]))
 }
 
-fn parameters(ctx: &mut Ctx, node: Node) {
+fn parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(m) = ctx.model.member_at(node) else { return };
     if ctx.project.is_contract(m) || !(node.has(Kind::Block) || node.has(Kind::ArrowExpressionClause)) {
         return;
@@ -189,7 +189,7 @@ fn parameters(ctx: &mut Ctx, node: Node) {
             continue;
         }
         let runs = uses.iter().filter(|u| sequence_use(ctx.model, u.outer_paren())).count();
-        let shown = |t: Ty| t.display().to_string();
+        let shown = |t: Ty<'a>| t.display().to_string();
         if let Some(element) = element_type(ty) {
             let captured = uses.iter().any(|u| u.ancestors().take_while(|a| *a != node).any(|a| a.kind().is_function_boundary()));
             if runs == uses.len() && runs == 1 && !captured {
@@ -203,7 +203,7 @@ fn parameters(ctx: &mut Ctx, node: Node) {
                 continue;
             }
             // Enumerating twice is only cheap for a collection.
-            let needs: Vec<Need> = uses.iter().filter_map(|u| need(ctx, ty, *u)).collect();
+            let needs: Vec<Need<'a>> = uses.iter().filter_map(|u| need(ctx, ty, *u)).collect();
             let null_tests = needs.iter().filter(|n| matches!(n, Need::Nothing)).count();
             if runs > 0 && runs + null_tests == uses.len() && needs.len() == uses.len() {
                 let counted = ctx.project.all_interfaces(ty).into_iter().find(|i| i.is_named("System.Collections.Generic", "IReadOnlyCollection", 1));
@@ -231,7 +231,7 @@ fn parameters(ctx: &mut Ctx, node: Node) {
         if !meaningful {
             continue;
         }
-        let candidates: Vec<Ty> = ctx
+        let candidates: Vec<Ty<'a>> = ctx
             .project
             .base_chain(ty)
             .skip(1)
@@ -240,7 +240,7 @@ fn parameters(ctx: &mut Ctx, node: Node) {
             .filter(|c| needs.iter().all(|n| offers(ctx, *c, n)))
             .collect();
         // The most general ones; `IReadOnlyList<T>` rather than `IList<T>`.
-        let rank = |t: &Ty| match t.def() {
+        let rank = |t: &Ty<'a>| match t.def() {
             Some(d) if d.arity == 0 => 0,
             Some(d) if d.name.starts_with("IReadOnly") => 1,
             _ => 2,
@@ -252,7 +252,7 @@ fn parameters(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn base_type(ctx: &mut Ctx, constructor: bool, at: Node, local: LocalRef, ty: Ty) {
+fn base_type<'a>(ctx: &mut Ctx<'a, '_>, constructor: bool, at: Node<'a>, local: LocalRef<'a>, ty: Ty<'a>) {
     let id = if constructor { "SuggestBaseTypeForParameterInConstructor" } else { "SuggestBaseTypeForParameter" };
     let mut spelled = cslint_rules_base::edits::spell_type(ctx, at, ty);
     if local.ty.ann == cslint_lint::semantic::ty::Ann::Nullable && ty.is_reference_type() && !spelled.ends_with('?') {
@@ -261,7 +261,7 @@ fn base_type(ctx: &mut Ctx, constructor: bool, at: Node, local: LocalRef, ty: Ty
     ctx.report_fix(id, at, format!("`{}` only needs to be a `{}`", local.name, ty.display()), Safety::Suggestion, vec![replace(at, spelled)]);
 }
 
-fn results(ctx: &mut Ctx, node: Node) {
+fn results<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(at)) = (ctx.model.member_at(node), node.ty()) else { return };
     let Some(element) = element_type(m.ty) else { return };
     if m.is_overridable() || ctx.project.is_contract(m) || ctx.usage.may_mean(m.name) || ctx.foreign.member(m).reads > 0 {
@@ -275,7 +275,7 @@ fn results(ctx: &mut Ctx, node: Node) {
     ctx.report(id, at, format!("Callers only enumerate `{}`; `IEnumerable<{}>` would do", m.name, element.display()));
 }
 
-fn internal(ctx: &mut Ctx, node: Node) {
+fn internal<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(public) = node.modifiers().find(|m| m.text() == "public") else { return };
     let name;
     if let Some(m) = ctx.model.member_at(node).filter(|_| node.is_any(&[Kind::MethodDeclaration, Kind::ConstructorDeclaration])) {
@@ -313,7 +313,7 @@ fn internal(ctx: &mut Ctx, node: Node) {
     );
 }
 
-fn file_local(ctx: &mut Ctx, node: Node) {
+fn file_local<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node).filter(|t| t.container.is_none()) else { return };
     let single = t.decls.get().is_some_and(|d| d.len() == 1);
     if !single || !ctx.project.info.lang_version.at_least(11) || node.has_modifier("file") || ctx.foreign.ty(t).mentions > 0 {
@@ -350,7 +350,7 @@ fn file_local(ctx: &mut Ctx, node: Node) {
 }
 
 /// The mention is inside a body or names an implemented interface, where a file-local type may appear.
-fn stays_private(t: TypeRef, mention: Node) -> bool {
+fn stays_private<'a>(t: TypeRef<'a>, mention: Node<'a>) -> bool {
     for a in mention.ancestors() {
         if a.is_any(&[Kind::Block, Kind::ArrowExpressionClause]) {
             return true;

@@ -2,32 +2,32 @@
 
 use super::metadata;
 use super::symbol::*;
-use super::ty::{Ann, Ty, leak};
+use super::ty::{Ann, Ty, TyData, TyKind, alloc_slice};
 use crate::project::{Nullable, ProjectInfo};
 use crate::syntax::{DirectiveKind, Field, Kind, Node, SourceFile};
-use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::HashMap;
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::cell::RefCell;
+use std::hash::{Hash, Hasher};
+use std::sync::OnceLock;
 
-type TypeKey = (&'static str, &'static str, usize);
+type TypeKey<'a> = (&'a str, &'a str, usize);
 
 /// All assemblies of one analysis, sharing type identity.
-#[derive(Default)]
-pub struct World {
-    assemblies: OnceLock<FxHashMap<String, &'static Assembly>>,
-    types: OnceLock<FxHashMap<TypeKey, Vec<TypeRef>>>,
-    specials: OnceLock<FxHashMap<Special, Ty>>,
+pub struct World<'a> {
+    pub arena: &'a Bump,
+    assemblies: OnceLock<FxHashMap<String, &'a Assembly<'a>>>,
+    types: OnceLock<FxHashMap<TypeKey<'a>, Vec<TypeRef<'a>>>>,
+    specials: OnceLock<FxHashMap<Special, Ty<'a>>>,
     /// Every file that was read, also where another version of the assembly was chosen.
-    files: OnceLock<FxHashMap<PathBuf, &'static Assembly>>,
+    files: OnceLock<FxHashMap<PathBuf, &'a Assembly<'a>>>,
+    tys: RefCell<FxHashMap<u64, Vec<Ty<'a>>>>,
 }
 
-impl World {
+impl<'a> World<'a> {
     /// Loads metadata references (deduplicated by simple name, highest version wins).
-    pub fn load(paths: &[PathBuf]) -> &'static World {
-        static WORLDS: OnceLock<Mutex<HashMap<Vec<PathBuf>, &'static World>>> = OnceLock::new();
+    pub fn load(arena: &'a Bump, paths: &[PathBuf]) -> &'a World<'a> {
         let mut key = paths.to_vec();
         key.sort();
         key.dedup();
@@ -51,20 +51,20 @@ impl World {
                 *entry = assembly;
             }
         }
-        let assemblies: Vec<&'static Assembly> = by_name.values().copied().collect();
-        assemblies.par_iter().for_each(|a| {
+        let assemblies: Vec<&'a Assembly<'a>> = by_name.values().copied().collect();
+        for a in &assemblies {
             if let Some(m) = &a.module {
                 m.declare(a, world);
                 let _ = a.friends.set(m.friends());
             }
-        });
-        let mut types: FxHashMap<TypeKey, Vec<TypeRef>> = FxHashMap::default();
+        }
+        let mut types: FxHashMap<TypeKey<'a>, Vec<TypeRef<'a>>> = FxHashMap::default();
         let mut specials = FxHashMap::default();
         for assembly in &assemblies {
             for t in assembly.types.get().into_iter().flatten() {
                 types.entry((t.namespace, t.name, t.arity)).or_default().push(t);
                 if t.special != Special::None && t.access == Access::Public {
-                    specials.entry(t.special).or_insert_with(|| Ty::named(t, &[]));
+                    specials.entry(t.special).or_insert_with(|| Ty::named(world, t, &[]));
                 }
             }
         }
@@ -72,11 +72,11 @@ impl World {
         let _ = world.specials.set(specials);
         let _ = world.types.set(types);
         let _ = world.assemblies.set(by_name);
-        assemblies.par_iter().for_each(|a| {
+        for a in &assemblies {
             if let Some(m) = &a.module {
                 m.resolve_constraints();
             }
-        });
+        }
         world
     }
 
@@ -85,7 +85,7 @@ impl World {
     }
 
     /// Resolves a metadata reference; forwarded types are found wherever they are defined.
-    pub(super) fn resolve(&self, assembly: &str, namespace: &str, name: &str, arity: usize) -> Option<TypeRef> {
+    pub(super) fn resolve(&self, assembly: &str, namespace: &str, name: &str, arity: usize) -> Option<TypeRef<'a>> {
         let candidates = self.lookup(namespace, name, arity);
         candidates
             .iter()
@@ -95,42 +95,44 @@ impl World {
             .copied()
     }
 
-    fn lookup(&self, namespace: &str, name: &str, arity: usize) -> &[TypeRef] {
-        self.types.get().and_then(|t| t.get(&KeyRef(namespace, name, arity) as &dyn Key)).map_or(&[], Vec::as_slice)
+    fn lookup<'b>(&'b self, namespace: &str, name: &str, arity: usize) -> &'b [TypeRef<'a>] {
+        let key = KeyRef(namespace, name, arity);
+        let key: &dyn Key = &key;
+        self.types.get().and_then(|t| t.get(key)).map_or(&[], Vec::as_slice)
     }
 
     /// The unconstructed special type, or an error type when the framework lacks it.
-    pub fn special(&self, special: Special) -> Ty {
-        self.specials.get().and_then(|s| s.get(&special)).copied().unwrap_or_else(Ty::error)
+    pub fn special(&'a self, special: Special) -> Ty<'a> {
+        self.specials.get().and_then(|s| s.get(&special)).copied().unwrap_or_else(|| Ty::error(self))
     }
 
     /// Every type with this metadata name, in load order.
-    pub fn lookup_all(&self, namespace: &str, name: &str, arity: usize) -> &[TypeRef] {
+    pub fn lookup_all<'b>(&'b self, namespace: &str, name: &str, arity: usize) -> &'b [TypeRef<'a>] {
         self.lookup(namespace, name, arity)
     }
 
     /// The assembly loaded from this path, if it was part of the world.
-    pub fn assembly_at(&self, path: &Path) -> Option<&'static Assembly> {
+    pub fn assembly_at(&self, path: &Path) -> Option<&'a Assembly<'a>> {
         self.files.get()?.get(path).copied()
     }
 
-    pub fn find(&self, namespace: &str, name: &str, arity: usize) -> Option<TypeRef> {
+    pub fn find(&self, namespace: &str, name: &str, arity: usize) -> Option<TypeRef<'a>> {
         self.lookup(namespace, name, arity).iter().find(|t| t.access == Access::Public).copied()
     }
 
     /// `special` constructed over `args`, e.g. `Nullable<int>`.
-    pub fn generic(&self, special: Special, args: &[Ty]) -> Ty {
-        self.special(special).def().map_or_else(Ty::error, |d| Ty::named(d, args))
+    pub fn generic(&'a self, special: Special, args: &[Ty<'a>]) -> Ty<'a> {
+        self.special(special).def().map_or_else(|| Ty::error(self), |d| Ty::named(self, d, args))
     }
 
-    pub fn nullable(&self, ty: Ty) -> Ty {
-        self.generic(Special::Nullable, &[ty.with_ann(Ann::Oblivious)])
+    pub fn nullable(&'a self, ty: Ty<'a>) -> Ty<'a> {
+        self.generic(Special::Nullable, &[ty.with_ann(self, Ann::Oblivious)])
     }
 }
 
 /// Reads a netmodule without adding its types to the world.
-pub fn load_module(path: &Path, world: &'static World) -> Option<&'static Assembly> {
-    let assembly = metadata::load(path).ok()?;
+pub fn load_module<'a>(path: &Path, world: &'a World<'a>) -> Option<&'a Assembly<'a>> {
+    let assembly = metadata::load(world.arena, path, world).ok()?;
     if let Some(m) = &assembly.module {
         m.declare(assembly, world);
     }
@@ -147,7 +149,7 @@ impl Key for KeyRef<'_> {
         (self.0, self.1, self.2)
     }
 }
-impl Key for TypeKey {
+impl<'a> Key for TypeKey<'a> {
     fn parts(&self) -> (&str, &str, usize) {
         (self.0, self.1, self.2)
     }
@@ -163,35 +165,38 @@ impl PartialEq for dyn Key + '_ {
     }
 }
 impl Eq for dyn Key + '_ {}
-impl<'a> std::borrow::Borrow<dyn Key + 'a> for TypeKey {
-    fn borrow(&self) -> &(dyn Key + 'a) {
+impl<'a, 'b> std::borrow::Borrow<dyn Key + 'b> for TypeKey<'a>
+where
+    'a: 'b,
+{
+    fn borrow(&self) -> &(dyn Key + 'b) {
         self
     }
 }
 
 #[derive(Default)]
-pub struct Namespace {
-    pub types: FxHashMap<&'static str, Vec<TypeRef>>,
+pub struct Namespace<'a> {
+    pub types: FxHashMap<&'a str, Vec<TypeRef<'a>>>,
     /// Static classes that declare extension members.
-    pub extensions: Vec<TypeRef>,
+    pub extensions: Vec<TypeRef<'a>>,
 }
 
 /// A using directive (or implicit global using).
-pub struct Using {
-    pub node: Option<Node>,
-    pub target: UsingTarget,
-    pub alias: Option<&'static str>,
+pub struct Using<'a> {
+    pub node: Option<Node<'a>>,
+    pub target: UsingTarget<'a>,
+    pub alias: Option<&'a str>,
     used: AtomicBool,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub enum UsingTarget {
-    Namespace(&'static str),
-    Type(Ty),
+pub enum UsingTarget<'a> {
+    Namespace(&'a str),
+    Type(Ty<'a>),
     Unresolved,
 }
 
-impl Using {
+impl<'a> Using<'a> {
     pub fn mark(&self) {
         self.used.store(true, Ordering::Relaxed);
     }
@@ -201,25 +206,26 @@ impl Using {
 }
 
 /// One namespace declaration (or the compilation unit) of a file.
-pub struct NamespaceScope {
-    pub node: Node,
-    pub name: &'static str,
-    pub usings: OnceLock<Vec<Using>>,
+pub struct NamespaceScope<'a> {
+    pub node: Node<'a>,
+    pub name: &'a str,
+    pub usings: OnceLock<Vec<Using<'a>>>,
     pub parent: Option<usize>,
 }
 
-pub struct Project {
+pub struct Project<'a> {
+    pub arena: &'a Bump,
     pub info: ProjectInfo,
-    pub world: &'static World,
-    pub assembly: &'static Assembly,
-    pub files: Vec<&'static SourceFile>,
+    pub world: &'a World<'a>,
+    pub assembly: &'a Assembly<'a>,
+    pub files: Vec<&'a SourceFile>,
     /// Referenced source projects, transitively.
-    pub projects: Vec<&'static Project>,
-    pub namespaces: OnceLock<FxHashMap<&'static str, Namespace>>,
-    pub scopes: OnceLock<FxHashMap<usize, Vec<NamespaceScope>>>,
-    pub global_usings: OnceLock<Vec<Using>>,
+    pub projects: Vec<&'a Project<'a>>,
+    pub namespaces: OnceLock<FxHashMap<&'a str, Namespace<'a>>>,
+    pub scopes: OnceLock<FxHashMap<usize, Vec<NamespaceScope<'a>>>>,
+    pub global_usings: OnceLock<Vec<Using<'a>>>,
     /// Every type declared in the project, nested ones included.
-    pub types: OnceLock<Vec<TypeRef>>,
+    pub types: OnceLock<Vec<TypeRef<'a>>>,
     /// `[assembly: CLSCompliant]` and `[module: CLSCompliant]`.
     pub cls_compliant: OnceLock<[Option<bool>; 2]>,
     pub older_framework: OnceLock<bool>,
@@ -228,50 +234,50 @@ pub struct Project {
 }
 
 /// Identity of a leaked source file, usable as a map key.
-pub fn file_key(file: &'static SourceFile) -> usize {
+pub fn file_key(file: &SourceFile) -> usize {
     std::ptr::from_ref(file).addr()
 }
 
 /// What a name in type position refers to.
 #[derive(Clone, Copy, Debug)]
-pub enum Named {
-    Type(TypeRef),
-    Alias(Ty),
-    Param(TypeParamRef),
-    Namespace(&'static str),
+pub enum Named<'a> {
+    Type(TypeRef<'a>),
+    Alias(Ty<'a>),
+    Param(TypeParamRef<'a>),
+    Namespace(&'a str),
 }
 
 /// Where a type name is looked up from.
 #[derive(Clone, Copy)]
-pub struct Env<'a> {
-    pub project: &'static Project,
+pub struct Env<'a, 'b> {
+    pub project: &'a Project<'a>,
     pub scope: usize,
-    pub enclosing: Option<TypeRef>,
-    pub method_params: &'a [TypeParamRef],
+    pub enclosing: Option<TypeRef<'a>>,
+    pub method_params: &'b [TypeParamRef<'a>],
     /// Do not follow base types while they are being resolved.
     pub shallow: bool,
 }
 
-impl Project {
-    pub fn scopes_of(&self, file: &'static SourceFile) -> &[NamespaceScope] {
+impl<'a> Project<'a> {
+    pub fn scopes_of(&self, file: &'a SourceFile) -> &[NamespaceScope<'a>] {
         self.scopes.get().and_then(|s| s.get(&file_key(file))).map_or(&[], Vec::as_slice)
     }
 
     /// Innermost namespace scope containing `node`.
-    pub fn scope_at(&self, node: Node) -> usize {
+    pub fn scope_at(&self, node: Node<'a>) -> usize {
         let scopes = self.scopes_of(node.file());
         scopes.iter().rposition(|s| s.node.contains(node)).unwrap_or(0)
     }
 
-    pub fn env(&'static self, node: Node, enclosing: Option<TypeRef>) -> Env<'static> {
+    pub fn env(&'a self, node: Node<'a>, enclosing: Option<TypeRef<'a>>) -> Env<'a, 'a> {
         Env { project: self, scope: self.scope_at(node), enclosing, method_params: &[], shallow: false }
     }
 
-    pub fn special(&self, special: Special) -> Ty {
+    pub fn special(&self, special: Special) -> Ty<'a> {
         self.world.special(special)
     }
 
-    pub fn namespace(&self, name: &str) -> Option<&Namespace> {
+    pub fn namespace(&self, name: &str) -> Option<&Namespace<'a>> {
         self.namespaces.get()?.get(name)
     }
 
@@ -279,16 +285,16 @@ impl Project {
         self.namespace(name).is_some()
     }
 
-    fn namespace_key(&self, name: &str) -> Option<&'static str> {
+    fn namespace_key(&self, name: &str) -> Option<&'a str> {
         self.namespaces.get()?.get_key_value(name).map(|(k, _)| *k)
     }
 
     /// A framework or project type visible to this project.
-    pub fn find_type(&self, namespace: &str, name: &str, arity: usize) -> Option<TypeRef> {
+    pub fn find_type(&self, namespace: &str, name: &str, arity: usize) -> Option<TypeRef<'a>> {
         self.namespace(namespace)?.types.get(name)?.iter().find(|t| t.arity == arity && self.sees(t)).copied()
     }
 
-    fn own_assemblies(&self) -> impl Iterator<Item = &'static Assembly> {
+    fn own_assemblies(&self) -> impl Iterator<Item = &'a Assembly<'a>> {
         let files = self.world.files.get();
         self.info.references.iter().filter_map(move |r| files?.get(r).copied())
     }
@@ -311,12 +317,12 @@ impl Project {
     }
 
     /// Whether a top-level type is accessible from this project.
-    pub fn sees(&self, ty: TypeRef) -> bool {
+    pub fn sees(&self, ty: TypeRef<'a>) -> bool {
         ty.access == Access::Public || ty.assembly.grants_internals_to(self.assembly)
     }
 
     /// Nullable context at `offset`: `#nullable` directives over the project default.
-    pub fn nullable_at(&self, file: &'static SourceFile, offset: u32) -> Nullable {
+    pub fn nullable_at(&self, file: &'a SourceFile, offset: u32) -> Nullable {
         let default = if file.generated { Nullable::default() } else { self.info.nullable };
         let mut state = default;
         for d in file.directives.iter().take_while(|d| d.start <= offset) {
@@ -340,10 +346,10 @@ impl Project {
 
     // ---- building ----
 
-    pub(super) fn build_namespaces(&self, own: &[TypeRef]) {
-        let mut map: FxHashMap<&'static str, Namespace> = FxHashMap::default();
+    pub(super) fn build_namespaces(&self, own: &[TypeRef<'a>]) {
+        let mut map: FxHashMap<&'a str, Namespace<'a>> = FxHashMap::default();
         map.insert("", Namespace::default());
-        let mut add = |t: TypeRef| {
+        let mut add = |t: TypeRef<'a>| {
             if !map.contains_key(t.namespace) {
                 let mut end = 0;
                 while let Some(dot) = t.namespace[end..].find('.') {
@@ -369,7 +375,7 @@ impl Project {
         let _ = self.namespaces.set(map);
     }
 
-    fn references(&self) -> impl Iterator<Item = &'static Assembly> {
+    fn references(&self) -> impl Iterator<Item = &'a Assembly<'a>> {
         let mut seen = FxHashSet::default();
         let mut paths: Vec<&PathBuf> = self.info.references.iter().collect();
         for p in &self.projects {
@@ -383,35 +389,35 @@ impl Project {
     }
 
     /// Collects namespace declarations of a file; using targets are resolved later.
-    pub(super) fn collect_scopes(file: &'static SourceFile) -> Vec<NamespaceScope> {
+    pub(super) fn collect_scopes(arena: &'a Bump, file: &'a SourceFile) -> Vec<NamespaceScope<'a>> {
         let mut scopes = vec![NamespaceScope { node: file.root(), name: "", usings: OnceLock::new(), parent: None }];
-        fn visit(node: Node, parent: usize, scopes: &mut Vec<NamespaceScope>) {
+        fn visit<'a>(arena: &'a Bump, node: Node<'a>, parent: usize, scopes: &mut Vec<NamespaceScope<'a>>) {
             for child in node.named() {
                 if !matches!(child.kind(), Kind::NamespaceDeclaration | Kind::FileScopedNamespaceDeclaration) {
                     continue;
                 }
                 let own: String = child.name().map_or(String::new(), |n| n.leaves().map(Node::text).collect());
                 let outer = scopes[parent].name;
-                let name: &'static str = Box::leak((if outer.is_empty() { own } else { format!("{outer}.{own}") }).into_boxed_str());
+                let name: &'a str = arena.alloc_str(&(if outer.is_empty() { own } else { format!("{outer}.{own}") }));
                 let id = scopes.len();
                 scopes.push(NamespaceScope { node: child, name, usings: OnceLock::new(), parent: Some(parent) });
-                visit(child.body().filter(|_| child.is(Kind::NamespaceDeclaration)).unwrap_or(child), id, scopes);
+                visit(arena, child.body().filter(|_| child.is(Kind::NamespaceDeclaration)).unwrap_or(child), id, scopes);
             }
         }
-        visit(file.root(), 0, &mut scopes);
+        visit(arena, file.root(), 0, &mut scopes);
         scopes
     }
 
-    pub(super) fn resolve_usings(&'static self) {
+    pub(super) fn resolve_usings(&'a self) {
         let parse_global = |text: &String| -> Using {
             let (alias, target) = match text.split_once('=') {
-                Some((a, t)) => (Some(&*Box::leak(a.trim().to_string().into_boxed_str())), t.trim()),
+                Some((a, t)) => (Some(&*self.arena.alloc_str(a.trim())), t.trim()),
                 None => (None, text.as_str()),
             };
             let (is_static, target) = target.strip_prefix("static ").map_or((false, target), |t| (true, t));
             Using { node: None, target: self.dotted(target.trim(), is_static || alias.is_some()), alias, used: AtomicBool::new(false) }
         };
-        let mut globals: Vec<Using> = self.info.global_usings.iter().map(parse_global).collect();
+        let mut globals: Vec<Using<'a>> = self.info.global_usings.iter().map(parse_global).collect();
         for file in &self.files {
             for u in file.root().find_all(Kind::UsingDirective).filter(|u| u.has(Kind::KwGlobal)) {
                 globals.push(self.using(u, 0, file));
@@ -427,7 +433,7 @@ impl Project {
         }
     }
 
-    fn using(&'static self, node: Node, scope: usize, _file: &'static SourceFile) -> Using {
+    fn using(&'a self, node: Node<'a>, scope: usize, _file: &'a SourceFile) -> Using<'a> {
         let alias = node.name().map(Node::text);
         let env = Env { project: self, scope, enclosing: None, method_params: &[], shallow: true };
         let target = node.ty().map_or(UsingTarget::Unresolved, |t| {
@@ -458,24 +464,24 @@ impl Project {
         Using { node: Some(node), target, alias, used: AtomicBool::new(false) }
     }
 
-    fn dotted(&self, name: &str, prefer_type: bool) -> UsingTarget {
+    fn dotted(&'a self, name: &str, prefer_type: bool) -> UsingTarget<'a> {
         if !prefer_type || self.is_namespace(name) {
             if let Some(key) = self.namespace_key(name) {
                 return UsingTarget::Namespace(key);
             }
         }
         let (ns, simple) = name.rsplit_once('.').unwrap_or(("", name));
-        self.find_type(ns, simple, 0).map_or(UsingTarget::Unresolved, |t| UsingTarget::Type(Ty::named(t, &[])))
+        self.find_type(ns, simple, 0).map_or(UsingTarget::Unresolved, |t| UsingTarget::Type(Ty::named(self.world, t, &[])))
     }
 }
 
-impl Env<'_> {
-    pub fn with_enclosing(self, enclosing: Option<TypeRef>) -> Self {
+impl<'a, 'b> Env<'a, 'b> {
+    pub fn with_enclosing(self, enclosing: Option<TypeRef<'a>>) -> Self {
         Env { enclosing, ..self }
     }
 
     /// Type members that are types, searched through base classes.
-    pub fn nested_type(&self, owner: TypeRef, name: &str, arity: usize) -> Option<TypeRef> {
+    pub fn nested_type(&self, owner: TypeRef<'a>, name: &str, arity: usize) -> Option<TypeRef<'a>> {
         let mut current = Some(owner);
         let mut depth = 0;
         while let Some(t) = current {
@@ -492,7 +498,7 @@ impl Env<'_> {
     }
 
     /// Whether several imported namespaces declare the name, which the compiler rejects.
-    pub fn is_ambiguous(&self, file: &'static SourceFile, name: &str, arity: usize) -> bool {
+    pub fn is_ambiguous(&self, file: &'a SourceFile, name: &str, arity: usize) -> bool {
         let scopes = self.project.scopes_of(file).iter().flat_map(|s| s.usings.get().into_iter().flatten());
         let all = scopes.chain(self.project.global_usings.get().into_iter().flatten()).filter(|u| u.alias.is_none());
         let mut found = all.filter_map(|u| match u.target {
@@ -503,7 +509,7 @@ impl Env<'_> {
     }
 
     /// Resolves a simple name as a type, type parameter or namespace.
-    pub fn simple(&self, file: &'static SourceFile, name: &str, arity: usize) -> Option<Named> {
+    pub fn simple(&self, file: &'a SourceFile, name: &str, arity: usize) -> Option<Named<'a>> {
         if arity == 0 {
             if let Some(p) = self.method_params.iter().rev().find(|p| p.name == name) {
                 return Some(Named::Param(p));
@@ -549,7 +555,7 @@ impl Env<'_> {
         None
     }
 
-    fn in_namespace(&self, ns: &str, name: &str, arity: usize) -> Option<Named> {
+    fn in_namespace(&self, ns: &str, name: &str, arity: usize) -> Option<Named<'a>> {
         let project = self.project;
         if let Some(t) = project.find_type(ns, name, arity) {
             return Some(Named::Type(t));
@@ -564,7 +570,7 @@ impl Env<'_> {
         map.get_key_value(format!("{ns}.{name}").as_str()).map(|(k, _)| Named::Namespace(k))
     }
 
-    fn in_usings(&self, scope: &NamespaceScope, root: bool, name: &str, arity: usize) -> Option<Named> {
+    fn in_usings(&self, scope: &NamespaceScope<'a>, root: bool, name: &str, arity: usize) -> Option<Named<'a>> {
         let globals = if root { self.project.global_usings.get() } else { None };
         let usings = || scope.usings.get().into_iter().flatten().chain(globals.into_iter().flatten());
         if arity == 0 {
@@ -577,7 +583,7 @@ impl Env<'_> {
                 };
             }
         }
-        let mut found: Option<TypeRef> = None;
+        let mut found: Option<TypeRef<'a>> = None;
         for u in usings().filter(|u| u.alias.is_none()) {
             let hit = match u.target {
                 UsingTarget::Namespace(ns) => self.project.find_type(ns, name, arity),
@@ -595,7 +601,7 @@ impl Env<'_> {
     }
 
     /// Resolves a (possibly qualified) name node to a type or namespace, without type arguments.
-    pub fn name(&self, node: Node) -> Option<Named> {
+    pub fn name(&self, node: Node<'a>) -> Option<Named<'a>> {
         match node.kind() {
             Kind::Identifier => self.simple(node.file(), identifier(node), 0),
             Kind::GenericName => {
@@ -620,7 +626,7 @@ impl Env<'_> {
         }
     }
 
-    pub fn member_name(&self, left: Named, name: &str, arity: usize) -> Option<Named> {
+    pub fn member_name(&self, left: Named<'a>, name: &str, arity: usize) -> Option<Named<'a>> {
         match left {
             Named::Namespace(ns) => self.in_namespace(ns, name, arity),
             Named::Type(t) => self.nested_type(t, name, arity).map(Named::Type),
@@ -630,7 +636,7 @@ impl Env<'_> {
     }
 
     /// Resolves type syntax. Unresolvable parts become error types.
-    pub fn ty(&self, node: Node) -> Ty {
+    pub fn ty(&self, node: Node<'a>) -> Ty<'a> {
         let ty = self.ty_inner(node);
         if ty.ann == Ann::Oblivious
             && matches!(
@@ -640,69 +646,69 @@ impl Env<'_> {
         {
             let annotated = ty.is_reference_type() || ty.is_type_param();
             if annotated && self.project.nullable_at(node.file(), node.start()).annotations {
-                return ty.with_ann(Ann::NotNull);
+                return ty.with_ann(self.project.world, Ann::NotNull);
             }
         }
         ty
     }
 
-    fn ty_inner(&self, node: Node) -> Ty {
+    fn ty_inner(&self, node: Node<'a>) -> Ty<'a> {
         let world = self.project.world;
         match node.kind() {
             Kind::PredefinedType => world.special(Special::from_keyword(node.text())),
             Kind::NullableType => {
-                let inner = node.ty().map_or_else(Ty::error, |t| self.ty(t));
-                if inner.is_value_type() { world.nullable(inner) } else { inner.with_ann(Ann::Nullable) }
+                let inner = node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.ty(t));
+                if inner.is_value_type() { world.nullable(inner) } else { inner.with_ann(self.project.world, Ann::Nullable) }
             }
             Kind::ArrayType => {
-                let mut ty = node.ty().map_or_else(Ty::error, |t| self.ty(t));
+                let mut ty = node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.ty(t));
                 let ranks: Vec<u8> = node.find_all(Kind::ArrayRankSpecifier).map(|r| r.find_all(Kind::Comma).count() as u8 + 1).collect();
                 let ann = if self.project.nullable_at(node.file(), node.start()).annotations { Ann::NotNull } else { Ann::Oblivious };
                 for rank in ranks.iter().rev() {
-                    ty = Ty::array(ty, *rank).with_ann(ann);
+                    ty = Ty::array(self.project.world, ty, *rank).with_ann(self.project.world, ann);
                 }
                 ty
             }
-            Kind::PointerType => Ty::pointer(node.ty().map_or_else(Ty::error, |t| self.ty(t))),
-            Kind::RefType | Kind::ScopedType => node.ty().map_or_else(Ty::error, |t| self.ty(t)),
+            Kind::PointerType => Ty::pointer(self.project.world, node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.ty(t))),
+            Kind::RefType | Kind::ScopedType => node.ty().map_or_else(|| Ty::error(self.project.world), |t| self.ty(t)),
             Kind::TupleType => {
-                let elements: Vec<Node> = node.find_all(Kind::TupleElement).collect();
-                let types: Vec<Ty> = elements.iter().map(|e| e.ty().map_or_else(Ty::error, |t| self.ty(t))).collect();
+                let elements: Vec<Node<'a>> = node.find_all(Kind::TupleElement).collect();
+                let types: Vec<Ty<'a>> = elements.iter().map(|e| e.ty().map_or_else(|| Ty::error(self.project.world), |t| self.ty(t))).collect();
                 let names: Vec<_> = elements.iter().map(|e| e.name().map(identifier)).collect();
-                Ty::tuple(&types, &names)
+                Ty::tuple(self.project.world, &types, &names)
             }
             Kind::FunctionPointerType => {
                 let mut types: Vec<Ty> = node.find_all(Kind::FunctionPointerParameter).map(|p| p.ty().map_or_else(Ty::error, |t| self.ty(t))).collect();
                 types.rotate_right(1);
-                Ty::new(super::ty::TyKind::FnPointer(leak(&types)), Ann::Oblivious)
+                Ty::new(self.project.world, super::ty::TyKind::FnPointer(alloc_slice(self.project.arena, &types)), Ann::Oblivious)
             }
             Kind::Identifier | Kind::GenericName | Kind::QualifiedName | Kind::AliasQualifiedName => match self.name(node) {
                 Some(Named::Type(t)) => self.construct(t, node),
                 Some(Named::Alias(t)) => t,
-                Some(Named::Param(p)) => Ty::param(p),
+                Some(Named::Param(p)) => Ty::param(self.project.world, p),
                 _ => match node.text() {
-                    "dynamic" => Ty::new(super::ty::TyKind::Dynamic, Ann::Oblivious),
+                    "dynamic" => Ty::new(self.project.world, super::ty::TyKind::Dynamic, Ann::Oblivious),
                     "nint" => world.special(Special::IntPtr),
                     "nuint" => world.special(Special::UIntPtr),
-                    _ => Ty::error(),
+                    _ => Ty::error(self.project.world),
                 },
             },
-            _ => Ty::error(),
+            _ => Ty::error(self.project.world),
         }
     }
 
     /// Applies the type arguments written in `node`, and implicit ones of enclosing generic types.
-    fn construct(&self, def: TypeRef, node: Node) -> Ty {
+    fn construct(&self, def: TypeRef<'a>, node: Node<'a>) -> Ty<'a> {
         let total = def.all_type_params().len();
         if total == 0 {
-            return Ty::named(def, &[]);
+            return Ty::named(self.project.world, def, &[]);
         }
-        let mut args: Vec<Ty> = Vec::new();
+        let mut args: Vec<Ty<'a>> = Vec::new();
         let mut current = Some(node);
         while let Some(n) = current {
             let simple = if n.is_any(&[Kind::QualifiedName, Kind::AliasQualifiedName, Kind::MemberAccessExpression]) { n.name() } else { Some(n) };
             if let Some(list) = simple.and_then(|s| s.find(Kind::TypeArgumentList)) {
-                let written: Vec<Ty> = list.named().map(|a| self.ty(a)).collect();
+                let written: Vec<Ty<'a>> = list.named().map(|a| self.ty(a)).collect();
                 if written.is_empty() {
                     // `typeof(List<>)`: the open type.
                     return Ty::named(def, &def.all_type_params().into_iter().map(Ty::param).collect::<Vec<_>>());
@@ -714,20 +720,20 @@ impl Env<'_> {
         if args.len() < total {
             // Nested in a generic type we are inside of: reuse its parameters.
             let missing = total - args.len();
-            let implicit: Vec<Ty> = def.all_type_params().into_iter().take(missing).map(Ty::param).collect();
+            let implicit: Vec<Ty<'a>> = def.all_type_params().into_iter().take(missing).map(|p| Ty::param(self.project.world, p)).collect();
             args.splice(0..0, implicit);
         }
         args.truncate(total);
-        Ty::named(def, &args)
+        Ty::named(self.project.world, def, &args)
     }
 }
 
 /// Identifier text without the `@` prefix.
-pub fn identifier(node: Node) -> &'static str {
+pub fn identifier<'a>(node: Node<'a>) -> &'a str {
     node.text().trim_start_matches('@')
 }
 
-pub fn name_and_arity(node: Node) -> (&'static str, usize) {
+pub fn name_and_arity<'a>(node: Node<'a>) -> (&'a str, usize) {
     match node.find(Kind::TypeArgumentList) {
         Some(list) => (node.name().map_or("", identifier), list.find_all(Kind::Comma).count() + 1),
         None => (identifier(node), 0),

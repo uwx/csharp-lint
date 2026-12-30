@@ -81,18 +81,18 @@ fn suffix(access: Access) -> &'static str {
 }
 
 /// ASP.NET creates these types and calls their members.
-fn framework_driven(ctx: &Ctx, t: TypeRef) -> bool {
+fn framework_driven<'a>(ctx: &Ctx<'a, '_>, t: TypeRef<'a>) -> bool {
     ctx.project.base_chain(t.self_ty()).skip(1).filter_map(Ty::def).any(|b| {
         !b.is_source() && matches!(b.name, "PageModel" | "ControllerBase" | "ViewComponent" | "TagHelper" | "Hub" | "DbContext" | "Migration" | "ComponentBase")
     })
 }
 
-fn in_markup(ctx: &Ctx, name: &str) -> bool {
+fn in_markup<'a>(ctx: &Ctx<'a, '_>, name: &str) -> bool {
     ctx.project.info.markup_words.contains(name)
 }
 
 /// Something outside the analyzed code may use the member: a contract, an attribute, an entry point.
-fn has_hidden_uses(ctx: &Ctx, m: MemberRef) -> bool {
+fn has_hidden_uses<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     // Serializers reach every member through reflection.
     m.container.attribute("SerializableAttribute").is_some()
         // Attributes such as PublicAPI say the type is used from outside the solution.
@@ -113,21 +113,21 @@ fn has_hidden_uses(ctx: &Ctx, m: MemberRef) -> bool {
         || ctx.model.nodes().any(|(n, i)| i.sym.member() == Some(m) && n.ancestors().any(|a| a.is(Kind::Attribute)))
 }
 
-fn access_modifier(node: Node) -> Option<Node> {
+fn access_modifier<'a>(node: Node<'a>) -> Option<Node<'a>> {
     let holder = if node.is(Kind::VariableDeclarator) { node.parent()?.parent()? } else { node };
-    let found: Vec<Node> = holder.modifiers().filter(|m| matches!(m.text(), "public" | "internal" | "protected" | "private")).collect();
+    let found: Vec<Node<'a>> = holder.modifiers().filter(|m| matches!(m.text(), "public" | "internal" | "protected" | "private")).collect();
     // `protected internal` has two tokens; leave those alone.
     if found.len() == 1 { found.first().copied() } else { None }
 }
 
-fn overriders(ctx: &Ctx, m: MemberRef) -> Vec<MemberRef> {
+fn overriders<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> Vec<MemberRef<'a>> {
     let types = ctx.project.types.get().into_iter().flatten();
     let named = types.flat_map(|t| t.members().named(m.name).iter().copied());
     named.filter(|&x| x.is_override() && ctx.project.overridden(x).is_some_and(|f| f.member == m)).collect()
 }
 
 /// Members that only their own overriders use, through `base`.
-fn hierarchy(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node) {
+fn hierarchy<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, name: Node<'a>) {
     if !m.is_overridable() || m.container.is_interface() || !(m.is_method() || m.is_property()) {
         return;
     }
@@ -163,7 +163,7 @@ fn hierarchy(ctx: &mut Ctx, node: Node, m: MemberRef, name: Node) {
     }
 }
 
-fn member(ctx: &mut Ctx, node: Node) {
+fn member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.is(Kind::IndexerDeclaration) {
         if let Some(m) = ctx
             .model
@@ -244,7 +244,7 @@ fn member(ctx: &mut Ctx, node: Node) {
     let field = m.is_field() && !m.is_const() && !u.by_ref;
     if field && u.reads == 0 {
         // The compiler reports fields that only ever hold constants.
-        let constant = |e: Node| ctx.model.constant(e).is_some();
+        let constant = |e: Node<'a>| ctx.model.constant(e).is_some();
         let trivial = m.access == Access::Private
             && node.child(Field::Value).is_none_or(constant)
             && ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Member(m) && n.is(Kind::Identifier) && *n != name).all(|(n, _)| {
@@ -352,7 +352,7 @@ fn member(ctx: &mut Ctx, node: Node) {
 }
 
 /// A setter that only ever runs while the object is being created.
-fn init_only(ctx: &mut Ctx, node: Node, m: MemberRef, local: &str) {
+fn init_only<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, local: &str) {
     let u = ctx.usage.member(m);
     let bound = ctx.usage.ty(m.container).bound;
     let blocked = m.is_static() || !ctx.project.info.lang_version.at_least(9);
@@ -374,12 +374,12 @@ fn init_only(ctx: &mut Ctx, node: Node, m: MemberRef, local: &str) {
 }
 
 /// The name of a positional parameter means the property inside the record's own members.
-fn read_inside(ctx: &Ctx, record: Node, parameter: Node) -> bool {
+fn read_inside<'a>(ctx: &Ctx<'a, '_>, record: Node<'a>, parameter: Node<'a>) -> bool {
     let Some(local) = parameter.parent().and_then(|p| ctx.model.declared(p)) else { return false };
     record.body().is_some_and(|b| ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && b.contains(n)))
 }
 
-fn positional(ctx: &mut Ctx, node: Node) {
+fn positional<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) {
         return;
@@ -404,22 +404,22 @@ fn positional(ctx: &mut Ctx, node: Node) {
 
 /// Another project in the solution uses the member, or code outside it might. Tests, generated code
 /// and other consumers of a library's public API are not visible from here.
-pub fn used_elsewhere(ctx: &Ctx, m: MemberRef) -> bool {
+pub fn used_elsewhere<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
     let u = ctx.foreign.member(m);
     let published = m.is_externally_visible() && !ctx.project.info.is_executable;
     published || u.reads + u.writes > 0 || ctx.foreign.may_mean(m.name) || ctx.usage.may_mean(m.name)
 }
 
-/// Changes a declaration's accessibility. Accessor modifiers must stay stricter than the property's,
+/// Changes a declaration's accessibility. Accessor<'a> modifiers must stay stricter than the property's,
 /// so the ones that no longer are get removed.
-fn narrow(node: Node, modifier: Node, to: &str) -> Vec<Edit> {
+fn narrow<'a>(node: Node<'a>, modifier: Node<'a>, to: &str) -> Vec<Edit> {
     // `internal const int A = 1, B = 2;` shares one modifier between fields with different uses.
     if node.parent().is_some_and(|d| d.is(Kind::VariableDeclaration) && d.find_all(Kind::VariableDeclarator).count() > 1) {
         return Vec::new();
     }
     let mut edits = vec![replace(modifier, to)];
     for a in node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)) {
-        let stale = |m: &Node| to == "private" || m.text() != "private";
+        let stale = |m: &Node<'a>| to == "private" || m.text() != "private";
         for m in a.modifiers().filter(|m| matches!(m.text(), "private" | "protected" | "internal")).filter(stale) {
             edits.push(delete(m.start()..m.next_leaf().map_or(m.end(), Node::start)));
         }
@@ -428,7 +428,7 @@ fn narrow(node: Node, modifier: Node, to: &str) -> Vec<Edit> {
 }
 
 /// A type that can appear in the signature of a `protected` member of a public type.
-fn exposable(ty: Ty) -> bool {
+fn exposable<'a>(ty: Ty<'a>) -> bool {
     match ty.kind {
         cslint_lint::semantic::ty::TyKind::Named(d, args) => d.is_externally_visible() && args.iter().all(|a| exposable(*a)),
         cslint_lint::semantic::ty::TyKind::Array(e, _) | cslint_lint::semantic::ty::TyKind::Pointer(e) => exposable(e),
@@ -437,16 +437,16 @@ fn exposable(ty: Ty) -> bool {
     }
 }
 
-fn signature_exposable(m: MemberRef) -> bool {
+fn signature_exposable<'a>(m: MemberRef<'a>) -> bool {
     exposable(m.ty) && m.params.iter().all(|p| exposable(p.ty))
 }
 
-fn is_awaitable(m: MemberRef) -> bool {
+fn is_awaitable<'a>(m: MemberRef<'a>) -> bool {
     matches!(m.ty.special(), Special::Task | Special::ValueTask)
 }
 
 /// Reads and writes of the members that implement or override one.
-fn used_below(ctx: &Ctx, m: MemberRef) -> (u32, u32) {
+fn used_below<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> (u32, u32) {
     let mut below = ctx.usage.implementations(m).to_vec();
     if m.is_abstract() || m.is_overridable() {
         below.extend(overriders(ctx, m));
@@ -455,7 +455,7 @@ fn used_below(ctx: &Ctx, m: MemberRef) -> (u32, u32) {
 }
 
 /// Accessors of an interface property that nothing uses through the interface.
-fn super_accessors(ctx: &mut Ctx, node: Node, m: MemberRef, below_too: bool) {
+fn super_accessors<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, below_too: bool) {
     let u = ctx.usage.member(m);
     let (reads, writes) = used_below(ctx, m);
     for name in node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).filter_map(Node::name) {
@@ -469,14 +469,14 @@ fn super_accessors(ctx: &mut Ctx, node: Node, m: MemberRef, below_too: bool) {
     }
 }
 
-fn accessors_len(node: Node) -> usize {
+fn accessors_len<'a>(node: Node<'a>) -> usize {
     node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).count()
 }
 
-fn unused_accessor(ctx: &mut Ctx, node: Node, m: MemberRef, local: &str) -> bool {
+fn unused_accessor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, local: &str) -> bool {
     let mut found = false;
     let u = ctx.usage.member(m);
-    let accessors: Vec<Node> = node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).collect();
+    let accessors: Vec<Node<'a>> = node.child(Field::Accessors).into_iter().flat_map(|l| l.find_all(Kind::AccessorDeclaration)).collect();
     for a in accessors {
         let getter = a.name().is_some_and(|n| n.is(Kind::KwGet));
         let unused = if getter { u.reads == 0 } else { u.writes == 0 };
@@ -514,7 +514,7 @@ fn unused_accessor(ctx: &mut Ctx, node: Node, m: MemberRef, local: &str) -> bool
     found
 }
 
-fn type_usage(ctx: &mut Ctx, node: Node) {
+fn type_usage<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     never_inherited(ctx, node);
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     // Report partial types once.
@@ -554,18 +554,18 @@ fn type_usage(ctx: &mut Ctx, node: Node) {
 }
 
 /// What a native function carries, which says nothing about who calls it.
-fn is_import(a: &Attr) -> bool {
+fn is_import<'a>(a: &Attr<'a>) -> bool {
     a.ty.def().is_some_and(|d| matches!(d.name, "LibraryImportAttribute" | "UnmanagedCallConvAttribute" | "SuppressGCTransitionAttribute"))
 }
 
 /// Attributes from the solution itself count as a use only when they say so.
-fn is_plain_marker(a: &Attr) -> bool {
+fn is_plain_marker<'a>(a: &Attr<'a>) -> bool {
     a.ty.def().is_some_and(|d| d.is_source() && !d.attributes().iter().any(|x| x.ty.def().is_some_and(|x| x.name == "MeansImplicitUseAttribute")))
         && a.ty.def().is_some_and(|d| !matches!(d.name, "UsedImplicitlyAttribute" | "PublicAPIAttribute"))
 }
 
 /// Attributes that say nothing about reflection or code generation.
-pub fn is_harmless(a: &Attr) -> bool {
+pub fn is_harmless<'a>(a: &Attr<'a>) -> bool {
     a.ty.def().is_some_and(|d| {
         matches!(
             d.namespace,
@@ -583,11 +583,11 @@ pub fn is_harmless(a: &Attr) -> bool {
     })
 }
 
-fn has_public_constructor(t: TypeRef) -> bool {
+fn has_public_constructor<'a>(t: TypeRef<'a>) -> bool {
     t.members().named(".ctor").iter().any(|c| c.access != Access::Private)
 }
 
-fn field_modifiers(ctx: &mut Ctx, node: Node) {
+fn field_modifiers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(field) = node.parent().and_then(Node::parent).filter(|f| f.is(Kind::FieldDeclaration)) else { return };
     let (Some(m), Some(name)) = (ctx.model.member_at(node), node.name()) else { return };
     let u = ctx.usage.member(m);
@@ -642,14 +642,14 @@ fn field_modifiers(ctx: &mut Ctx, node: Node) {
     ctx.report_fix(&format!("FieldCanBeMadeReadOnly.{local}"), name, message, Safety::Safe, edits);
 }
 
-fn primary_parameters(ctx: &mut Ctx, node: Node) {
+fn primary_parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(list) = node.child(Field::Parameters) else { return };
     let Some(t) = ctx.model.type_at(node) else { return };
     // Another partial declaration may be the one that uses the parameter.
     if t.decls.get().is_some_and(|d| d.len() > 1) {
         return;
     }
-    let params: Vec<Node> = list.find_all(Kind::Parameter).collect();
+    let params: Vec<Node<'a>> = list.find_all(Kind::Parameter).collect();
     for (index, p) in params.iter().enumerate() {
         let (Some(name), Some(local)) = (p.name(), ctx.model.declared(*p)) else { continue };
         let used = ctx.model.nodes().any(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && n != name);
@@ -681,7 +681,7 @@ fn primary_parameters(ctx: &mut Ctx, node: Node) {
                         if !std::ptr::eq(n.file(), ctx.file) {
                             return None;
                         }
-                        let raw: Vec<Node> = n.args().collect();
+                        let raw: Vec<Node<'a>> = n.args().collect();
                         if raw.len() != params.len() || raw.iter().any(|a| a.name().is_some()) {
                             return None;
                         }
@@ -702,7 +702,7 @@ fn primary_parameters(ctx: &mut Ctx, node: Node) {
     }
 }
 
-fn never_inherited(ctx: &mut Ctx, node: Node) {
+fn never_inherited<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(t), Some(name)) = (ctx.model.type_at(node), node.name()) else { return };
     if t.decls.get().and_then(|d| d.first()) != Some(&node) || !t.is_class() || t.is_abstract() || t.is_sealed() || t.is_record() {
         return;
@@ -717,7 +717,7 @@ fn never_inherited(ctx: &mut Ctx, node: Node) {
 }
 
 /// Internal and private fields are the compiler's business: `CS0649`.
-fn unassigned_readonly(ctx: &mut Ctx, node: Node) {
+fn unassigned_readonly<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let (Some(m), Some(name)) = (ctx.model.member_at(node).filter(|m| m.is_field() && !m.is_const()), node.name()) else { return };
     let visible = !matches!(m.access, Access::Private | Access::Internal);
     if m.flags.has(Flags::READONLY) && visible && node.child(Field::Value).is_none() && ctx.usage.member(m).writes == 0 && !ctx.usage.member(m).by_ref {
