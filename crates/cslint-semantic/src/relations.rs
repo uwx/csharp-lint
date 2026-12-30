@@ -249,6 +249,7 @@ impl Project {
                         && f.member.is_static() == member.is_static()
                         && f.member.type_params.len() == member.type_params.len()
                         && same_params(*f, me)
+                        && same_return(*f, me)
                 })
             })
             .collect()
@@ -492,6 +493,16 @@ pub fn same_params(a: Found, b: Found) -> bool {
             };
             p.by_ref() == q.by_ref() && a.map(p.ty).same(by_position(b.map(q.ty)))
         })
+}
+
+fn same_return(a: Found, b: Found) -> bool {
+    let by_position = |t: Ty| {
+        t.substitute(&|tp| {
+            let i = b.member.type_params.iter().position(|x| *x == tp)?;
+            a.member.type_params.get(i).map(|x| Ty::param(x))
+        })
+    };
+    a.ty().same(by_position(b.ty()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
