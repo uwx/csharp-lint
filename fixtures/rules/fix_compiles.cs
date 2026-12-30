@@ -64,7 +64,7 @@ public static class Sums
     // `Sum` below is nearer than the one in `System.Linq`.
     public static T Sum<T>(this IEnumerable<T> source) where T : IAdditionOperators<T, T, T>, IAdditiveIdentity<T, T>
     {
-        if (typeof(T) == typeof(int)) return (T)(object)Enumerable.Sum((IEnumerable<int>)source); //~ InvokeAsExtensionMember
+        if (typeof(T) == typeof(int)) return (T)(object)Enumerable.Sum((IEnumerable<int>)source);
         return source.Aggregate(T.AdditiveIdentity, static (a, b) => a + b);
     }
 

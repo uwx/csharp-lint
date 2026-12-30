@@ -7207,13 +7207,14 @@ fn invoke_extension_member(ctx: &mut Ctx, node: Node) {
     let plain = args.iter().all(|a| a.name().is_none() && a.modifiers().next().is_none());
     let mut edits = Vec::new();
     let own = ctx.project.lookup(ty, m.name).is_empty() && !cslint_rules_base::extensions::contested(ctx, node, ty, m);
-    if ty.is_known() && converts && reachable && plain && own {
-        let simple = receiver.kind().is_literal()
-            || receiver.is_any(&[Kind::Identifier, Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ElementAccessExpression, Kind::This]);
-        let target = if simple { receiver.text().to_string() } else { format!("({})", receiver.unparen().text()) };
-        let rest: Vec<&str> = args[1..].iter().map(|a| a.text()).collect();
-        edits.push(Edit { range: node.range(), text: format!("{target}.{}({})", name.text(), rest.join(", ")) });
+    if !(ty.is_known() && converts && reachable && plain && own) {
+        return;
     }
+    let simple = receiver.kind().is_literal()
+        || receiver.is_any(&[Kind::Identifier, Kind::MemberAccessExpression, Kind::InvocationExpression, Kind::ElementAccessExpression, Kind::This]);
+    let target = if simple { receiver.text().to_string() } else { format!("({})", receiver.unparen().text()) };
+    let rest: Vec<&str> = args[1..].iter().map(|a| a.text()).collect();
+    edits.push(Edit { range: node.range(), text: format!("{target}.{}({})", name.text(), rest.join(", ")) });
     ctx.report_fix("InvokeAsExtensionMember", name, "Invoke this extension method in extension-member syntax", Safety::Safe, edits);
 }
 
