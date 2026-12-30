@@ -95,6 +95,8 @@ fn in_markup(ctx: &Ctx, name: &str) -> bool {
 fn has_hidden_uses(ctx: &Ctx, m: MemberRef) -> bool {
     // Serializers reach every member through reflection.
     m.container.attribute("SerializableAttribute").is_some()
+        // Attributes such as PublicAPI say the type is used from outside the solution.
+        || m.container.attributes().iter().any(|a| !is_harmless(a))
         // The layout matters to someone else even when no code reads the field.
         || m.is_field() && m.container.attribute("StructLayoutAttribute").is_some()
         || m.access != Access::Private && (in_markup(ctx, m.name) || m.kind == MemberKind::Method && framework_driven(ctx, m.container))
