@@ -17,7 +17,7 @@ public readonly struct Vectors
     private readonly byte[] _data;
     public unsafe int Length => _data.Length / sizeof(Vector2);
 
-    public unsafe Vectors(int length) //~ ConvertToPrimaryConstructor IDE0290
+    public unsafe Vectors(int length) //~ IDE0290
     {
         _data = new byte[length * sizeof(Vector2)];
     }
@@ -39,7 +39,7 @@ public class Documented
     private readonly int _size;
 
     /// <summary>Describes the constructor.</summary>
-    public Documented(int size) //~ ConvertToPrimaryConstructor IDE0290
+    public Documented(int size) //~ IDE0290
     {
         _size = size;
     }

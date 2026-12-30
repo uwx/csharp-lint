@@ -28,8 +28,8 @@ public class Prim { private readonly int _a; private readonly string _b; public 
 public class Prim2 { public int A { get; } public Prim2(int a) { A = a; } } //~ ConvertToPrimaryConstructor UnusedAutoPropertyAccessor.Global UnusedType.Global
 public class Prim3 { private readonly int _a; public Prim3(int a) { _a = a; Console.WriteLine(); } public int G() => _a; } //~ IDE0022 UnusedMember.Global UnusedType.Global
 public class Prim5 { private readonly int _a; public Prim5(int a) { if (a < 0) throw new Exception(); _a = a; } public int G() => _a; } //~ CA2201 IDE0011 IDE0022 UnusedMember.Global UnusedType.Global
-public class Prim6 { private readonly int _a; public Prim6(int a) => _a = a; public int G() => _a; } //~ ConvertToPrimaryConstructor IDE0021 IDE0022 MemberCanBeProtected.Global UnusedMember.Global
-public class Prim7 : Prim6 { public Prim7(int a) : base(a) { } } //~ ConvertToPrimaryConstructor UnusedType.Global
+public class Prim6 { private readonly int _a; public Prim6(int a) => _a = a; public int G() => _a; } //~ IDE0021 IDE0022 MemberCanBeProtected.Global UnusedMember.Global
+public class Prim7 : Prim6 { public Prim7(int a) : base(a) { } } //~ UnusedType.Global
 public class Prim8 { private int _a; public Prim8(int a) { _a = a + 1; } public int G() => _a++; } //~ ConvertToPrimaryConstructor IDE0022 UnusedMember.Global UnusedType.Global
 public struct Prim9 { public int A; public Prim9(int a) { A = a; } } //~ CA1051 CA1815 ConvertToPrimaryConstructor NotAccessedField.Global UnusedType.Global
 public class Prim10 { public Prim10(int a) { } } //~ IDE0060 UnusedParameter.Local UnusedType.Global

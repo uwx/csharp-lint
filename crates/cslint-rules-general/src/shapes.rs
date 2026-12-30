@@ -85,16 +85,22 @@ fn primary_constructor(ctx: &mut Ctx, node: Node) {
     let mut widest = mains.iter().filter(|c| c.params().count() == max);
     let (Some(c), None) = (widest.next().copied(), widest.next()) else { return };
     let (Some(name), Some(body)) = (c.name(), c.body().or_else(|| c.find(Kind::ArrowExpressionClause))) else { return };
-    let base = c.find(Kind::ConstructorInitializer);
     // A primary constructor is as accessible as its type.
-    let narrower = ctx.model.member_at(c).is_none_or(|m| m.access < t.access.min(Access::Public) || m.access == Access::Private);
+    let narrower = ctx.model.member_at(c).is_none_or(|m| m.access != Access::Public);
     if narrower {
         return;
     }
     let statements: Vec<Node> = if body.is(Kind::Block) { body.named().collect() } else { vec![body] };
+    let documented = ctx.file.comments.iter().rfind(|cm| cm.end <= c.start()).is_some_and(|cm| {
+        let text = ctx.file.slice(cm.start..cm.end);
+        (text.starts_with("///") || text.starts_with("/**")) && ctx.file.slice(cm.end..c.start()).trim().is_empty()
+    });
     if c.params().next().is_none()
-        || statements.is_empty() && base.is_none()
+        || statements.is_empty()
+        || c.find(Kind::ArrowExpressionClause).is_some()
         || c.has(Kind::AttributeList)
+        || c.has_modifier("unsafe")
+        || documented
         || c.params().any(|p| p.modifiers().any(|m| matches!(m.text(), "ref" | "out")))
     {
         return;
@@ -109,11 +115,13 @@ fn primary_constructor(ctx: &mut Ctx, node: Node) {
                     && ctx.model.member(n).is_some_and(|m| !m.is_static() && m.kind != MemberKind::Constructor)
         })
     };
+    let params: Vec<_> = c.params().filter_map(|p| ctx.model.declared(p)).collect();
+    let uses_param = |e: Node| e.walk().any(|n| n.is(Kind::Identifier) && ctx.model.local(n).is_some_and(|l| params.contains(&l)));
     let simple = statements.iter().all(|s| {
         let e = s.expr().filter(|e| e.is(Kind::AssignmentExpression) && e.op() == "=");
         e.and_then(|e| Some((own_member(ctx, e.left()?)?, e.right()?))).is_some_and(|(m, value)| {
             let stored = m.is_field() || m.is_property() && m.flags.has(Flags::AUTO);
-            stored && m.container == t && !m.is_static() && !uses_instance(value)
+            stored && m.container == t && !m.is_static() && !uses_instance(value) && uses_param(value)
         })
     });
     if simple {
