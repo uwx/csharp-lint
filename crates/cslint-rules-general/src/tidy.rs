@@ -25,10 +25,6 @@ pub const CHECKS: &[Check] = &[
             Kind::PropertyDeclaration,
             Kind::IndexerDeclaration,
             Kind::LocalFunctionStatement,
-            Kind::ClassDeclaration,
-            Kind::StructDeclaration,
-            Kind::RecordDeclaration,
-            Kind::InterfaceDeclaration,
             Kind::AccessorDeclaration,
         ],
         run: unsafe_block,
@@ -208,7 +204,24 @@ fn unsafe_block(ctx: &mut Ctx, node: Node) {
         return;
     }
     let safe_sizeof = |n: &Node| n.is(Kind::SizeofExpression) && n.ty().is_some_and(|t| ctx.model.ty(t).special().keyword().is_some());
-    let needs = body.walk().any(|n| n.is(Kind::StackallocExpression) || n.is(Kind::SizeofExpression) && !safe_sizeof(&n))
+    let pointer_sig = ctx.model.member_at(node).is_some_and(|m| m.ty.is_any_pointer() || m.params.iter().any(|p| p.ty.is_any_pointer()));
+    let method_group = body.walk().any(|n| {
+        n.is_any(&[Kind::Identifier, Kind::MemberAccessExpression])
+            && ctx.model.sym(n).member().is_some_and(|m| m.kind == MemberKind::Method)
+            && !n.parent().is_some_and(|p| p.is(Kind::InvocationExpression) && p.expr() == Some(n))
+    });
+    let creations = body.walk().any(|n| {
+        n.is_any(&[
+            Kind::ObjectCreationExpression,
+            Kind::ImplicitObjectCreationExpression,
+            Kind::ArrayCreationExpression,
+            Kind::ImplicitArrayCreationExpression,
+        ])
+    });
+    let needs = pointer_sig
+        || method_group
+        || creations
+        || body.walk().any(|n| n.is(Kind::StackallocExpression) || n.is(Kind::SizeofExpression) && !safe_sizeof(&n))
         || cslint_rules_base::edits::needs_unsafe(ctx, body);
     if needs {
         return;
