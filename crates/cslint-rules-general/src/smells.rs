@@ -1564,7 +1564,7 @@ fn redundant_disable_comment(ctx: &mut Ctx, _: Node) {
             disable,
             once,
             line,
-            from: if once { line + 1 } else { line },
+            from: if once { cslint_lint::next_code_line(file, line) } else { line },
             at: c.start..c.end,
             edit,
             all: ids.is_empty(),

@@ -214,6 +214,20 @@ fn ids(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The next line after `line` that holds code rather than comments or directives.
+pub fn next_code_line(file: &SourceFile, line: u32) -> u32 {
+    let total = file.text.lines().count() as u32;
+    let mut next = line + 1;
+    while next <= total {
+        let text = file.slice(file.line_range(next)).trim_start_matches('\u{feff}').trim();
+        if !text.is_empty() && !text.starts_with("//") && !text.starts_with("/*") && !text.starts_with('*') && !text.starts_with('#') {
+            return next;
+        }
+        next += 1;
+    }
+    next
+}
+
 pub fn collect(file: &'static SourceFile) -> Suppressions {
     let mut out = Suppressions::default();
     let line_of = |offset| file.line_col(offset).0;
@@ -237,7 +251,7 @@ pub fn collect(file: &'static SourceFile) -> Suppressions {
         let line = line_of(c.start);
         if let Some(rest) = text.strip_prefix("ReSharper ") {
             if let Some(list) = rest.strip_prefix("disable once ") {
-                once(&mut out, &ids(list), line + 1);
+                once(&mut out, &ids(list), next_code_line(file, line));
             } else if let Some(list) = rest.strip_prefix("disable ") {
                 out.toggle(&ids(list), line, true, Source::ReSharper);
             } else if let Some(list) = rest.strip_prefix("restore ") {

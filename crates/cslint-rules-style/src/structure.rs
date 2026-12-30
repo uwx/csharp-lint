@@ -410,7 +410,15 @@ fn if_to_return(ctx: &mut Ctx, node: Node) {
         return;
     }
     let simple = |n: Node| {
-        !n.is_any(&[Kind::ConditionalExpression, Kind::ThrowExpression, Kind::RefExpression, Kind::LambdaExpression, Kind::CollectionExpression])
+        let range_index = n.is(Kind::ElementAccessExpression) && n.walk().any(|d| d.is(Kind::RangeExpression));
+        !n.is_any(&[
+            Kind::ConditionalExpression,
+            Kind::ThrowExpression,
+            Kind::RefExpression,
+            Kind::LambdaExpression,
+            Kind::CollectionExpression,
+            Kind::BinaryExpression,
+        ]) && (!n.is(Kind::ElementAccessExpression) || range_index)
             && n.is_single_line()
     };
     let out_declaration = |n: Node| n.ancestors().take_while(|a| *a != condition).any(|a| a.is(Kind::Argument) && a.modifiers().any(|m| m.text() == "out"));

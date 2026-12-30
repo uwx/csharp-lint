@@ -13,6 +13,7 @@ pub mod flow;
 pub mod options;
 pub mod schema;
 mod suppress;
+pub use suppress::next_code_line;
 pub mod unity;
 pub mod usage;
 pub mod values;

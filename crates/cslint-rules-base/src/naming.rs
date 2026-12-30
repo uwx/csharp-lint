@@ -499,7 +499,7 @@ fn type_entities(ctx: &Ctx, node: Node, t: TypeRef, out: &mut Vec<Entity>) {
         // The original declaration decides the name of overrides and implementations. ReSharper also leaves
         // native layouts alone, the SDK native functions and enum members.
         let contract = ctx.project.is_contract(m);
-        let layout = kind == "field" && !m.is_static() && t.attributes().iter().any(|a| a.is("StructLayoutAttribute"));
+        let layout = kind == "field" && !m.is_static() && t.attributes().iter().any(|a| a.is("StructLayoutAttribute") || a.is("InlineArrayAttribute"));
         let native = m.flags.has(Flags::EXTERN) || m.kind == MemberKind::EnumMember;
         out.push(Entity { at, kind, access: m.access, modifiers, group, target: Sym::Member(m), fixed: (contract || layout, contract || native) });
         type_parameters(decl, out);

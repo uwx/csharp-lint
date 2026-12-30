@@ -1,4 +1,4 @@
-// rules: RedundantDisableWarningComment CA1822 UnusedVariable
+// rules: RedundantDisableWarningComment CA1822 UnusedVariable ForCanBeConvertedToForeach
 namespace DisableComments
 {
     public class Sample
@@ -20,6 +20,15 @@ namespace DisableComments
         {
             // ReSharper disable once UnusedVariable
             int temporary = seed + 1;
+            return 0;
+        }
+
+        public static int Loop(int[] values)
+        {
+            // ReSharper disable once ForCanBeConvertedToForeach
+            // The comment does not end the suppression.
+            for (int i = 0; i < values.Length; i++)
+                Console.WriteLine(values[i]);
             return 0;
         }
     }
