@@ -594,7 +594,8 @@ impl<'a, 'b> Walk<'a, 'b> {
             Kind::SwitchStatement => {
                 let governing = node.condition().or_else(|| node.expr());
                 let mut state = self.opt(governing, Some(state))?;
-                let sections: Vec<Node> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
+                let sections: Vec<Node<'a>> =
+                    node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
                 let subject = governing.and_then(|g| self.slot(g)).filter(|_| !node.walk().any(|n| n.is(Kind::GotoStatement)));
                 let mut rest = subject.map(|i| state[i]);
                 let mut entries: Vec<Option<Value>> = Vec::new();

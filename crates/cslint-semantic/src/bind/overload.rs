@@ -3,6 +3,7 @@
 use super::*;
 use crate::relations::Conversion;
 use crate::ty::alloc_slice;
+use crate::world::World;
 
 #[derive(Clone)]
 pub(super) struct Arg<'a> {
@@ -32,7 +33,9 @@ pub(super) struct Resolved<'a> {
 impl<'a> Resolved<'a> {
     pub fn param_ty(&self, ty: Ty<'a>) -> Ty<'a> {
         let member = self.found.member;
-        self.found.map(ty).substitute(&|p| member.type_params.iter().position(|q| *q == p).and_then(|i| self.type_args.get(i).copied()))
+        self.found
+            .map(ty)
+            .substitute(member.container.assembly.world, &|p| member.type_params.iter().position(|q| *q == p).and_then(|i| self.type_args.get(i).copied()))
     }
     pub fn result_type(&self) -> Ty<'a> {
         self.param_ty(self.found.member.ty)
@@ -394,7 +397,8 @@ impl<'a> Binder<'a> {
     fn with_lambda_scope<T>(&mut self, node: Node<'a>, f: impl FnOnce(&mut Self) -> T) -> T {
         let Some(body) = node.body() else { return f(self) };
         self.scoped(|b| {
-            let mut locals: Vec<LocalRef> = node.params().map(Node::id).chain(body.walk().map(Node::id)).filter_map(|id| b.locals.get(&id).copied()).collect();
+            let mut locals: Vec<LocalRef<'a>> =
+                node.params().map(Node::id).chain(body.walk().map(Node::id)).filter_map(|id| b.locals.get(&id).copied()).collect();
             locals.sort_by_key(|l| l.decl.id());
             b.scope.extend(locals.into_iter().map(Entry::Local));
             f(b)
@@ -462,8 +466,12 @@ impl<'a> Binder<'a> {
                 }
             }
             b.functions.pop();
-            let typed: Vec<(Node, Ty)> = returns.iter().map(|r| (*r, b.known_ty(*r))).collect();
-            let ty = if void || returns.is_empty() { None } else { Some(b.with_lambda_scope(node, |b| b.common_type(&typed)).unwrap_or_else(Ty::typeless)) };
+            let typed: Vec<(Node<'a>, Ty<'a>)> = returns.iter().map(|r| (*r, b.known_ty(*r))).collect();
+            let ty = if void || returns.is_empty() {
+                None
+            } else {
+                Some(b.with_lambda_scope(node, |b| b.common_type(&typed)).unwrap_or_else(|| Ty::typeless(self.project.world)))
+            };
             LambdaResult { ty, returns, statement_like }
         });
         // Inner lambdas were rebound too; their recorded state is current.
@@ -560,7 +568,9 @@ impl<'a> Binder<'a> {
             } else {
                 info.type_args.to_vec()
             };
-            let map = |t: Ty| c.map(t).substitute(&|p| c.member.type_params.iter().position(|q| *q == p).and_then(|i| type_args.get(i).copied()));
+            let map = |t: Ty<'a>| {
+                c.map(t).substitute(self.project.world, &|p| c.member.type_params.iter().position(|q| *q == p).and_then(|i| type_args.get(i).copied()))
+            };
             let mut score = 0;
             let mut ok = true;
             for (p, w) in c.member.params.iter().zip(&wanted) {
@@ -902,8 +912,9 @@ impl<'a> Binder<'a> {
                 return self.better_target(*a, *b);
             }
         }
-        let signed = |t: Ty| matches!(t.strip_nullable().special(), Special::SByte | Special::Int16 | Special::Int32 | Special::Int64 | Special::IntPtr);
-        let unsigned = |t: Ty| matches!(t.strip_nullable().special(), Special::Byte | Special::UInt16 | Special::UInt32 | Special::UInt64 | Special::UIntPtr);
+        let signed = |t: Ty<'a>| matches!(t.strip_nullable().special(), Special::SByte | Special::Int16 | Special::Int32 | Special::Int64 | Special::IntPtr);
+        let unsigned =
+            |t: Ty<'a>| matches!(t.strip_nullable().special(), Special::Byte | Special::UInt16 | Special::UInt32 | Special::UInt64 | Special::UIntPtr);
         if signed(x) && unsigned(y) {
             Greater
         } else if unsigned(x) && signed(y) {
@@ -1032,7 +1043,14 @@ impl<'a> Binder<'a> {
         Some(ty.substitute(self.project.world, &|p| member.type_params.iter().position(|q| *q == p).and_then(|i| fixed[i])))
     }
 
-    fn infer_lambda(&mut self, node: Node, to: Ty, member: MemberRef, bounds: &mut Vec<Vec<(Ty, Bound)>>, fixed: &mut [Option<Ty>]) -> bool {
+    fn infer_lambda(
+        &mut self,
+        node: Node<'a>,
+        to: Ty<'a>,
+        member: MemberRef<'a>,
+        bounds: &mut Vec<Vec<(Ty<'a>, Bound)>>,
+        fixed: &mut [Option<Ty<'a>>],
+    ) -> bool {
         let Some(invoke) = self.delegate_invoke(to) else {
             return true;
         };
@@ -1115,9 +1133,13 @@ impl<'a> Binder<'a> {
             for (p, t) in c.member.params[skip..].iter().zip(&resolved) {
                 self.bound(*t, c.map(p.ty), c.member, Bound::Lower, &mut inner);
             }
-            let args: Vec<Ty> =
-                if info.type_args.is_empty() { inner.iter().map(|b| self.fix(b).unwrap_or_else(Ty::error)).collect() } else { info.type_args.to_vec() };
-            let map = |t: Ty| c.map(t).substitute(&|p| c.member.type_params.iter().position(|q| *q == p).and_then(|i| args.get(i).copied()));
+            let args: Vec<Ty<'a>> = if info.type_args.is_empty() {
+                inner.iter().map(|b| self.fix(b).unwrap_or_else(|| Ty::error(self.project.world))).collect()
+            } else {
+                info.type_args.to_vec()
+            };
+            let map =
+                |t: Ty<'a>| c.map(t).substitute(self.project.world, &|p| c.member.type_params.iter().position(|q| *q == p).and_then(|i| args.get(i).copied()));
             if c.member.params[skip..].iter().zip(&resolved).all(|(p, t)| self.project.implicit(*t, None, map(p.ty)).is_some()) {
                 self.bound(map(c.member.ty), output, member, Bound::Lower, bounds);
                 break;

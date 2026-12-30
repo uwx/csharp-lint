@@ -69,9 +69,11 @@ fn component_parameter<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     }
     if takes_the_rest(m) {
         let object = ctx.project.special(Special::Object);
-        let dictionary =
-            ctx.project.find_type("System.Collections.Generic", "Dictionary", 2).map(|d| Ty::named(d, &[ctx.project.special(Special::String), object]));
-        if dictionary.is_some_and(|d| !ctx.project.implicit_reference(d, m.ty.bare())) {
+        let dictionary = ctx
+            .project
+            .find_type("System.Collections.Generic", "Dictionary", 2)
+            .map(|d| Ty::named(ctx.project.world, d, &[ctx.project.special(Special::String), object]));
+        if dictionary.is_some_and(|d| !ctx.project.implicit_reference(d, m.ty.bare(ctx.project.world))) {
             ctx.report("BL0003", name, "Only a dictionary of `string` and `object` can take all other attributes");
         }
     }

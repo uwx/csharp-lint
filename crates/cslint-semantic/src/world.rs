@@ -5,12 +5,13 @@ use super::symbol::*;
 use super::ty::{Ann, Ty, TyData, TyKind, alloc_slice};
 use crate::project::{Nullable, ProjectInfo};
 use crate::syntax::{DirectiveKind, Field, Kind, Node, SourceFile};
+use bumpalo::Bump;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 type TypeKey<'a> = (&'a str, &'a str, usize);
 
@@ -31,20 +32,16 @@ impl<'a> World<'a> {
         let mut key = paths.to_vec();
         key.sort();
         key.dedup();
-        let cache = WORLDS.get_or_init(|| Mutex::new(HashMap::new()));
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(world) = guard.get(&key) {
-            return world;
-        }
-        let world = Self::load_uncached(&key);
-        guard.insert(key, world);
-        world
-    }
-
-    fn load_uncached(paths: &[PathBuf]) -> &'static World {
-        let world: &'static World = Box::leak(Box::default());
-        let files: FxHashMap<PathBuf, &'static Assembly> = paths.par_iter().filter_map(|p| Some((p.clone(), metadata::load(p).ok()?))).collect();
-        let mut by_name: FxHashMap<String, &'static Assembly> = FxHashMap::default();
+        let world: &'a World<'a> = arena.alloc(World {
+            arena,
+            assemblies: OnceLock::new(),
+            types: OnceLock::new(),
+            specials: OnceLock::new(),
+            files: OnceLock::new(),
+            tys: RefCell::new(FxHashMap::default()),
+        });
+        let files: FxHashMap<PathBuf, &'a Assembly<'a>> = paths.iter().filter_map(|p| Some((p.clone(), metadata::load(arena, p, world).ok()?))).collect();
+        let mut by_name: FxHashMap<String, &'a Assembly<'a>> = FxHashMap::default();
         for assembly in paths.iter().filter_map(|p| files.get(p).copied()) {
             let entry = by_name.entry(assembly.name.to_ascii_lowercase()).or_insert(assembly);
             if assembly.version > entry.version {
@@ -80,7 +77,42 @@ impl<'a> World<'a> {
         world
     }
 
-    pub fn assembly(&self, name: &str) -> Option<&'static Assembly> {
+    pub(crate) fn intern(&'a self, kind: TyKind<'a>, ann: Ann) -> Ty<'a> {
+        let mut hasher = FxHasher::default();
+        kind.hash(&mut hasher);
+        ann.hash(&mut hasher);
+        let hash = hasher.finish();
+        if let Some(list) = self.tys.borrow().get(&hash) {
+            if let Some(&t) = list.iter().find(|t| t.ann == ann && t.kind == kind) {
+                return t;
+            }
+        }
+        let data = self.arena.alloc(TyData { kind, ann, bare: OnceLock::new() });
+        let ty = Ty::from_data(data);
+        self.tys.borrow_mut().entry(hash).or_default().push(ty);
+        ty
+    }
+
+    pub(crate) fn intern_named(&'a self, def: TypeRef<'a>, args: &[Ty<'a>], ann: Ann) -> Ty<'a> {
+        let mut hasher = FxHasher::default();
+        std::mem::discriminant(&TyKind::Named(def, &[])).hash(&mut hasher);
+        def.hash(&mut hasher);
+        args.hash(&mut hasher);
+        ann.hash(&mut hasher);
+        let hash = hasher.finish();
+        if let Some(list) = self.tys.borrow().get(&hash) {
+            if let Some(&t) = list
+                .iter()
+                .find(|t| t.ann == ann && matches!(t.kind, TyKind::Named(d, a) if d == def && a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x == y)))
+            {
+                return t;
+            }
+        }
+        let slice = alloc_slice(self.arena, args);
+        self.intern(TyKind::Named(def, slice), ann)
+    }
+
+    pub fn assembly(&self, name: &str) -> Option<&'a Assembly<'a>> {
         self.assemblies.get()?.get(&name.to_ascii_lowercase()).copied()
     }
 
@@ -367,7 +399,8 @@ impl<'a> Project<'a> {
         for p in &self.projects {
             p.types.get().into_iter().flatten().filter(|t| t.container.is_none()).for_each(|t| add(t));
         }
-        let sees_internals: FxHashSet<*const Assembly> = self.references().filter(|a| a.grants_internals_to(self.assembly)).map(std::ptr::from_ref).collect();
+        let sees_internals: FxHashSet<*const Assembly<'a>> =
+            self.references().filter(|a| a.grants_internals_to(self.assembly)).map(std::ptr::from_ref).collect();
         for a in self.references() {
             let internals = sees_internals.contains(&std::ptr::from_ref(a));
             a.types.get().into_iter().flatten().filter(|t| internals || t.access == Access::Public).for_each(|t| add(t));
@@ -678,7 +711,8 @@ impl<'a, 'b> Env<'a, 'b> {
                 Ty::tuple(self.project.world, &types, &names)
             }
             Kind::FunctionPointerType => {
-                let mut types: Vec<Ty> = node.find_all(Kind::FunctionPointerParameter).map(|p| p.ty().map_or_else(Ty::error, |t| self.ty(t))).collect();
+                let mut types: Vec<Ty<'a>> =
+                    node.find_all(Kind::FunctionPointerParameter).map(|p| p.ty().map_or_else(|| Ty::error(self.project.world), |t| self.ty(t))).collect();
                 types.rotate_right(1);
                 Ty::new(self.project.world, super::ty::TyKind::FnPointer(alloc_slice(self.project.arena, &types)), Ann::Oblivious)
             }
@@ -711,7 +745,11 @@ impl<'a, 'b> Env<'a, 'b> {
                 let written: Vec<Ty<'a>> = list.named().map(|a| self.ty(a)).collect();
                 if written.is_empty() {
                     // `typeof(List<>)`: the open type.
-                    return Ty::named(def, &def.all_type_params().into_iter().map(Ty::param).collect::<Vec<_>>());
+                    return Ty::named(
+                        self.project.world,
+                        def,
+                        &def.all_type_params().into_iter().map(|p| Ty::param(self.project.world, p)).collect::<Vec<_>>(),
+                    );
                 }
                 args.splice(0..0, written);
             }

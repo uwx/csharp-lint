@@ -558,6 +558,10 @@ pub fn converted_constant<'a>(value: &Const, to: Ty<'a>) -> Option<Const> {
 }
 
 /// Annotation-aware helper: `T?` for reference types, `Nullable<T>` for value types.
-pub fn lift_null(project: &Project, ty: Ty) -> Ty {
-    if ty.is_value_type() && ty.nullable_underlying().is_none() && !ty.is_void() { project.world.nullable(ty) } else { ty.with_ann(Ann::Nullable) }
+pub fn lift_null<'a>(project: &Project<'a>, ty: Ty<'a>) -> Ty<'a> {
+    if ty.is_value_type() && ty.nullable_underlying().is_none() && !ty.is_void() {
+        project.world.nullable(ty)
+    } else {
+        ty.with_ann(project.world, Ann::Nullable)
+    }
 }

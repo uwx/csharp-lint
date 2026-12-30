@@ -274,8 +274,9 @@ fn property_self_assignment<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     }
 }
 
-fn multidimensional(ctx: &mut Ctx, node: Node) {
-    let ty = if node.is(Kind::VariableDeclarator) { ctx.model.member_at(node).map_or_else(Ty::error, |m| m.ty) } else { ctx.model.ty(node) };
+fn multidimensional<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
+    let ty =
+        if node.is(Kind::VariableDeclarator) { ctx.model.member_at(node).map_or_else(|| Ty::error(ctx.project.world), |m| m.ty) } else { ctx.model.ty(node) };
     if let cslint_lint::semantic::ty::TyKind::Array(_, rank) = ty.kind {
         if rank > 1 {
             ctx.report("CA1814", node, "Jagged arrays waste no space on short rows");

@@ -6,6 +6,7 @@ use super::ty::{Ty, alloc_slice};
 use super::world::{Env, Project, World, file_key, identifier};
 use crate::project::ProjectInfo;
 use crate::syntax::{Field, Kind, Node, SourceFile};
+use bumpalo::Bump;
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
@@ -103,7 +104,9 @@ fn inherit_constraints<'a>(project: &Project<'a>, member: MemberRef<'a>) {
     for (own, theirs) in member.type_params.iter().zip(origin.type_params) {
         let mut c = theirs.constraints().clone();
         for t in &mut c.types {
-            *t = t.substitute(&|p| origin.type_params.iter().position(|o| std::ptr::eq(*o, p)).map(|i| Ty::param(member.type_params[i])));
+            *t = t.substitute(project.world, &|p| {
+                origin.type_params.iter().position(|o| std::ptr::eq(*o, p)).map(|i| Ty::param(project.world, member.type_params[i]))
+            });
         }
         let _ = own.constraints.set(c);
     }
@@ -691,7 +694,14 @@ impl<'a> Members<'a> {
             if !exists(&self.out, "Deconstruct", &|m| m.params.len() == primary.params.len()) {
                 let params: Vec<Param<'a>> = primary.params.iter().map(|p| param(p.name, p.ty, Flags::OUT)).collect();
                 let void = self.project.special(Special::Void);
-                self.push(synthesized("Deconstruct", MemberKind::Method, void, Flags::default()), leak(&params), &[], None, None, None);
+                self.push(
+                    synthesized("Deconstruct", MemberKind::Method, void, Flags::default()),
+                    alloc_slice(self.project.arena, &params),
+                    &[],
+                    None,
+                    None,
+                    None,
+                );
             }
         }
     }
@@ -701,8 +711,13 @@ impl<'a> Members<'a> {
             let getter = Accessor { access, init: false, readonly: false, decl: node.body(), method: None };
             return (Some(getter), None, false);
         };
-        let make =
-            |a: Node, init| Accessor { access: declared_access(a).unwrap_or(access), init, readonly: a.has_modifier("readonly"), decl: Some(a), method: None };
+        let make = |a: Node<'a>, init| Accessor {
+            access: declared_access(a).unwrap_or(access),
+            init,
+            readonly: a.has_modifier("readonly"),
+            decl: Some(a),
+            method: None,
+        };
         let (mut getter, mut setter, mut auto) = (None, None, true);
         for a in list.find_all(Kind::AccessorDeclaration) {
             match a.name().map(Node::kind) {

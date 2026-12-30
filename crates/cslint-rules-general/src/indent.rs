@@ -211,7 +211,15 @@ fn width(indent: &str, step: u32) -> u32 {
 }
 
 /// Records a line. Returns the rule for it, the wanted column, and whether it is wrong.
-fn check(ctx: &Ctx, state: &mut State, place: Place, line: u32, actual: u32, step: u32, last: Option<(u32, Node)>) -> Option<(&'static str, u32, bool)> {
+fn check<'a>(
+    ctx: &Ctx<'a, '_>,
+    state: &mut State,
+    place: Place<'a>,
+    line: u32,
+    actual: u32,
+    step: u32,
+    last: Option<(u32, Node<'a>)>,
+) -> Option<(&'static str, u32, bool)> {
     let line_of = |at: u32| ctx.file.line_col(at).0;
     let columns = |state: &State, at: u32| {
         let line = line_of(at);

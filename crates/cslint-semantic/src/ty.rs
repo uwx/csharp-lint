@@ -119,11 +119,13 @@ impl<'a> Ty<'a> {
     pub fn bare(self, world: &'a super::world::World<'a>) -> Ty<'a> {
         *self.0.bare.get_or_init(|| {
             let kind = match self.kind {
-                TyKind::Named(d, args) if !args.is_empty() => TyKind::Named(d, leak(&args.iter().map(|a| a.bare()).collect::<Vec<_>>())),
-                TyKind::Array(e, r) => TyKind::Array(e.bare(), r),
-                TyKind::Pointer(e) => TyKind::Pointer(e.bare()),
-                TyKind::FnPointer(a) => TyKind::FnPointer(leak(&a.iter().map(|a| a.bare()).collect::<Vec<_>>())),
-                TyKind::Tuple(e, _) => TyKind::Tuple(leak(&e.iter().map(|a| a.bare()).collect::<Vec<_>>()), &[]),
+                TyKind::Named(d, args) if !args.is_empty() => {
+                    TyKind::Named(d, alloc_slice(world.arena, &args.iter().map(|a| a.bare(world)).collect::<Vec<_>>()))
+                }
+                TyKind::Array(e, r) => TyKind::Array(e.bare(world), r),
+                TyKind::Pointer(e) => TyKind::Pointer(e.bare(world)),
+                TyKind::FnPointer(a) => TyKind::FnPointer(alloc_slice(world.arena, &a.iter().map(|a| a.bare(world)).collect::<Vec<_>>())),
+                TyKind::Tuple(e, _) => TyKind::Tuple(alloc_slice(world.arena, &e.iter().map(|a| a.bare(world)).collect::<Vec<_>>()), &[]),
                 k => k,
             };
             world.intern(kind, Ann::Oblivious)

@@ -523,8 +523,9 @@ fn reference_comparison<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let (a, b) = (ctx.model.ty(l), ctx.model.ty(r));
-    let class =
-        |t: cslint_lint::semantic::ty::Ty| t.def().is_some_and(|d| d.is_class() && !d.is_record() && d.special == cslint_lint::semantic::symbol::Special::None);
+    let class = |t: cslint_lint::semantic::ty::Ty<'a>| {
+        t.def().is_some_and(|d| d.is_class() && !d.is_record() && d.special == cslint_lint::semantic::symbol::Special::None)
+    };
     if !class(a) || !class(b) {
         return;
     }
@@ -533,7 +534,11 @@ fn reference_comparison<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         d.special != cslint_lint::semantic::symbol::Special::Object && d.members().named("Equals").iter().any(|m| m.is_override() && m.params.len() == 1)
     });
     if overrides_equals {
-        ctx.report("PossibleUnintendedReferenceComparison", op, format!("`{}` overrides `Equals`, but this compares references", a.bare().display()));
+        ctx.report(
+            "PossibleUnintendedReferenceComparison",
+            op,
+            format!("`{}` overrides `Equals`, but this compares references", a.bare(ctx.project.world).display()),
+        );
     }
 }
 

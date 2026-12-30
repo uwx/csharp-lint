@@ -3,7 +3,9 @@
 
 use super::metadata::Module;
 use super::ty::{Ann, Ty, TyKind};
+use super::world::Project;
 use crate::syntax::Node;
+use bumpalo::Bump;
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::OnceLock;

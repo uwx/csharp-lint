@@ -67,7 +67,16 @@ fn invert_if<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn flatten(ctx: &Ctx, node: Node, block: Node, then: Node, condition: Node, statements: &[Node], follower: Option<Node>, exit: &str) -> Option<Vec<Edit>> {
+fn flatten<'a>(
+    ctx: &Ctx<'a, '_>,
+    node: Node<'a>,
+    block: Node<'a>,
+    then: Node<'a>,
+    condition: Node<'a>,
+    statements: &[Node<'a>],
+    follower: Option<Node<'a>>,
+    exit: &str,
+) -> Option<Vec<Edit>> {
     let direct = block.parent().is_some_and(|p| !p.is_any(&[Kind::IfStatement, Kind::ElseClause]));
     let (open, close) = (then.find(Kind::LBrace)?, then.find(Kind::RBrace)?);
     let file = ctx.file;

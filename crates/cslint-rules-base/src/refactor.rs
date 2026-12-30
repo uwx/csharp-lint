@@ -144,8 +144,9 @@ fn if_to_ternary<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     };
     let (Some(t), Some(u), Some(v), Some(w)) = (x.left(), y.left(), x.right(), y.right()) else { return };
-    let plain =
-        |n: Node| !n.is_any(&[Kind::ConditionalExpression, Kind::BinaryExpression, Kind::LambdaExpression, Kind::InitializerExpression]) && n.is_single_line();
+    let plain = |n: Node<'a>| {
+        !n.is_any(&[Kind::ConditionalExpression, Kind::BinaryExpression, Kind::LambdaExpression, Kind::InitializerExpression]) && n.is_single_line()
+    };
     let alike = ctx.model.ty(v).is_known() && ctx.model.ty(v).same(ctx.model.ty(w));
     let null = |n: Node<'a>, other: Node<'a>| n.is(Kind::NullLiteral) && ctx.model.ty(other).is_reference_type();
     let same_type = alike || null(v, w) || null(w, v);

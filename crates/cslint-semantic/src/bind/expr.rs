@@ -705,7 +705,11 @@ impl<'a> Binder<'a> {
         if let Some(a) = args.first().filter(|a| args.len() == 1 && (a.ty.is(Special::Index) || a.ty.is(Special::Range))) {
             let direct = found.iter().any(|f| f.member.params.first().is_some_and(|p| p.ty.same(a.ty)));
             if !direct {
-                let ty = if a.ty.is(Special::Range) { receiver } else { found.iter().find(|f| f.member.params.len() == 1).map_or_else(Ty::error, |f| f.ty()) };
+                let ty = if a.ty.is(Special::Range) {
+                    receiver
+                } else {
+                    found.iter().find(|f| f.member.params.len() == 1).map_or_else(|| Ty::error(self.project.world), |f| f.ty())
+                };
                 return self.set(node, ty, Sym::None);
             }
         }
@@ -1395,7 +1399,8 @@ impl<'a> Binder<'a> {
                     if let (TyKind::Tuple(parts, a), TyKind::Tuple(_, b)) = (known.kind, t.kind) {
                         if a != b {
                             let name = |i: usize| a.get(i).copied().flatten().filter(|n| b.get(i).copied().flatten() == Some(*n));
-                            *known = Ty::tuple(parts, &(0..parts.len()).map(name).collect::<Vec<_>>()).with_ann(known.ann);
+                            *known =
+                                Ty::tuple(self.project.world, parts, &(0..parts.len()).map(name).collect::<Vec<_>>()).with_ann(self.project.world, known.ann);
                         }
                     }
                 }
@@ -1490,7 +1495,11 @@ impl<'a> Binder<'a> {
                 Kind::GroupClause => {
                     let element = self.opt(clause.expr());
                     let key = self.opt(clause.child(Field::Key));
-                    let grouping = self.project.world.find("System.Linq", "IGrouping", 2).map_or_else(Ty::error, |d| Ty::named(d, &[key, element]));
+                    let grouping = self
+                        .project
+                        .world
+                        .find("System.Linq", "IGrouping", 2)
+                        .map_or_else(|| Ty::error(self.project.world), |d| Ty::named(self.project.world, d, &[key, element]));
                     source = self.sequence(source, grouping);
                 }
                 Kind::QueryContinuation => {
@@ -1520,7 +1529,10 @@ impl<'a> Binder<'a> {
         } else {
             ("System.Collections.Generic", "IEnumerable")
         };
-        self.project.world.find(ns, name, 1).map_or_else(Ty::error, |d| Ty::named(d, &[element]).with_ann(Ann::NotNull))
+        self.project
+            .world
+            .find(ns, name, 1)
+            .map_or_else(|| Ty::error(self.project.world), |d| Ty::named(self.project.world, d, &[element]).with_ann(self.project.world, Ann::NotNull))
     }
 }
 

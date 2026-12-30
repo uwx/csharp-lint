@@ -310,7 +310,8 @@ fn duplicated_sections<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         .collect();
     for i in 0..bodies.len().saturating_sub(1) {
         if !bodies[i].is_empty() && bodies[i] == bodies[i + 1] && (i == 0 || bodies[i - 1] != bodies[i]) {
-            let labels: Vec<Node> = sections[i..i + 2].iter().flat_map(|s| s.named()).filter(|n| n.is_any(&[Kind::CaseLabel, Kind::DefaultLabel])).collect();
+            let labels: Vec<Node<'a>> =
+                sections[i..i + 2].iter().flat_map(|s| s.named()).filter(|n| n.is_any(&[Kind::CaseLabel, Kind::DefaultLabel])).collect();
             // Joined labels cannot declare variables.
             let plain = labels.iter().all(|l| l.walk().all(|n| ctx.model.declared(n).is_none()));
             let last = labels.iter().rfind(|l| sections[i].contains(**l));
@@ -953,8 +954,9 @@ fn silent_event<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
 }
 
 /// The body of `m` does nothing but use `base`, with the same arguments.
-fn forwards(ctx: &Ctx, node: Node, m: MemberRef, base: MemberRef) -> bool {
-    let to_base = |e: Node| e.is(Kind::MemberAccessExpression) && e.expr().is_some_and(|b| b.is(Kind::Base)) && ctx.model.member(e).is_some_and(|x| x == base);
+fn forwards<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, base: MemberRef<'a>) -> bool {
+    let to_base =
+        |e: Node<'a>| e.is(Kind::MemberAccessExpression) && e.expr().is_some_and(|b| b.is(Kind::Base)) && ctx.model.member(e).is_some_and(|x| x == base);
     if m.is_property() {
         let accessor = |a: Node<'a>| {
             let Some(e) = only_expression(a) else { return false };

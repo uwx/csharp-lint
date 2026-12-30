@@ -271,7 +271,8 @@ impl<'a, 'm> Flow<'a, 'm> {
             Kind::SwitchStatement => {
                 let breaks = std::mem::replace(&mut self.breaks, after.clone());
                 let mut state = after;
-                let sections: Vec<Node> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
+                let sections: Vec<Node<'a>> =
+                    node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
                 for s in sections {
                     let end = vec![0; self.handler.len()];
                     let entry = self.sequence(s.named(), end);

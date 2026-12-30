@@ -131,7 +131,9 @@ fn fixtures_report_exactly_their_markers() {
             }
             let copy = copy_of(path);
             std::fs::write(&copy, without_markers(&text)).expect("write copy");
-            let actual: BTreeSet<(u32, String)> = lint(&copy, &rules).iter().map(|d| (d.file.line_col(d.range.start).0 + 1, d.rule.id.clone())).collect();
+            let arena = cslint_core::lint::Bump::new();
+            let actual: BTreeSet<(u32, String)> =
+                lint(&arena, &copy, &rules).iter().map(|d| (d.file.line_col(d.range.start).0 + 1, d.rule.id.clone())).collect();
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let mut failures = Vec::new();
             for (line, id) in expected.difference(&actual) {

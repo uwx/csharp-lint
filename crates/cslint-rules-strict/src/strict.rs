@@ -7101,7 +7101,8 @@ fn member_initializer_ignored<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     }
     let Some(t) = ctx.model.enclosing_type(node) else { return };
     let Some(decls) = t.decls.get() else { return };
-    let ctors: Vec<Node> = decls.iter().flat_map(|d| direct_members(*d)).filter(|n| n.is(Kind::ConstructorDeclaration) && !n.has_modifier("static")).collect();
+    let ctors: Vec<Node<'a>> =
+        decls.iter().flat_map(|d| direct_members(*d)).filter(|n| n.is(Kind::ConstructorDeclaration) && !n.has_modifier("static")).collect();
     if ctors.is_empty() {
         return;
     }

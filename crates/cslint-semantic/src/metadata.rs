@@ -4,6 +4,7 @@ use super::symbol::*;
 use super::ty::{Ann, Ty, TyKind, alloc_slice};
 use super::world::World;
 use anyhow::{Context, Result, bail};
+use bumpalo::Bump;
 use rustc_hash::FxHashMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -206,7 +207,17 @@ pub fn load<'a>(arena: &'a Bump, path: &Path, world: &'a World<'a>) -> Result<&'
     } else {
         (path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string(), (0, 0, 0, 0))
     };
-    Ok(Box::leak(Box::new(Assembly { name, version, module: Some(module), friends: OnceLock::new(), types: OnceLock::new(), attributes: OnceLock::new() })))
+    Ok(arena.alloc(Assembly {
+        arena,
+        world,
+        name,
+        version,
+        module: Some(module),
+        friends: OnceLock::new(),
+        types: OnceLock::new(),
+        attributes: OnceLock::new(),
+        project: OnceLock::new(),
+    }))
 }
 
 impl<'a> Assembly<'a> {
@@ -960,7 +971,14 @@ impl<'a> Module<'a> {
         })
     }
 
-    fn method(&'static self, owner: TypeRef, row: u32, type_params: &[TypeParamRef], type_ann: Ann, implements: &FxHashMap<u32, Ty>) -> Option<MemberRef> {
+    fn method(
+        &'a self,
+        owner: TypeRef<'a>,
+        row: u32,
+        type_params: &'a [TypeParamRef<'a>],
+        type_ann: Ann,
+        implements: &FxHashMap<u32, Ty<'a>>,
+    ) -> Option<MemberRef<'a>> {
         let bits = self.get(METHOD, row, 2);
         let raw = self.str(METHOD, row, 3);
         let access = member_access(bits);

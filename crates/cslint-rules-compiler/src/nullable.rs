@@ -1231,7 +1231,8 @@ impl<'a, 'm> Flow<'a, 'm> {
                 self.eval(e, state);
                 self.breaks.push(dead());
                 let mut rest = std::mem::replace(state, dead());
-                let sections: Vec<Node> = node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
+                let sections: Vec<Node<'a>> =
+                    node.descendants().filter(|n| n.is(Kind::SwitchSection) && n.ancestor(Kind::SwitchStatement) == Some(node)).collect();
                 let mut entries = Vec::new();
                 for s in &sections {
                     let mut entry = dead();
@@ -1599,7 +1600,11 @@ fn result_type<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Option<Ty<'a>> {
         return None;
     }
     let ty = m.map(|m| m.ty).or_else(|| owner.ty().map(|t| ctx.model.ty(t)))?;
-    let ty = if m.is_some_and(|m| has(m.return_attributes(), "NotNullAttribute")) && ty.is_reference_type() { ty.with_ann(Ann::NotNull) } else { ty };
+    let ty = if m.is_some_and(|m| has(m.return_attributes(), "NotNullAttribute")) && ty.is_reference_type() {
+        ty.with_ann(ctx.project.world, Ann::NotNull)
+    } else {
+        ty
+    };
     if owner.has_modifier("async") { ty.args().first().copied() } else { Some(ty) }
 }
 

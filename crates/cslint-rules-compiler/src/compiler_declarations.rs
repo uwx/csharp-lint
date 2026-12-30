@@ -243,11 +243,12 @@ fn obsolete_add<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     for e in node.named().collect::<Vec<_>>() {
-        let values: Vec<Node> = if e.is(Kind::InitializerExpression) { e.named().collect() } else { vec![e] };
-        let taken =
-            |m: &MemberRef, test: &dyn Fn(Ty, Node) -> bool| m.params.len() == values.len() && m.params.iter().zip(&values).all(|(p, v)| test(p.ty, *v));
-        let exact = |p: Ty, v: Node| p.same(ctx.model.ty(v).bare());
-        let implicit = |p: Ty, v: Node| ctx.project.implicit(ctx.model.ty(v), ctx.model.constant(v), p).is_some();
+        let values: Vec<Node<'a>> = if e.is(Kind::InitializerExpression) { e.named().collect() } else { vec![e] };
+        let taken = |m: &MemberRef<'a>, test: &dyn Fn(Ty<'a>, Node<'a>) -> bool| {
+            m.params.len() == values.len() && m.params.iter().zip(&values).all(|(p, v)| test(p.ty, *v))
+        };
+        let exact = |p: Ty<'a>, v: Node<'a>| p.same(ctx.model.ty(v).bare(ctx.project.world));
+        let implicit = |p: Ty<'a>, v: Node<'a>| ctx.project.implicit(ctx.model.ty(v), ctx.model.constant(v), p).is_some();
         let mut fitting = adds.iter().filter(|m| taken(m, &implicit));
         let only = fitting.next().filter(|_| fitting.next().is_none());
         let Some(add) = adds.iter().find(|m| taken(m, &exact)).or(only) else { continue };

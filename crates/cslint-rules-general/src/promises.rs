@@ -304,7 +304,8 @@ fn parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let parameters: Vec<(Node<'a>, Node<'a>)> = node.params().filter_map(|p| Some((p, p.ty()?))).filter(|(p, t)| unannotated(ctx, *t, *p)).collect();
     for (p, ty) in parameters {
         let Some(name) = p.name().map(Node::text) else { continue };
-        let uses: Vec<Node> = body.walk().filter(|n| n.is(Kind::Identifier) && n.text() == name && ctx.model.local(*n).is_some_and(|l| l.decl == p)).collect();
+        let uses: Vec<Node<'a>> =
+            body.walk().filter(|n| n.is(Kind::Identifier) && n.text() == name && ctx.model.local(*n).is_some_and(|l| l.decl == p)).collect();
         let null_default = p.expr().or_else(|| p.last_named()).is_some_and(|d| d.is(Kind::NullLiteral));
         if null_default {
             annotate(ctx, "AnnotateCanBeNullParameter", ty, p, true);
@@ -325,9 +326,10 @@ fn parameters<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
 fn implied<'a>(ctx: &Ctx<'a, '_>, name: Node<'a>, body: Node<'a>) -> Option<bool> {
     let whole = name.outer_paren();
     let parent = whole.parent()?;
-    let throws =
-        |n: Node| n.is(Kind::ThrowExpression) || n.is(Kind::ThrowStatement) || n.is(Kind::Block) && n.first_named().is_some_and(|s| s.is(Kind::ThrowStatement));
-    let guards = |test: Node| {
+    let throws = |n: Node<'a>| {
+        n.is(Kind::ThrowExpression) || n.is(Kind::ThrowStatement) || n.is(Kind::Block) && n.first_named().is_some_and(|s| s.is(Kind::ThrowStatement))
+    };
+    let guards = |test: Node<'a>| {
         let branch = test.parent().filter(|i| i.is(Kind::IfStatement) && i.condition() == Some(test)).and_then(|i| i.nth_named(1));
         branch.is_some_and(throws)
     };

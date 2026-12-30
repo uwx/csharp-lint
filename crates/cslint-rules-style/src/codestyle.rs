@@ -989,8 +989,9 @@ fn linq_type_check<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if ctx.in_expression_tree(node) {
         return;
     }
-    let linq =
-        |n: Node, name: &str| ctx.model.call(n).is_some_and(|m| m.name == name && m.container.namespace == "System.Linq" && m.container.name == "Enumerable");
+    let linq = |n: Node<'a>, name: &str| {
+        ctx.model.call(n).is_some_and(|m| m.name == name && m.container.namespace == "System.Linq" && m.container.name == "Enumerable")
+    };
     let Some(callee) = node.expr().filter(|c| c.is(Kind::MemberAccessExpression)) else { return };
     let Some(outer_name) = callee.name() else { return };
     let Some(inner_call) = callee.expr().filter(|e| e.is(Kind::InvocationExpression)) else { return };
@@ -1695,7 +1696,11 @@ fn arrays<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let initializer = if bare { Some(node) } else { node.child(Field::Initializer).or_else(|| node.find(Kind::InitializerExpression)) };
-    let ty = if bare { node.parent().and_then(Node::parent).and_then(Node::ty).map_or_else(Ty::error, |t| ctx.model.ty(t)) } else { ctx.model.ty(node) };
+    let ty = if bare {
+        node.parent().and_then(Node::parent).and_then(Node::ty).map_or_else(|| Ty::error(ctx.project.world), |t| ctx.model.ty(t))
+    } else {
+        ctx.model.ty(node)
+    };
     let (Some(element), Some(initializer)) = (ty.element(), initializer) else { return };
     let values: Vec<Node<'a>> = initializer.named().collect();
     let parent = node.parent();

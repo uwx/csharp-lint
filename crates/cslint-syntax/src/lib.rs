@@ -55,17 +55,7 @@ impl SourceFile {
         let (nodes, errors) = parser::parse(&text, &lexed.tokens);
         let line_starts = std::iter::once(0).chain(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i as u32 + 1)).collect();
         let generated = is_generated(&path, &text);
-        Box::leak(Box::new(SourceFile {
-            path,
-            text,
-            nodes,
-            line_starts,
-            comments: lexed.comments,
-            directives: lexed.directives,
-            inactive: lexed.inactive,
-            errors,
-            generated,
-        }))
+        SourceFile { path, text, nodes, line_starts, comments: lexed.comments, directives: lexed.directives, inactive: lexed.inactive, errors, generated }
     }
 
     pub fn root(&self) -> Node<'_> {

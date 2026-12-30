@@ -273,7 +273,14 @@ fn doc_comments<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
 }
 
 /// A method group without a parameter list could mean any overload.
-fn overloaded_reference(ctx: &mut Ctx, at: u32, text: &str, scope: Option<TypeRef>, find: &dyn Fn(&str) -> Option<TypeRef>, arity: Option<usize>) {
+fn overloaded_reference<'a>(
+    ctx: &mut Ctx<'a, '_>,
+    at: u32,
+    text: &str,
+    scope: Option<TypeRef<'a>>,
+    find: &dyn Fn(&str) -> Option<TypeRef<'a>>,
+    arity: Option<usize>,
+) {
     if !text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_')) {
         return;
     }

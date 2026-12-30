@@ -181,7 +181,9 @@ fn hiding<'a>(ctx: &mut Ctx<'a, '_>, t: TypeRef<'a>, m: MemberRef<'a>) {
     let hidden = bases.iter().flat_map(|b| ctx.project.lookup(*b, m.name)).find(|f| {
         let b = f.member;
         let accessible = b.access != Access::Private && (b.access != Access::Internal || b.container.assembly.name == t.assembly.name);
-        let same = m.kind != MemberKind::Method || b.kind != MemberKind::Method || b.type_params.len() == m.type_params.len() && same_params(*f, own);
+        let same = m.kind != MemberKind::Method
+            || b.kind != MemberKind::Method
+            || b.type_params.len() == m.type_params.len() && same_params(ctx.project.world, *f, own);
         accessible && same && b.kind != MemberKind::Constructor && b.explicit_interface.is_none()
     });
     let explicit_new = m.flags.has(Flags::NEW);

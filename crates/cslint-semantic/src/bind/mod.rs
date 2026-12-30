@@ -338,7 +338,15 @@ impl<'a> Binder<'a> {
         if i != 0 {
             return &mut self.infos[i as usize - 1];
         }
-        self.infos.push(Info { ty: Ty::error(), target: Ty::error(), sym: Sym::None, constant: None, owner: Ty::error(), type_args: &[], flags: 0 });
+        self.infos.push(Info {
+            ty: Ty::error(self.project.world),
+            target: Ty::error(self.project.world),
+            sym: Sym::None,
+            constant: None,
+            owner: Ty::error(self.project.world),
+            type_args: &[],
+            flags: 0,
+        });
         self.index[node.id() as usize] = self.infos.len() as u32;
         let last = self.infos.len() - 1;
         &mut self.infos[last]
@@ -606,8 +614,14 @@ impl<'a> Binder<'a> {
 
     fn declare_foreign(&mut self, param: &Param<'a>, _decl: Node<'a>) {
         if let Some(d) = param.decl {
-            let local: LocalRef =
-                Box::leak(Box::new(Local { name: param.name, kind: LocalKind::Parameter, ty: param.ty, decl: d, flags: param.flags, constant: None }));
+            let local: LocalRef<'a> = self.project.world.arena.alloc(Local {
+                name: param.name,
+                kind: LocalKind::Parameter,
+                ty: param.ty,
+                decl: d,
+                flags: param.flags,
+                constant: None,
+            });
             self.scope.push(Entry::Local(local));
         }
     }
@@ -719,7 +733,8 @@ impl<'a> Binder<'a> {
                 self.parameters(node, LocalKind::Parameter);
                 if node.is(Kind::PropertyDeclaration) && self.project.info.lang_version.at_least(14) {
                     let flags = Flags::SYNTHESIZED;
-                    let local: LocalRef = Box::leak(Box::new(Local { name: "field", kind: LocalKind::BackingField, ty, decl: node, flags, constant: None }));
+                    let local: LocalRef<'a> =
+                        self.project.world.arena.alloc(Local { name: "field", kind: LocalKind::BackingField, ty, decl: node, flags, constant: None });
                     self.scope.push(Entry::Local(local));
                 }
                 if let Some(v) = node.child(Field::Value) {

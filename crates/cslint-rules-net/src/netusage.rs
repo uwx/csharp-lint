@@ -206,8 +206,9 @@ fn hides_specific<'a>(ctx: &Ctx<'a, '_>, m: MemberRef<'a>) -> bool {
             if !b.is_method() || b.is_static() || b.is_overridable() || b.access == Access::Private || b.params.len() != m.params.len() || !b.ty.same(m.ty) {
                 return false;
             }
-            let wider =
-                |own: Ty, inherited: Ty| inherited.is_reference_type() && own.is_reference_type() && ctx.project.implicit(inherited, None, own).is_some();
+            let wider = |own: Ty<'a>, inherited: Ty<'a>| {
+                inherited.is_reference_type() && own.is_reference_type() && ctx.project.implicit(inherited, None, own).is_some()
+            };
             let mut pairs = m.params.iter().zip(b.params.iter());
             pairs.clone().any(|(o, i)| !o.ty.same(i.ty)) && pairs.all(|(o, i)| o.ty.same(i.ty) || wider(o.ty, i.ty))
         })

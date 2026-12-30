@@ -388,8 +388,9 @@ fn facts<'a>(ctx: &Ctx<'a, '_>, condition: Node<'a>, truth: bool) -> Vec<Clause>
         Kind::InvocationExpression => tested(ctx, c).map(|p| vec![vec![(p, truth)]]).unwrap_or_default(),
         Kind::Identifier | Kind::MemberAccessExpression => {
             if let Some(l) = ctx.model.local(c) {
-                let writes =
-                    |(n, i): (Node, &cslint_lint::semantic::bind::Info)| i.sym == Sym::Local(l) && n.is(Kind::Identifier) && access_of(n) != Access::Read;
+                let writes = |(n, i): (Node<'a>, &cslint_lint::semantic::bind::Info<'a>)| {
+                    i.sym == Sym::Local(l) && n.is(Kind::Identifier) && access_of(n) != Access::Read
+                };
                 let steady = !l.is_parameter() && !ctx.model.nodes().any(|x| Some(x.0) != l.decl.name() && writes(x));
                 return l.decl.child(Field::Value).filter(|_| steady).map(|v| facts(ctx, v, truth)).unwrap_or_default();
             }

@@ -536,7 +536,8 @@ fn inline_array_members<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
             ctx.report("CS9184", name, "Inline arrays need an element type that can be a type argument");
         }
     }
-    let operators: Vec<Node> = node.descendants().filter(|n| n.is(Kind::ConversionOperatorDeclaration) && ctx.model.enclosing_type(*n) == Some(t)).collect();
+    let operators: Vec<Node<'a>> =
+        node.descendants().filter(|n| n.is(Kind::ConversionOperatorDeclaration) && ctx.model.enclosing_type(*n) == Some(t)).collect();
     for target in operators.into_iter().filter_map(Node::ty) {
         let ty = ctx.model.ty(target);
         let span = ty.is(Special::Span) || ty.is(Special::ReadOnlySpan);
@@ -614,8 +615,9 @@ fn captured_twice<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         if ctx.model.type_at(node).is_none_or(|t| !t.members().named(name.text()).is_empty()) {
             continue;
         }
-        let uses: Vec<Node> = ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && *n != name).map(|(n, _)| n).collect();
-        let initializes = |u: &Node| {
+        let uses: Vec<Node<'a>> =
+            ctx.model.nodes().filter(|(n, i)| i.sym == Sym::Local(local) && n.is(Kind::Identifier) && *n != name).map(|(n, _)| n).collect();
+        let initializes = |u: &Node<'a>| {
             let whole = u.outer_paren();
             whole.field() == Field::Value
                 && whole.parent().is_some_and(|d| {
