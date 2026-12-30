@@ -2687,7 +2687,7 @@ fn unassigned_readonly<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if node.child(Field::Value).is_some() {
         return;
     }
-    let assigned = ctx.model.nodes().any(|(n, i)| i.sym == Sym::Member(m) && n.is(Kind::Identifier) && access_of(n) != Use::Read);
+    let assigned = ctx.usage.member(m).writes > 0 || ctx.usage.member(m).by_ref;
     if !assigned {
         if let Some(name) = node.name() {
             let edits = if !m.flags.has(Flags::FIXED) && cslint_rules_base::edits::can_initialize(m) { vec![insert(node.end(), " = default")] } else { vec![] };

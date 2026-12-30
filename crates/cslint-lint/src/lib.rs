@@ -29,7 +29,9 @@ use config::{Config, Resolved};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -403,20 +405,36 @@ pub fn insert(at: u32, text: impl Into<String>) -> Edit {
 static RUN: AtomicU64 = AtomicU64::new(0);
 
 pub fn run_with<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'static Check]) -> Vec<Diagnostic<'a>> {
-    let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
-    let files: Vec<(&'a Project<'a>, &'a SourceFile)> = workspace
-        .selected()
-        .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
-        .filter(|(_, f)| !f.generated && workspace.includes(f) && !config.ignores(&f.path))
-        .collect();
-    // Like ReSharper, findings only consider the selected projects. Uses in dependent projects are
-    // counted separately and hold back fixes that would break them.
-    let models: FxHashMap<usize, Model<'a>> = workspace
+    run_with_filtered(workspace, config, checks, None)
+}
+
+pub fn run_with_filtered<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'static Check], only: Option<&HashSet<PathBuf>>) -> Vec<Diagnostic<'a>> {
+    let models = bind_models(workspace);
+    run_cached(workspace, config, checks, &models, only)
+}
+
+fn bind_models<'a>(workspace: &Workspace<'a>) -> FxHashMap<usize, Model<'a>> {
+    workspace
         .observed()
         .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
         .collect::<Vec<_>>()
         .into_par_iter()
         .map(|(p, f)| (file_key(f), bind(p, f)))
+        .collect()
+}
+
+fn run_cached<'a>(
+    workspace: &Workspace<'a>,
+    config: &Config,
+    checks: &[&'static Check],
+    models: &FxHashMap<usize, Model<'a>>,
+    only: Option<&HashSet<PathBuf>>,
+) -> Vec<Diagnostic<'a>> {
+    let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
+    let files: Vec<(&'a Project<'a>, &'a SourceFile)> = workspace
+        .selected()
+        .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
+        .filter(|(_, f)| only.is_none_or(|o| o.contains(&f.path)) && !f.generated && workspace.includes(f) && !config.ignores(&f.path))
         .collect();
     let count = |selected: bool| {
         models
@@ -437,11 +455,66 @@ pub fn run_with<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'stat
     out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
     out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
     if config.analyzers_enabled {
-        out.extend(analyzers::run(workspace, config, &out, &models));
+        out.extend(analyzers::run(workspace, config, &out, models));
         out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
         out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
     }
     out
+}
+
+/// A workspace with cached per-file models, reused by incremental fix passes.
+pub struct Session<'a> {
+    pub workspace: Workspace<'a>,
+    models: FxHashMap<usize, Model<'a>>,
+    project_models: HashMap<usize, Vec<usize>>,
+}
+
+impl<'a> Session<'a> {
+    pub fn load(arena: &'a Bump<'a>, inputs: &[PathBuf], framework: Option<&str>) -> anyhow::Result<Self> {
+        let workspace = Workspace::load(arena, inputs, framework)?;
+        let mut session = Self { workspace, models: FxHashMap::default(), project_models: HashMap::new() };
+        session.sync_models();
+        Ok(session)
+    }
+
+    fn sync_models(&mut self) {
+        let project_key = |p: &Project<'a>| std::ptr::from_ref(p).addr();
+        let observed: Vec<&'a Project<'a>> = self.workspace.observed().collect();
+        let live_projects: HashSet<usize> = observed.iter().map(|p| project_key(p)).collect();
+        let live_files: HashSet<usize> = observed.iter().flat_map(|p| p.files.iter().map(|f| file_key(f))).collect();
+        self.models.retain(|k, _| live_files.contains(k));
+        let dead: Vec<usize> = self.project_models.keys().copied().filter(|p| !live_projects.contains(p)).collect();
+        for p in dead {
+            self.project_models.remove(&p);
+        }
+        for p in observed {
+            let key = project_key(p);
+            if self.project_models.contains_key(&key) {
+                continue;
+            }
+            let mut keys = Vec::new();
+            for &f in &p.files {
+                let k = file_key(f);
+                self.models.insert(k, bind(p, f));
+                keys.push(k);
+            }
+            self.project_models.insert(key, keys);
+        }
+    }
+
+    pub fn reload(&mut self, changed: &[PathBuf]) -> anyhow::Result<()> {
+        self.workspace = self.workspace.reload(changed)?;
+        self.sync_models();
+        Ok(())
+    }
+
+    pub fn run(&self, config: &Config, checks: &[&'static Check]) -> Vec<Diagnostic<'a>> {
+        run_cached(&self.workspace, config, checks, &self.models, None)
+    }
+
+    pub fn run_filtered(&self, config: &Config, checks: &[&'static Check], only: &HashSet<PathBuf>) -> Vec<Diagnostic<'a>> {
+        run_cached(&self.workspace, config, checks, &self.models, Some(only))
+    }
 }
 
 fn lint_file<'a>(

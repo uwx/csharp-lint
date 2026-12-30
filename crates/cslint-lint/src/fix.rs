@@ -2,6 +2,16 @@
 
 use super::{Diagnostic, Edit, Safety};
 
+/// Shared no-op import pin: fixes that rely on the same import may apply together.
+fn is_pin(edit: &Edit, source: &str) -> bool {
+    let Some(slice) = source.get(edit.range.start as usize..edit.range.end as usize) else { return false };
+    if slice != edit.text {
+        return false;
+    }
+    let text = edit.text.trim_start();
+    text.starts_with("using ") || text.starts_with("global using ")
+}
+
 /// Where an edit belongs among sorted ones.
 fn place(taken: &[&Edit], edit: &Edit) -> usize {
     taken.partition_point(|t| (t.range.start, t.range.end) <= (edit.range.start, edit.range.end))
@@ -15,6 +25,9 @@ pub fn apply(text: &str, diagnostics: &[&Diagnostic], max: Safety) -> (String, u
     for fix in diagnostics.iter().filter_map(|d| d.fix.as_ref()).filter(|f| f.safety <= max) {
         // `taken` is sorted and free of overlaps, so that only the neighbors can clash.
         let clashes = fix.edits.iter().any(|e| {
+            if is_pin(e, text) && taken.iter().any(|t| is_pin(t, text) && t.range == e.range && t.text == e.text) {
+                return false;
+            }
             let next = place(&taken, e);
             taken[next.saturating_sub(1)..taken.len().min(next + 1)].iter().any(|t| {
                 let empty = e.range.is_empty() || t.range.is_empty();
@@ -23,7 +36,9 @@ pub fn apply(text: &str, diagnostics: &[&Diagnostic], max: Safety) -> (String, u
         });
         if !clashes && !fix.edits.is_empty() {
             for e in &fix.edits {
-                taken.insert(place(&taken, e), e);
+                if !(is_pin(e, text) && taken.iter().any(|t| is_pin(t, text) && t.range == e.range && t.text == e.text)) {
+                    taken.insert(place(&taken, e), e);
+                }
             }
             count += 1;
         }
