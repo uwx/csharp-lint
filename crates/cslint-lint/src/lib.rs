@@ -27,9 +27,9 @@ use crate::syntax::{Kind, Node, SourceFile};
 use crate::workspace::Workspace;
 use config::{Config, Resolved};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -212,6 +212,7 @@ pub struct Ctx<'a, 'b> {
     pub project: &'a Project<'a>,
     pub file: &'a SourceFile,
     pub model: &'b Model<'a>,
+    models: &'b Models<'a>,
     pub usage: &'b usage::Usage<'a>,
     /// Uses in projects that depend on the selected ones.
     pub foreign: &'b usage::Usage<'a>,
@@ -223,6 +224,16 @@ pub struct Ctx<'a, 'b> {
 }
 
 impl<'a, 'b> Ctx<'a, 'b> {
+    /// How many fixes of a rule this file has so far.
+    pub fn fixes(&self, id: &str) -> usize {
+        self.out.iter().filter(|d| d.rule.id == id && d.fix.as_ref().is_some_and(|f| !f.edits.is_empty())).count()
+    }
+
+    /// The bound model of any file of the project.
+    pub fn model_of(&self, file: &'a SourceFile) -> Option<&'b Model<'a>> {
+        self.models.get(&file_key(file))
+    }
+
     /// Value of an `.editorconfig` style option, if the user set it.
     pub fn option(&self, key: &str) -> Option<&str> {
         debug_assert!(options::find(key).is_some(), "option {key} is missing from the table");
@@ -409,17 +420,22 @@ pub fn run_with<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'stat
 }
 
 pub fn run_with_filtered<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'static Check], only: Option<&HashSet<PathBuf>>) -> Vec<Diagnostic<'a>> {
-    let models = bind_models(workspace);
-    run_cached(workspace, config, checks, &models, only)
+    let files: Vec<_> = workspace.observed().flat_map(|p| p.files.iter().map(move |f| (p, *f))).collect();
+    let (models, usages) = bind_files(files).into_iter().map(|(k, m, u)| ((k, m), (k, u))).unzip();
+    run_cached(workspace, config, checks, &models, &usages, only)
 }
 
-fn bind_models<'a>(workspace: &Workspace<'a>) -> FxHashMap<usize, Model<'a>> {
-    workspace
-        .observed()
-        .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
-        .collect::<Vec<_>>()
+type Models<'a> = FxHashMap<usize, Model<'a>>;
+type Usages<'a> = FxHashMap<usize, usage::Usage<'a>>;
+
+fn bind_files<'a>(files: Vec<(&'a Project<'a>, &'a SourceFile)>) -> Vec<(usize, Model<'a>, usage::Usage<'a>)> {
+    files
         .into_par_iter()
-        .map(|(p, f)| (file_key(f), bind(p, f)))
+        .map(|(p, f)| {
+            let model = bind(p, f);
+            let usage = usage::Usage::collect(&model);
+            (file_key(f), model, usage)
+        })
         .collect()
 }
 
@@ -427,33 +443,41 @@ fn run_cached<'a>(
     workspace: &Workspace<'a>,
     config: &Config,
     checks: &[&'static Check],
-    models: &FxHashMap<usize, Model<'a>>,
+    models: &Models<'a>,
+    usages: &Usages<'a>,
     only: Option<&HashSet<PathBuf>>,
 ) -> Vec<Diagnostic<'a>> {
     let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
-    let files: Vec<(&'a Project<'a>, &'a SourceFile)> = workspace
+    let mut files: Vec<(&'a Project<'a>, &'a SourceFile)> = workspace
         .selected()
         .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
         .filter(|(_, f)| only.is_none_or(|o| o.contains(&f.path)) && !f.generated && workspace.includes(f) && !config.ignores(&f.path))
         .collect();
+    files.sort_by(|a, b| a.1.path.cmp(&b.1.path));
     let count = |selected: bool| {
         models
             .par_iter()
             .filter(|(_, m)| workspace.is_selected(m.project) == selected)
-            .map(|(_, m)| usage::Usage::collect(m))
-            .reduce(usage::Usage::default, usage::Usage::merge)
+            .filter_map(|(k, _)| usages.get(k))
+            .fold(usage::Usage::default, usage::Usage::merge)
+            .reduce(usage::Usage::default, |a, b| a.merge(&b))
     };
     let (mut usage, mut foreign) = (count(true), count(false));
     usage.spread_bindings();
     foreign.spread_bindings();
     let unity = if workspace.selected().any(unity::is_unity) { unity::Index::collect(models.values()) } else { unity::Index::default() };
-    let mut out: Vec<Diagnostic> = files
+    // A file that several projects compile is reported once.
+    let same_file: Vec<_> = files.chunk_by(|a, b| a.1.path == b.1.path).collect();
+    let mut out: Vec<Diagnostic> = same_file
         .par_iter()
-        .filter_map(|(p, f)| Some((p, models.get(&file_key(f))?)))
-        .flat_map_iter(|(p, m)| lint_file(run, p, m, &usage, &foreign, &unity, config, checks))
+        .flat_map_iter(|group| {
+            let bound = group.iter().filter_map(|(p, f)| Some((p, models.get(&file_key(f))?)));
+            let mut found: Vec<Diagnostic> = bound.flat_map(|(p, m)| lint_file(run, p, m, models, &usage, &foreign, &unity, config, checks)).collect();
+            found.sort_by(|a, b| (a.range.start, &a.rule.id).cmp(&(b.range.start, &b.rule.id)));
+            found.dedup_by(|a, b| a.range == b.range && a.rule.id == b.rule.id);
+            found
+        })
         .collect();
-    out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
-    out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);
     if config.analyzers_enabled {
         out.extend(analyzers::run(workspace, config, &out, models));
         out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
@@ -465,14 +489,15 @@ fn run_cached<'a>(
 /// A workspace with cached per-file models, reused by incremental fix passes.
 pub struct Session<'a> {
     pub workspace: Workspace<'a>,
-    models: FxHashMap<usize, Model<'a>>,
-    project_models: HashMap<usize, Vec<usize>>,
+    models: Models<'a>,
+    usages: Usages<'a>,
+    bound: FxHashSet<usize>,
 }
 
 impl<'a> Session<'a> {
     pub fn load(arena: &'a Bump<'a>, inputs: &[PathBuf], framework: Option<&str>) -> anyhow::Result<Self> {
         let workspace = Workspace::load(arena, inputs, framework)?;
-        let mut session = Self { workspace, models: FxHashMap::default(), project_models: HashMap::new() };
+        let mut session = Self { workspace, models: Models::default(), usages: Usages::default(), bound: FxHashSet::default() };
         session.sync_models();
         Ok(session)
     }
@@ -480,25 +505,15 @@ impl<'a> Session<'a> {
     fn sync_models(&mut self) {
         let project_key = |p: &Project<'a>| std::ptr::from_ref(p).addr();
         let observed: Vec<&'a Project<'a>> = self.workspace.observed().collect();
-        let live_projects: HashSet<usize> = observed.iter().map(|p| project_key(p)).collect();
-        let live_files: HashSet<usize> = observed.iter().flat_map(|p| p.files.iter().map(|f| file_key(f))).collect();
-        self.models.retain(|k, _| live_files.contains(k));
-        let dead: Vec<usize> = self.project_models.keys().copied().filter(|p| !live_projects.contains(p)).collect();
-        for p in dead {
-            self.project_models.remove(&p);
-        }
-        for p in observed {
-            let key = project_key(p);
-            if self.project_models.contains_key(&key) {
-                continue;
-            }
-            let mut keys = Vec::new();
-            for &f in &p.files {
-                let k = file_key(f);
-                self.models.insert(k, bind(p, f));
-                keys.push(k);
-            }
-            self.project_models.insert(key, keys);
+        let live: FxHashSet<usize> = observed.iter().flat_map(|p| p.files.iter().map(|f| file_key(f))).collect();
+        self.models.retain(|k, _| live.contains(k));
+        self.usages.retain(|k, _| live.contains(k));
+        let fresh = observed.iter().filter(|p| !self.bound.contains(&project_key(p)));
+        let files: Vec<_> = fresh.flat_map(|p| p.files.iter().map(move |f| (*p, *f))).collect();
+        self.bound = observed.iter().map(|p| project_key(p)).collect();
+        for (key, model, usage) in bind_files(files) {
+            self.models.insert(key, model);
+            self.usages.insert(key, usage);
         }
     }
 
@@ -509,11 +524,11 @@ impl<'a> Session<'a> {
     }
 
     pub fn run(&self, config: &Config, checks: &[&'static Check]) -> Vec<Diagnostic<'a>> {
-        run_cached(&self.workspace, config, checks, &self.models, None)
+        run_cached(&self.workspace, config, checks, &self.models, &self.usages, None)
     }
 
     pub fn run_filtered(&self, config: &Config, checks: &[&'static Check], only: &HashSet<PathBuf>) -> Vec<Diagnostic<'a>> {
-        run_cached(&self.workspace, config, checks, &self.models, Some(only))
+        run_cached(&self.workspace, config, checks, &self.models, &self.usages, Some(only))
     }
 }
 
@@ -521,6 +536,7 @@ fn lint_file<'a>(
     run: u64,
     project: &'a Project<'a>,
     model: &Model<'a>,
+    models: &Models<'a>,
     usage: &usage::Usage<'a>,
     foreign: &usage::Usage<'a>,
     unity: &unity::Index<'a>,
@@ -545,7 +561,7 @@ fn lint_file<'a>(
     if dispatch.is_empty() && post.is_empty() {
         return Vec::new();
     }
-    let mut ctx = Ctx { run, project, file, model, usage, foreign, unity, config: &resolved, raw: &[], out: Vec::new() };
+    let mut ctx = Ctx { run, project, file, model, models, usage, foreign, unity, config: &resolved, raw: &[], out: Vec::new() };
     for node in file.root().walk() {
         for check in dispatch.get(&node.kind()).into_iter().flatten() {
             // Broken syntax makes every conclusion about the node unreliable.
@@ -556,7 +572,7 @@ fn lint_file<'a>(
     }
     let raw = ctx.out.clone();
     for check in post {
-        let mut post_ctx = Ctx { run, project, file, model, usage, foreign, unity, config: &resolved, raw: &raw, out: Vec::new() };
+        let mut post_ctx = Ctx { run, project, file, model, models, usage, foreign, unity, config: &resolved, raw: &raw, out: Vec::new() };
         (check.run)(&mut post_ctx, file.root());
         ctx.out.extend(post_ctx.out);
     }

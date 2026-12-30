@@ -251,8 +251,8 @@ impl<'a> Usage<'a> {
         }
     }
 
-    pub fn merge(mut self, other: Usage<'a>) -> Usage<'a> {
-        for (k, v) in other.members {
+    pub fn merge(mut self, other: &Usage<'a>) -> Usage<'a> {
+        for (&k, v) in &other.members {
             let u = self.members.entry(k).or_default();
             u.reads += v.reads;
             u.writes += v.writes;
@@ -276,7 +276,7 @@ impl<'a> Usage<'a> {
             u.out_discarded += v.out_discarded;
             u.out_used += v.out_used;
         }
-        for (k, v) in other.types {
+        for (&k, v) in &other.types {
             let u = self.types.entry(k).or_default();
             u.mentions += v.mentions;
             u.created += v.created;
@@ -288,8 +288,8 @@ impl<'a> Usage<'a> {
             u.needs_unsealed |= v.needs_unsealed;
             u.by_value |= v.by_value;
         }
-        self.unresolved.extend(other.unresolved);
-        for (k, v) in other.implementations {
+        self.unresolved.extend(&other.unresolved);
+        for (&k, v) in &other.implementations {
             self.implementations.entry(k).or_default().extend(v);
         }
         self

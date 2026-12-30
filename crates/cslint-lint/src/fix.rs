@@ -12,6 +12,17 @@ fn is_pin(edit: &Edit, source: &str) -> bool {
     text.starts_with("using ") || text.starts_with("global using ")
 }
 
+/// The field that an edit adds to a type.
+fn added_field(edit: &Edit) -> Option<&str> {
+    let declaration = edit.text.trim_start().strip_prefix("private static readonly ").filter(|_| edit.range.is_empty())?;
+    declaration.split_once(" = ")?.0.rsplit(' ').next()
+}
+
+/// Different fields can be added at the same place.
+fn both_fit(a: &Edit, b: &Edit) -> bool {
+    a.range == b.range && added_field(a).zip(added_field(b)).is_some_and(|(a, b)| a != b)
+}
+
 /// Where an edit belongs among sorted ones.
 fn place(taken: &[&Edit], edit: &Edit) -> usize {
     taken.partition_point(|t| (t.range.start, t.range.end) <= (edit.range.start, edit.range.end))
@@ -31,7 +42,13 @@ pub fn apply(text: &str, diagnostics: &[&Diagnostic], max: Safety) -> (String, u
             let next = place(&taken, e);
             taken[next.saturating_sub(1)..taken.len().min(next + 1)].iter().any(|t| {
                 let empty = e.range.is_empty() || t.range.is_empty();
-                if empty { e.range.start <= t.range.end && t.range.start <= e.range.end } else { e.range.start < t.range.end && t.range.start < e.range.end }
+                if both_fit(e, t) {
+                    false
+                } else if empty {
+                    e.range.start <= t.range.end && t.range.start <= e.range.end
+                } else {
+                    e.range.start < t.range.end && t.range.start < e.range.end
+                }
             })
         });
         if !clashes && !fix.edits.is_empty() {

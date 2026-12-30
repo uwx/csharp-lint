@@ -204,7 +204,8 @@ fn object_initializer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some((_, _, last)) = assigned.last().copied() else { return };
     let keyword = node.find(Kind::KwNew).unwrap_or(node);
     let mut edits = Vec::new();
-    if node.child(Field::Initializer).is_none() {
+    // An initializer that throws would leave the resource of a `using` undisposed.
+    if node.child(Field::Initializer).is_none() && !statement.has(Kind::KwUsing) {
         let indent = ctx.file.indent_at(statement.start());
         let nl = ctx.file.newline();
         let lines: Vec<String> = assigned.iter().map(|(m, v, _)| format!("{indent}    {} = {}", m.text(), v.text())).collect();

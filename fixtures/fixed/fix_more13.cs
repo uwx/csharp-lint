@@ -5,7 +5,7 @@ namespace More13;
 
 public class OnlyPrivate
 {
-    public OnlyPrivate() { }
+    private OnlyPrivate() { }
     public static OnlyPrivate Create() => new();
 }
 
@@ -28,6 +28,6 @@ public sealed class SealedHandle : IDisposable
 
 public class StaticFactory
 {
-    public StaticFactory() { }
+    private StaticFactory() { }
     public static StaticFactory Instance { get; } = new();
 }

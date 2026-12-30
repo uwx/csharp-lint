@@ -1,5 +1,5 @@
 //! ReSharper's CQRS validation rules.
-use cslint_lint::semantic::bind::{Model, bind};
+use cslint_lint::semantic::bind::Model;
 use cslint_lint::semantic::symbol::{Attr, MemberRef, TypeRef};
 use cslint_lint::semantic::world::Project;
 use cslint_lint::syntax::{Kind, Node};
@@ -333,7 +333,7 @@ struct CallMap {
 }
 
 type CacheKey = (u64, usize);
-static CALL_MAPS: OnceLock<Mutex<FxHashMap<CacheKey, Arc<CallMap>>>> = OnceLock::new();
+static CALL_MAPS: OnceLock<Mutex<FxHashMap<CacheKey, Arc<OnceLock<CallMap>>>>> = OnceLock::new();
 static HAS_CQRS: OnceLock<Mutex<FxHashMap<CacheKey, bool>>> = OnceLock::new();
 
 fn project_key<'a>(project: &Project<'a>) -> usize {
@@ -364,36 +364,32 @@ fn has_cqrs<'a>(ctx: &Ctx<'a, '_>) -> bool {
     found
 }
 
-fn build_call_map<'a>(project: &'a Project<'a>) -> CallMap {
+fn build_call_map(ctx: &Ctx<'_, '_>) -> CallMap {
     let mut bits: FxHashMap<usize, u8> = FxHashMap::default();
-    for file in &project.files {
-        let model = bind(project, file);
-        for node in file.root().walk() {
-            if !node.is_any(CALLS) {
-                continue;
-            }
-            let Some(context) = node_context(project, &model, node) else { continue };
-            let Some(m) = callee_member(&model, node) else { continue };
-            if !m.container.is_source() {
-                continue;
-            }
+    for file in &ctx.project.files {
+        let Some(model) = ctx.model_of(file) else { continue };
+        for node in file.root().walk().filter(|n| n.is_any(CALLS)) {
+            let Some(m) = callee_member(model, node).filter(|m| m.container.is_source()) else { continue };
+            let Some(context) = node_context(ctx.project, model, node) else { continue };
             *bits.entry(member_key(m)).or_default() |= context.bit();
         }
     }
     CallMap { bits }
 }
 
-fn call_map(ctx: &Ctx<'_, '_>) -> Arc<CallMap> {
-    let key = (ctx.run, project_key(ctx.project));
-    let cache = CALL_MAPS.get_or_init(|| Mutex::new(FxHashMap::default()));
-    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(map) = cache.get(&key) {
-        return Arc::clone(map);
-    }
-    let map = Arc::new(build_call_map(ctx.project));
-    cache.retain(|(run, _), _| *run == ctx.run);
-    cache.insert(key, Arc::clone(&map));
-    map
+/// Built once per project and run; other projects are not held up meanwhile.
+fn call_map(ctx: &Ctx<'_, '_>) -> Arc<OnceLock<CallMap>> {
+    let slot = {
+        let mut cache = CALL_MAPS.get_or_init(|| Mutex::new(FxHashMap::default())).lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|(run, _), _| *run == ctx.run);
+        Arc::clone(cache.entry((ctx.run, project_key(ctx.project))).or_default())
+    };
+    slot.get_or_init(|| build_call_map(ctx));
+    slot
+}
+
+fn call_bits(ctx: &Ctx<'_, '_>, m: MemberRef<'_>) -> u8 {
+    call_map(ctx).get().and_then(|map| map.bits.get(&member_key(m)).copied()).unwrap_or(0)
 }
 
 fn attr_in_node<'a>(a: &Attr<'a>, node: Node<'a>) -> bool {
@@ -476,13 +472,12 @@ fn declaration_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let member_name = if m.kind == cslint_lint::semantic::symbol::MemberKind::Constructor { ".ctor" } else { m.name };
     let kind = member_kind(ctx.project, m);
     if let Some(k) = kind {
-        let map = call_map(ctx);
-        let mut bits = map.bits.get(&member_key(m)).copied().unwrap_or(0);
+        let mut bits = call_bits(ctx, m);
         for found in ctx.project.implemented(m) {
-            bits |= map.bits.get(&member_key(found.member)).copied().unwrap_or(0);
+            bits |= call_bits(ctx, found.member);
         }
         if let Some(found) = ctx.project.overridden(m) {
-            bits |= map.bits.get(&member_key(found.member)).copied().unwrap_or(0);
+            bits |= call_bits(ctx, found.member);
         }
         let context = k.context();
         if context == Context::Query && bits & Context::Command.bit() != 0 && ctx.enabled("QueryInvasionDeclaration.Global") {
@@ -497,7 +492,7 @@ fn declaration_calls<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         && is_shared_member(ctx.project, m)
         && ctx.enabled("BothContextCallDeclaration.Global")
     {
-        let bits = call_map(ctx).bits.get(&member_key(m)).copied().unwrap_or(0);
+        let bits = call_bits(ctx, m);
         if bits == 3 {
             let message = format!("`{member_name}` is called from both CQRS contexts");
             ctx.report("BothContextCallDeclaration.Global", name_node, message);
@@ -537,7 +532,7 @@ fn call_usages<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
             if let Some(k) = member_kind(ctx.project, m) {
                 report_invasion_usage(ctx, node, caller, k, m.name);
             } else if is_shared_member(ctx.project, m) && ctx.enabled("BothContextCallUsage.Global") {
-                let bits = call_map(ctx).bits.get(&member_key(m)).copied().unwrap_or(0);
+                let bits = call_bits(ctx, m);
                 if bits == 3 {
                     let message = format!("`{}` is called from both CQRS contexts", m.name);
                     ctx.report("BothContextCallUsage.Global", node, message);
@@ -558,7 +553,7 @@ fn call_usages<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
                 if !m.container.is_source() {
                     return;
                 }
-                let bits = call_map(ctx).bits.get(&member_key(m)).copied().unwrap_or(0);
+                let bits = call_bits(ctx, m);
                 if bits == 3 {
                     ctx.report("BothContextCallUsage.Global", node, "`.ctor` is called from both CQRS contexts");
                 }

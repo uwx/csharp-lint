@@ -481,7 +481,9 @@ fn creation<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
             .is_some_and(|m| matches!(m.params, [p] if p.ty.is(Special::Int32) || p.ty.is_interface() || p.ty.element().is_some() || p.ty.same(created)));
     let fillable = !ctx.project.lookup(created, "Add").is_empty() && !created.has_error();
     if sets_members && prefer(ctx, "dotnet_style_object_initializer") {
-        let edits = with_initializer(ctx, node, &filled);
+        // An initializer that throws would leave the resource of a `using` undisposed.
+        let disposed = node.ancestors().find(|a| a.is(Kind::LocalDeclarationStatement)).is_some_and(|s| s.has(Kind::KwUsing));
+        let edits = if disposed { vec![] } else { with_initializer(ctx, node, &filled) };
         ctx.report_fix("IDE0017", keyword, "Set these members in an object initializer", Safety::Safe, edits);
         for a in filled {
             ctx.report("IDE0017", a.start()..a.name().map_or(a.end(), Node::start), "This belongs in the object initializer");

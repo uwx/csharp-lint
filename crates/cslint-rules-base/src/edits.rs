@@ -119,11 +119,14 @@ pub fn type_name<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, namespace: &str, name: &
 
 /// A name for a new variable or field that nothing in the file uses.
 pub fn fresh_name<'a>(node: Node<'a>, wanted: &str) -> String {
+    fresh_name_after(node, wanted, 0)
+}
+
+/// The same when other fixes of this pass already claim the first `claimed` names.
+pub fn fresh_name_after<'a>(node: Node<'a>, wanted: &str, claimed: usize) -> String {
     let taken = |name: &str| node.file().root().walk().any(|n| n.is(Kind::Identifier) && n.text() == name);
-    if !taken(wanted) {
-        return wanted.to_string();
-    }
-    (1..).map(|i| format!("{wanted}{i}")).find(|n| !taken(n)).unwrap_or_default()
+    let numbered = (1..).map(|i| format!("{wanted}{i}"));
+    std::iter::once(wanted.to_string()).chain(numbered).filter(|n| !taken(n)).nth(claimed).unwrap_or_default()
 }
 
 /// Reading it again gives the same value without doing anything else.

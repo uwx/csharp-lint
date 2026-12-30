@@ -2916,13 +2916,13 @@ fn duplicate_predefined<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     }
 }
 
-fn assembly_used_in_source<'a>(ctx: &Ctx<'a, '_>, a: &Assembly) -> bool {
-    let Some(types) = a.types.get() else { return false };
-    let names: Vec<&str> = types.iter().filter(|t| t.access == Access::Public && t.container.is_none()).map(|t| t.name).collect();
-    if names.is_empty() {
-        return false;
-    }
-    ctx.project.files.iter().any(|f| f.text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| names.contains(&w)))
+/// Every identifier-like word in the sources of the project.
+fn source_words<'a>(ctx: &Ctx<'a, '_>) -> FxHashSet<&'a str> {
+    ctx.project.files.iter().flat_map(|f| f.text.split(|c: char| !c.is_alphanumeric() && c != '_')).collect()
+}
+
+fn assembly_used_in_source(words: &FxHashSet<&str>, a: &Assembly) -> bool {
+    a.types.get().is_some_and(|types| types.iter().any(|t| t.access == Access::Public && t.container.is_none() && words.contains(t.name)))
 }
 
 fn sha1(data: &[u8]) -> [u8; 20] {
@@ -2987,10 +2987,11 @@ fn unified_references<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     }
     let info = &ctx.project.info;
     let definitions: Vec<&'a Assembly<'a>> = info.references.iter().filter_map(|p| ctx.project.world.assembly_at(p)).collect();
+    let words = source_words(ctx);
     let mut reported: Vec<(&'static str, String, String)> = Vec::new();
     for path in &info.references {
         let Some(dependent) = ctx.project.world.assembly_at(path) else { continue };
-        if !assembly_used_in_source(ctx, dependent) {
+        if !assembly_used_in_source(&words, dependent) {
             continue;
         }
         for reference in dependent.references() {
@@ -3026,13 +3027,17 @@ fn indirect_embedded<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let info = &ctx.project.info;
+    if info.embed_interop_references.is_empty() {
+        return;
+    }
+    let words = source_words(ctx);
     let linked: Vec<&'a Assembly<'a>> = info
         .references
         .iter()
         .filter(|p| info.embed_interop_references.contains(*p))
         .filter_map(|p| ctx.project.world.assembly_at(p))
         .filter(|a| a.attributes().iter().any(|x| x.is("ImportedFromTypeLibAttribute") || x.is("PrimaryInteropAssemblyAttribute")))
-        .filter(|a| assembly_used_in_source(ctx, a))
+        .filter(|a| assembly_used_in_source(&words, a))
         .collect();
     if linked.is_empty() {
         return;
@@ -3042,7 +3047,7 @@ fn indirect_embedded<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
             continue;
         }
         let Some(other) = ctx.project.world.assembly_at(path) else { continue };
-        if !assembly_used_in_source(ctx, other) {
+        if !assembly_used_in_source(&words, other) {
             continue;
         }
         for interop in &linked {

@@ -402,6 +402,11 @@ fn format_arguments<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>,
 }
 
 /// A static field holding a SearchValues instance for a constant character set.
+/// Fields that fixes of this file already add.
+fn hoisted(ctx: &Ctx<'_, '_>) -> usize {
+    ctx.fixes("CA1861") + ctx.fixes("CA1870")
+}
+
 fn hoist_search_values<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, source: &str) -> Vec<Edit> {
     if ctx.project.find_type("System.Buffers", "SearchValues", 1).is_none() {
         return vec![];
@@ -414,7 +419,7 @@ fn hoist_search_values<'a>(ctx: &Ctx<'a, '_>, at: Node<'a>, source: &str) -> Vec
     let nl = ctx.file.newline();
     let indent = ctx.file.indent_at(holder.start());
     let step = if indent.starts_with('\t') { "\t" } else { "    " };
-    let name = cslint_rules_base::edits::fresh_name(at, "values");
+    let name = cslint_rules_base::edits::fresh_name_after(at, "values", hoisted(ctx));
     let field =
         format!("{indent}{step}private static readonly System.Buffers.SearchValues<char> {name} = System.Buffers.SearchValues.Create({source});{nl}{nl}");
     let line = ctx.file.line_range(close.line());
@@ -442,7 +447,7 @@ fn hoist_array<'a>(ctx: &Ctx<'a, '_>, array: Node<'a>) -> Vec<Edit> {
     let nl = ctx.file.newline();
     let indent = ctx.file.indent_at(holder.start());
     let step = if indent.starts_with('\t') { "\t" } else { "    " };
-    let name = cslint_rules_base::edits::fresh_name(array, "values");
+    let name = cslint_rules_base::edits::fresh_name_after(array, "values", hoisted(ctx));
     let field = format!("{indent}{step}private static readonly {} {name} = {};{nl}{nl}", ty.text(), array.text());
     let line = ctx.file.line_range(close.line());
     let at = if ctx.file.slice(line.clone()).trim_start().starts_with('}') { line.start } else { close.start() };

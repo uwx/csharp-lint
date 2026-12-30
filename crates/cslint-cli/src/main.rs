@@ -6,9 +6,12 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use cslint_core::lint::config::Config;
 use cslint_core::lint::{Bump, Diagnostic, REGISTRY, Safety, Session, Severity, fix, run_session, run_session_filtered};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[derive(Parser)]
 #[command(name = "csharp-lint", version, about = "Lint and fix C# with Roslyn and ReSharper rules")]
@@ -157,6 +160,11 @@ fn init() -> Result<i32> {
     Ok(0)
 }
 
+/// Ends the process while the arena is alive; freeing millions of symbols first would take seconds.
+fn exit(code: i32) -> ! {
+    std::process::exit(code)
+}
+
 fn lint(args: &LintArgs) -> Result<i32> {
     let paths = if args.paths.is_empty() { vec![PathBuf::from(".")] } else { args.paths.clone() };
     let mut config = match &args.config {
@@ -193,47 +201,40 @@ fn lint(args: &LintArgs) -> Result<i32> {
     found.retain(|d| d.severity >= minimum);
     if args.fix || args.fix_suggestions || args.diff {
         let mut total = 0;
-        let mut seen_outer: HashSet<u64> = HashSet::new();
+        let mut fixer = Fixer::default();
         for _ in 0..50 {
-            if !seen_outer.insert(fix_progress(&found, max)) {
-                break;
-            }
-            let (count, changed) = apply(&found, max, args.diff)?;
+            let (count, mut changed) = fixer.apply(&found, max, args.diff)?;
             total += count;
             if count == 0 || args.diff {
                 break;
             }
             // Fix cascades inside the changed files first; only then re-lint the whole
-            // solution for cross-file effects. Stop when the same fixable state repeats.
+            // solution for cross-file effects.
             drop(found);
-            let mut changed = changed;
-            let mut seen_local: HashSet<u64> = HashSet::new();
             for _ in 0..200 {
                 session.reload(&changed)?;
-                let only: HashSet<PathBuf> = changed.iter().cloned().collect();
+                let only: HashSet<PathBuf> = changed.into_iter().collect();
                 let mut next = run_session_filtered(&session, &config, &only);
                 next.retain(|d| d.severity >= minimum);
-                if !seen_local.insert(fix_progress(&next, max)) {
-                    drop(next);
-                    break;
-                }
-                let (local_count, next_changed) = apply(&next, max, false)?;
-                drop(next);
-                total += local_count;
-                if local_count == 0 {
-                    break;
-                }
-                if !seen_local.insert(files_progress(&next_changed, local_count)) {
-                    break;
-                }
+                let (count, next_changed) = fixer.apply(&next, max, false)?;
+                total += count;
                 changed = next_changed;
+                if count == 0 {
+                    break;
+                }
+            }
+            if !changed.is_empty() {
+                session.reload(&changed)?;
             }
             found = run_session(&session, &config);
             found.retain(|d| d.severity >= minimum);
         }
+        for path in &fixer.settled {
+            eprintln!("warning: some fixes in {} undo each other; stopped fixing it", path.display());
+        }
         eprintln!("{total} fix(es) {}", if args.diff { "available" } else { "applied" });
         if args.diff {
-            return Ok(i32::from(total > 0));
+            exit(i32::from(total > 0));
         }
     }
     let report = output::render(&found, args.format)?;
@@ -243,59 +244,55 @@ fn lint(args: &LintArgs) -> Result<i32> {
     }
     let errors = found.iter().filter(|d| d.severity == Severity::Error).count();
     let warnings = found.iter().filter(|d| d.severity == Severity::Warning).count();
-    Ok(i32::from(errors > 0 || args.max_warnings.is_some_and(|m| warnings > m)))
+    exit(i32::from(errors > 0 || args.max_warnings.is_some_and(|m| warnings > m)))
 }
 
-fn fix_progress(found: &[Diagnostic], max: Safety) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut paths: Vec<&Path> = Vec::new();
-    let mut count = 0usize;
-    for d in found.iter().filter(|d| d.fix.as_ref().is_some_and(|f| f.safety <= max)) {
-        paths.push(d.file.path.as_path());
-        count += 1;
-    }
-    paths.sort();
-    paths.dedup();
-    for p in paths {
-        p.hash(&mut hasher);
-    }
-    count.hash(&mut hasher);
-    hasher.finish()
+/// Writes fixes, and stops with a file whose fixes lead back to a text it already had.
+#[derive(Default)]
+struct Fixer {
+    seen: HashMap<PathBuf, HashSet<u64>>,
+    settled: BTreeSet<PathBuf>,
 }
 
-fn files_progress(paths: &[PathBuf], count: usize) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut sorted: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-    sorted.sort();
-    sorted.dedup();
-    for p in sorted {
-        p.hash(&mut hasher);
-    }
-    count.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn apply(found: &[Diagnostic], max: Safety, diff: bool) -> Result<(usize, Vec<PathBuf>)> {
-    let mut by_file: BTreeMap<&Path, Vec<&Diagnostic>> = BTreeMap::new();
-    for d in found.iter().filter(|d| d.fix.is_some()) {
-        by_file.entry(&d.file.path).or_default().push(d);
-    }
-    let mut total = 0;
-    let mut changed = Vec::new();
-    for (path, diagnostics) in by_file {
-        let before = &diagnostics[0].file.text;
-        let (after, count) = fix::apply(before, &diagnostics, max);
-        if count == 0 {
-            continue;
+impl Fixer {
+    fn is_new(&mut self, path: &Path, before: &str, after: &str) -> bool {
+        let hash = |text: &str| {
+            let mut hasher = std::hash::DefaultHasher::new();
+            text.hash(&mut hasher);
+            hasher.finish()
+        };
+        let seen = self.seen.entry(path.to_path_buf()).or_default();
+        seen.insert(hash(before));
+        let new = seen.insert(hash(after));
+        if !new {
+            self.settled.insert(path.to_path_buf());
         }
-        total += count;
-        changed.push(path.to_path_buf());
-        if diff {
-            let name = path.display().to_string();
-            print!("{}", similar::TextDiff::from_lines(before.as_str(), after.as_str()).unified_diff().header(&name, &name));
-        } else {
-            std::fs::write(path, after).with_context(|| format!("writing {}", path.display()))?;
-        }
+        new
     }
-    Ok((total, changed))
+
+    /// Returns the number of fixes and the files they changed.
+    fn apply(&mut self, found: &[Diagnostic], max: Safety, diff: bool) -> Result<(usize, Vec<PathBuf>)> {
+        let mut by_file: BTreeMap<&Path, Vec<&Diagnostic>> = BTreeMap::new();
+        for d in found.iter().filter(|d| d.fix.is_some() && !self.settled.contains(&d.file.path)) {
+            by_file.entry(&d.file.path).or_default().push(d);
+        }
+        let mut total = 0;
+        let mut changed = Vec::new();
+        for (path, diagnostics) in by_file {
+            let before = &diagnostics[0].file.text;
+            let (after, count) = fix::apply(before, &diagnostics, max);
+            if count == 0 || !self.is_new(path, before, &after) {
+                continue;
+            }
+            total += count;
+            changed.push(path.to_path_buf());
+            if diff {
+                let name = path.display().to_string();
+                print!("{}", similar::TextDiff::from_lines(before.as_str(), after.as_str()).unified_diff().header(&name, &name));
+            } else {
+                std::fs::write(path, after).with_context(|| format!("writing {}", path.display()))?;
+            }
+        }
+        Ok((total, changed))
+    }
 }

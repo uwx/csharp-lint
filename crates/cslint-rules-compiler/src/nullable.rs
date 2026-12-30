@@ -260,7 +260,9 @@ impl<'a, 'm> Flow<'a, 'm> {
     }
 
     fn dereference(&mut self, receiver: Node<'a>, value: Maybe, state: &mut State<'a>) {
-        if value {
+        // A struct is never null, whatever its members are called.
+        let ty = self.model.ty(receiver);
+        if value && !(ty.is_value_type() && ty.nullable_underlying().is_none()) {
             self.report("CS8602", receiver, state);
             self.learn_not_null(receiver, state);
         }

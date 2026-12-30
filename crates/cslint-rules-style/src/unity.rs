@@ -164,9 +164,8 @@ fn project_tags<'a>(ctx: &Ctx<'a, '_>) -> Option<Vec<String>> {
 }
 
 fn unknown_tag<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
-    let Some(tags) = project_tags(ctx) else { return };
     let check = |ctx: &mut Ctx<'a, '_>, at: Node<'a>, text: &str| {
-        if !tags.iter().any(|t| t == text) {
+        if project_tags(ctx).is_some_and(|tags| !tags.iter().any(|t| t == text)) {
             ctx.report("Unity.UnknownTag", at, format!("No tag `{text}` is defined in Tags & Layers"));
         }
     };
@@ -241,13 +240,12 @@ fn project_layers<'a>(ctx: &Ctx<'a, '_>) -> Option<Vec<String>> {
 }
 
 fn unknown_layer<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
-    let Some(layers) = project_layers(ctx) else { return };
     let Some(m) = ctx.model.call(node) else { return };
     if !(m.container.is_named("UnityEngine", "LayerMask") && m.name == "NameToLayer") {
         return;
     }
     let Some((e, text)) = literal(ctx, node) else { return };
-    if !layers.iter().any(|l| l == text) {
+    if project_layers(ctx).is_some_and(|layers| !layers.iter().any(|l| l == text)) {
         ctx.report("Unity.UnknownLayer", e, format!("No layer `{text}` is defined in Tags & Layers"));
     }
 }
@@ -280,14 +278,13 @@ fn project_axes<'a>(ctx: &Ctx<'a, '_>) -> Option<Vec<String>> {
 }
 
 fn unknown_input_axis<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
-    let Some(axes) = project_axes(ctx) else { return };
     let Some(m) = ctx.model.call(node) else { return };
     let api = m.container.is_named("UnityEngine", "Input") && matches!(m.name, "GetAxis" | "GetAxisRaw" | "GetButton" | "GetButtonDown" | "GetButtonUp");
     if !api {
         return;
     }
     let Some((e, text)) = literal(ctx, node) else { return };
-    if !axes.iter().any(|a| a == text) {
+    if project_axes(ctx).is_some_and(|axes| !axes.iter().any(|a| a == text)) {
         ctx.report("Unity.UnknownInputAxes", e, format!("No input axis `{text}` is defined in the Input Manager"));
     }
 }

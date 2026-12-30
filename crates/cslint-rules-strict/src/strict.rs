@@ -1185,6 +1185,15 @@ fn partial_method<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if !node.has_modifier("partial") {
         return;
     }
+    // Only a private `void` method without attributes may lack an implementation.
+    let classic = || {
+        ctx.model.member_at(node).is_some_and(|m| m.ty.is_void())
+            && node.find_all(Kind::AttributeList).next().is_none()
+            && !node.modifiers().any(|m| matches!(m.text(), "public" | "private" | "protected" | "internal" | "extern"))
+    };
+    if node.body().is_none() && !classic() {
+        return;
+    }
     let Some(sig) = method_sig(node) else { return };
     let others: Vec<Node<'a>> = type_members(ctx, node)
         .into_iter()
@@ -1192,10 +1201,7 @@ fn partial_method<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         .collect();
     if node.body().is_none() {
         let implemented = others.iter().any(|n| n.body().is_some());
-        let classic = ctx.model.member_at(node).is_some_and(|m| m.ty.is_void())
-            && node.find_all(Kind::AttributeList).next().is_none()
-            && !node.modifiers().any(|m| matches!(m.text(), "public" | "private" | "protected" | "internal" | "extern"));
-        if !implemented && classic {
+        if !implemented {
             if let Some(partial) = node.modifiers().find(|m| m.text() == "partial") {
                 let m = ctx.model.member_at(node);
                 let used = m.is_some_and(|m| ctx.model.nodes().any(|(n, i)| i.sym.member() == Some(m) && !node.contains(n)));
@@ -2589,7 +2595,8 @@ fn impure_readonly_call<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(callee) = node.expr().filter(|e| e.is(Kind::MemberAccessExpression)) else { return };
     let Some(receiver) = callee.expr() else { return };
     let Some(def) = readonly_struct_receiver(ctx, receiver) else { return };
-    if m.container != def || !matches!(def.origin, Origin::Source) || m.flags.has(Flags::READONLY) {
+    // Nothing in a `readonly struct` changes it.
+    if m.container != def || !matches!(def.origin, Origin::Source) || (m.flags | def.flags).has(Flags::READONLY) {
         return;
     }
     if let Some(name) = callee.name() {
@@ -3135,9 +3142,8 @@ fn field_compiler_warnings<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     };
     let edits = if id == "UnusedField.Compiler" {
         cslint_rules_base::edits::without_field(ctx, node)
-    } else if id == "UnassignedField.Compiler" && !m.flags.has(Flags::FIXED) && cslint_rules_base::edits::can_initialize(m) {
-        vec![insert(node.end(), " = default")]
     } else {
+        // `= default` would only state the obvious; `RedundantDefaultMemberInitializer` removes it.
         vec![]
     };
     ctx.report_fix(id, name, msg, Safety::Safe, edits);
@@ -3388,9 +3394,12 @@ fn class_cannot_be_instantiated<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     if let Some(name) = node.name() {
+        // A class that creates itself, like a singleton, hides its constructor on purpose.
+        let creates = |n: Node<'a>| n.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]) && ctx.model.ty(n).def() == Some(t);
+        let closed = node.walk().any(creates);
         let edits = ctors
             .iter()
-            .find(|m| m.params.is_empty())
+            .find(|m| m.params.is_empty() && !closed)
             .and_then(|m| m.decl)
             .filter(|d| std::ptr::eq(d.file(), ctx.file))
             .map(|ctor| {
@@ -4179,9 +4188,6 @@ fn copy_anonymous_with<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
 }
 
 fn field_to_lock<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
-    if !ctx.project.has_type("System.Threading.Lock") {
-        return;
-    }
     let Some(field) = field_of(node) else { return };
     let Some(m) = ctx.model.member_at(node) else { return };
     if m.kind != MemberKind::Field || m.access != Access::Private || !m.ty.is(Special::Object) {
@@ -4190,7 +4196,7 @@ fn field_to_lock<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(var_decl) = node.parent().filter(|p| p.is(Kind::VariableDeclaration)) else { return };
     let Some(ty_node) = var_decl.ty() else { return };
     let created = node.child(Field::Value).is_some_and(|v| v.is_any(&[Kind::ObjectCreationExpression, Kind::ImplicitObjectCreationExpression]));
-    if !created {
+    if !created || !ctx.project.has_type("System.Threading.Lock") {
         return;
     }
     let mut locked = 0usize;
@@ -7228,6 +7234,10 @@ fn invoke_extension_member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let target = if simple { receiver.text().to_string() } else { format!("({})", receiver.unparen().text()) };
     let rest: Vec<&str> = args[1..].iter().map(|a| a.text()).collect();
     edits.push(Edit { range: node.range(), text: format!("{target}.{}({})", name.text(), rest.join(", ")) });
+    // There, the shorter call would bind to `MemoryExtensions`.
+    if ty.strip_nullable().element().is_some() && ctx.in_expression_tree(node) {
+        edits.clear();
+    }
     ctx.report_fix("InvokeAsExtensionMember", name, "Invoke this extension method in extension-member syntax", Safety::Safe, edits);
 }
 

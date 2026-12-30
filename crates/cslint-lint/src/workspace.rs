@@ -24,6 +24,22 @@ pub struct Workspace<'a> {
     pub problems: Vec<String>,
 }
 
+/// Declares projects level by level; those of one level do not depend on each other.
+fn declare_levels<'a, K: Eq + std::hash::Hash + Send + Sync, T: Send>(
+    mut pending: Vec<(usize, K, T)>,
+    declared: &mut FxHashMap<K, &'a Project<'a>>,
+    build: impl Fn(T, &FxHashMap<K, &'a Project<'a>>) -> Result<&'a Project<'a>> + Sync,
+) -> Result<()> {
+    pending.sort_by_key(|(level, ..)| *level);
+    let mut pending = pending.into_iter().peekable();
+    while let Some(level) = pending.peek().map(|(level, ..)| *level) {
+        let batch: Vec<_> = std::iter::from_fn(|| pending.next_if(|(l, ..)| *l == level)).collect();
+        let done = batch.into_par_iter().map(|(_, key, item)| Ok((key, build(item, declared)?))).collect::<Result<Vec<_>>>()?;
+        declared.extend(done);
+    }
+    Ok(())
+}
+
 fn absolute(path: &Path) -> Result<PathBuf> {
     match path.canonicalize() {
         Ok(p) => Ok(project::clean_path(p)),
@@ -99,7 +115,7 @@ impl<'a> Workspace<'a> {
         while !pending.is_empty() {
             pending.sort();
             pending.dedup();
-            let loaded: Vec<_> = pending.iter().map(|p| (p.clone(), project::load(p, framework))).collect();
+            let loaded: Vec<_> = pending.par_iter().map(|p| (p.clone(), project::load(p, framework))).collect();
             pending.clear();
             for (path, info) in loaded {
                 match info {
@@ -142,10 +158,16 @@ impl<'a> Workspace<'a> {
         let world = World::load(arena, &all);
 
         let mut parsed: FxHashMap<PathBuf, Vec<&'a SourceFile>> = infos.par_iter().map(|(path, info)| (path.clone(), parse(arena, info))).collect();
+        let mut levels: FxHashMap<PathBuf, usize> = FxHashMap::default();
+        let mut pending = Vec::new();
+        for path in &order {
+            let Some(info) = infos.remove(path) else { continue };
+            let level = info.project_references.iter().filter_map(|p| levels.get(p)).max().map_or(0, |l| l + 1);
+            levels.insert(path.clone(), level);
+            pending.push((level, path.clone(), (info, parsed.remove(path).unwrap_or_default())));
+        }
         let mut declared: FxHashMap<PathBuf, &'a Project<'a>> = FxHashMap::default();
-        let mut projects = Vec::new();
-        for path in order {
-            let Some(info) = infos.remove(&path) else { continue };
+        declare_levels(pending, &mut declared, |(info, files), declared| {
             let mut dependencies: Vec<&'a Project<'a>> = Vec::new();
             for direct in info.project_references.iter().filter_map(|p| declared.get(p)) {
                 for p in direct.projects.iter().copied().chain([*direct]) {
@@ -154,10 +176,9 @@ impl<'a> Workspace<'a> {
                     }
                 }
             }
-            let project = declare::declare(info, parsed.remove(&path).unwrap_or_default(), dependencies, world);
-            declared.insert(path, project);
-            projects.push(project);
-        }
+            Ok(declare::declare(info, files, dependencies, world))
+        })?;
+        let mut projects: Vec<&'a Project<'a>> = order.iter().filter_map(|p| declared.get(p).copied()).collect();
         if let Some(info) = ad_hoc {
             let files = parse(arena, &info);
             projects.push(declare::declare(info, files, Vec::new(), world));
@@ -169,7 +190,7 @@ impl<'a> Workspace<'a> {
             }
         }
         let shared: FxHashSet<PathBuf> = counts.into_iter().filter(|(_, n)| *n > 1).map(|(p, _)| p).collect();
-        for p in &projects {
+        for p in projects.iter().filter(|p| p.shared.get().is_none()) {
             let _ = p.shared.set(shared.clone());
         }
         Ok(Workspace { arena, projects, roots: root_set, dependents, filter, problems })
@@ -200,17 +221,18 @@ impl<'a> Workspace<'a> {
                 affected.insert(ptr(p));
             }
         }
+        let mut levels: FxHashMap<usize, usize> = FxHashMap::default();
+        let mut pending = Vec::new();
+        for p in self.projects.iter().filter(|p| affected.contains(&ptr(p))) {
+            let level = p.projects.iter().filter_map(|d| levels.get(&ptr(d))).max().map_or(0, |l| l + 1);
+            levels.insert(ptr(p), level);
+            pending.push((level, ptr(p), *p));
+        }
         let mut mapped: FxHashMap<usize, &'a Project<'a>> = FxHashMap::default();
-        let mut projects = Vec::with_capacity(self.projects.len());
-        for p in &self.projects {
-            if !affected.contains(&ptr(p)) {
-                mapped.insert(ptr(p), *p);
-                projects.push(*p);
-                continue;
-            }
+        declare_levels(pending, &mut mapped, |p, mapped| {
             let files = p
                 .files
-                .iter()
+                .par_iter()
                 .map(|f| -> Result<&'a SourceFile> {
                     if !changed.contains(f.path.as_path()) {
                         return Ok(*f);
@@ -220,10 +242,9 @@ impl<'a> Workspace<'a> {
                 })
                 .collect::<Result<Vec<_>>>()?;
             let dependencies = p.projects.iter().map(|d| *mapped.get(&ptr(d)).unwrap_or(d)).collect();
-            let project = declare::declare(p.info.clone(), files, dependencies, p.world);
-            mapped.insert(ptr(p), project);
-            projects.push(project);
-        }
+            Ok(declare::declare(p.info.clone(), files, dependencies, p.world))
+        })?;
+        let projects: Vec<&'a Project<'a>> = self.projects.iter().map(|p| *mapped.get(&ptr(p)).unwrap_or(p)).collect();
         let mut counts: FxHashMap<PathBuf, usize> = FxHashMap::default();
         for p in &projects {
             for f in &p.files {
@@ -231,7 +252,7 @@ impl<'a> Workspace<'a> {
             }
         }
         let shared: FxHashSet<PathBuf> = counts.into_iter().filter(|(_, n)| *n > 1).map(|(p, _)| p).collect();
-        for p in &projects {
+        for p in projects.iter().filter(|p| p.shared.get().is_none()) {
             let _ = p.shared.set(shared.clone());
         }
         Ok(Workspace {

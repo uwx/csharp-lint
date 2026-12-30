@@ -634,7 +634,13 @@ fn field_modifiers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let start = field.find(Kind::VariableDeclaration).map_or(field.start(), Node::start);
-    let edits = if single && !used_elsewhere(ctx, m) { vec![insert(start, "readonly ")] } else { vec![] };
+    // `this = …` changes the fields of a struct, `readonly` or not; IDE0064 wants those writable.
+    let replaced = m.container.is_struct()
+        && ctx.model.nodes().any(|(n, _)| {
+            let assigns = n.parent().is_some_and(|p| p.is(Kind::AssignmentExpression) && p.left() == Some(n));
+            n.is(Kind::This) && assigns && ctx.model.enclosing_type(n) == Some(m.container) && n.ancestor(Kind::ConstructorDeclaration).is_none()
+        });
+    let edits = if single && !replaced && !used_elsewhere(ctx, m) { vec![insert(start, "readonly ")] } else { vec![] };
     let message = format!("`{}` is only assigned during construction", m.name);
     if m.access == Access::Private {
         ctx.report_fix("IDE0044", name, message.clone(), Safety::Safe, edits.clone());
