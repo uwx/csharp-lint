@@ -3,32 +3,32 @@
 use super::metadata;
 use super::symbol::*;
 use super::ty::{Ann, Ty, TyData, TyKind, alloc_slice};
+use crate::arena::Bump;
 use crate::project::{Nullable, ProjectInfo};
 use crate::syntax::{DirectiveKind, Field, Kind, Node, SourceFile};
-use bumpalo::Bump;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
-use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 type TypeKey<'a> = (&'a str, &'a str, usize);
 
 /// All assemblies of one analysis, sharing type identity.
 pub struct World<'a> {
-    pub arena: &'a Bump,
+    pub arena: &'a Bump<'a>,
     assemblies: OnceLock<FxHashMap<String, &'a Assembly<'a>>>,
     types: OnceLock<FxHashMap<TypeKey<'a>, Vec<TypeRef<'a>>>>,
     specials: OnceLock<FxHashMap<Special, Ty<'a>>>,
     /// Every file that was read, also where another version of the assembly was chosen.
     files: OnceLock<FxHashMap<PathBuf, &'a Assembly<'a>>>,
-    tys: RefCell<FxHashMap<u64, Vec<Ty<'a>>>>,
+    tys: [Mutex<FxHashMap<u64, Vec<Ty<'a>>>>; 64],
 }
 
 impl<'a> World<'a> {
     /// Loads metadata references (deduplicated by simple name, highest version wins).
-    pub fn load(arena: &'a Bump, paths: &[PathBuf]) -> &'a World<'a> {
+    pub fn load(arena: &'a Bump<'a>, paths: &[PathBuf]) -> &'a World<'a> {
         let mut key = paths.to_vec();
         key.sort();
         key.dedup();
@@ -38,9 +38,9 @@ impl<'a> World<'a> {
             types: OnceLock::new(),
             specials: OnceLock::new(),
             files: OnceLock::new(),
-            tys: RefCell::new(FxHashMap::default()),
+            tys: std::array::from_fn(|_| Mutex::new(FxHashMap::default())),
         });
-        let files: FxHashMap<PathBuf, &'a Assembly<'a>> = paths.iter().filter_map(|p| Some((p.clone(), metadata::load(arena, p, world).ok()?))).collect();
+        let files: FxHashMap<PathBuf, &'a Assembly<'a>> = paths.par_iter().filter_map(|p| Some((p.clone(), metadata::load(arena, p, world).ok()?))).collect();
         let mut by_name: FxHashMap<String, &'a Assembly<'a>> = FxHashMap::default();
         for assembly in paths.iter().filter_map(|p| files.get(p).copied()) {
             let entry = by_name.entry(assembly.name.to_ascii_lowercase()).or_insert(assembly);
@@ -49,12 +49,12 @@ impl<'a> World<'a> {
             }
         }
         let assemblies: Vec<&'a Assembly<'a>> = by_name.values().copied().collect();
-        for a in &assemblies {
+        assemblies.par_iter().for_each(|a| {
             if let Some(m) = &a.module {
                 m.declare(a, world);
                 let _ = a.friends.set(m.friends());
             }
-        }
+        });
         let mut types: FxHashMap<TypeKey<'a>, Vec<TypeRef<'a>>> = FxHashMap::default();
         let mut specials = FxHashMap::default();
         for assembly in &assemblies {
@@ -82,14 +82,15 @@ impl<'a> World<'a> {
         kind.hash(&mut hasher);
         ann.hash(&mut hasher);
         let hash = hasher.finish();
-        if let Some(list) = self.tys.borrow().get(&hash) {
+        let shard = &self.tys[(hash >> 32) as usize % 64];
+        if let Some(list) = shard.lock().unwrap_or_else(|e| e.into_inner()).get(&hash) {
             if let Some(&t) = list.iter().find(|t| t.ann == ann && t.kind == kind) {
                 return t;
             }
         }
         let data = self.arena.alloc(TyData { kind, ann, bare: OnceLock::new() });
         let ty = Ty::from_data(data);
-        self.tys.borrow_mut().entry(hash).or_default().push(ty);
+        shard.lock().unwrap_or_else(|e| e.into_inner()).entry(hash).or_default().push(ty);
         ty
     }
 
@@ -100,7 +101,8 @@ impl<'a> World<'a> {
         args.hash(&mut hasher);
         ann.hash(&mut hasher);
         let hash = hasher.finish();
-        if let Some(list) = self.tys.borrow().get(&hash) {
+        let shard = &self.tys[(hash >> 32) as usize % 64];
+        if let Some(list) = shard.lock().unwrap_or_else(|e| e.into_inner()).get(&hash) {
             if let Some(&t) = list
                 .iter()
                 .find(|t| t.ann == ann && matches!(t.kind, TyKind::Named(d, a) if d == def && a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x == y)))
@@ -246,7 +248,7 @@ pub struct NamespaceScope<'a> {
 }
 
 pub struct Project<'a> {
-    pub arena: &'a Bump,
+    pub arena: &'a Bump<'a>,
     pub info: ProjectInfo,
     pub world: &'a World<'a>,
     pub assembly: &'a Assembly<'a>,
@@ -422,9 +424,9 @@ impl<'a> Project<'a> {
     }
 
     /// Collects namespace declarations of a file; using targets are resolved later.
-    pub(super) fn collect_scopes(arena: &'a Bump, file: &'a SourceFile) -> Vec<NamespaceScope<'a>> {
+    pub(super) fn collect_scopes(arena: &'a Bump<'a>, file: &'a SourceFile) -> Vec<NamespaceScope<'a>> {
         let mut scopes = vec![NamespaceScope { node: file.root(), name: "", usings: OnceLock::new(), parent: None }];
-        fn visit<'a>(arena: &'a Bump, node: Node<'a>, parent: usize, scopes: &mut Vec<NamespaceScope<'a>>) {
+        fn visit<'a>(arena: &'a Bump<'a>, node: Node<'a>, parent: usize, scopes: &mut Vec<NamespaceScope<'a>>) {
             for child in node.named() {
                 if !matches!(child.kind(), Kind::NamespaceDeclaration | Kind::FileScopedNamespaceDeclaration) {
                     continue;
@@ -444,7 +446,7 @@ impl<'a> Project<'a> {
     pub(super) fn resolve_usings(&'a self) {
         let parse_global = |text: &String| -> Using {
             let (alias, target) = match text.split_once('=') {
-                Some((a, t)) => (Some(&*self.arena.alloc_str(a.trim())), t.trim()),
+                Some((a, t)) => (Some(self.arena.alloc_str(a.trim())), t.trim()),
                 None => (None, text.as_str()),
             };
             let (is_static, target) = target.strip_prefix("static ").map_or((false, target), |t| (true, t));

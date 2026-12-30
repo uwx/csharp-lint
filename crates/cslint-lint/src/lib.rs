@@ -1,9 +1,9 @@
 //! Rule registry, diagnostics, suppression and fixes: the public lint API.
-pub use bumpalo::Bump;
 pub use cslint_coreclr as coreclr;
 pub use cslint_project as project;
 pub use cslint_project::dotsettings;
 pub use cslint_semantic as semantic;
+pub use cslint_semantic::arena::Bump;
 pub use cslint_syntax as syntax;
 pub mod workspace;
 
@@ -26,6 +26,7 @@ use crate::semantic::world::{Named, Project, UsingTarget, file_key};
 use crate::syntax::{Kind, Node, SourceFile};
 use crate::workspace::Workspace;
 use config::{Config, Resolved};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -414,24 +415,24 @@ pub fn run_with<'a>(workspace: &Workspace<'a>, config: &Config, checks: &[&'stat
         .observed()
         .flat_map(|p| p.files.iter().map(move |f| (p, *f)))
         .collect::<Vec<_>>()
-        .into_iter()
+        .into_par_iter()
         .map(|(p, f)| (file_key(f), bind(p, f)))
         .collect();
     let count = |selected: bool| {
         models
-            .iter()
+            .par_iter()
             .filter(|(_, m)| workspace.is_selected(m.project) == selected)
             .map(|(_, m)| usage::Usage::collect(m))
-            .fold(usage::Usage::default(), usage::Usage::merge)
+            .reduce(usage::Usage::default, usage::Usage::merge)
     };
     let (mut usage, mut foreign) = (count(true), count(false));
     usage.spread_bindings();
     foreign.spread_bindings();
     let unity = if workspace.selected().any(unity::is_unity) { unity::Index::collect(models.values()) } else { unity::Index::default() };
     let mut out: Vec<Diagnostic> = files
-        .iter()
+        .par_iter()
         .filter_map(|(p, f)| Some((p, models.get(&file_key(f))?)))
-        .flat_map(|(p, m)| lint_file(run, p, m, &usage, &foreign, &unity, config, checks))
+        .flat_map_iter(|(p, m)| lint_file(run, p, m, &usage, &foreign, &unity, config, checks))
         .collect();
     out.sort_by(|a, b| (&a.file.path, a.range.start, &a.rule.id).cmp(&(&b.file.path, b.range.start, &b.rule.id)));
     out.dedup_by(|a, b| a.file.path == b.file.path && a.range == b.range && a.rule.id == b.rule.id);

@@ -1,7 +1,7 @@
 //! Types allocated in the analysis arena.
 
 use super::symbol::{Special, TypeParamRef, TypeRef};
-use bumpalo::Bump;
+use crate::arena::{Bump, SliceAlloc};
 use std::hash::Hash;
 
 /// Nullable-reference annotation of a type use.
@@ -391,6 +391,6 @@ fn display_kind(kind: TyKind<'_>, ann: Ann) -> String {
 }
 
 /// Copies a slice into the arena; empty slices are free.
-pub fn alloc_slice<'a, T: Clone>(arena: &'a Bump, items: &[T]) -> &'a [T] {
-    if items.is_empty() { &[] } else { arena.alloc_slice_clone(items) }
+pub fn alloc_slice<'a, T: SliceAlloc<'a>>(arena: &'a Bump<'a>, items: &[T]) -> &'a [T] {
+    T::alloc_slice_in(items, arena)
 }

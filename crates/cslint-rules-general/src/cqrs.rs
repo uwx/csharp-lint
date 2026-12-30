@@ -386,11 +386,11 @@ fn build_call_map<'a>(project: &'a Project<'a>) -> CallMap {
 fn call_map(ctx: &Ctx<'_, '_>) -> Arc<CallMap> {
     let key = (ctx.run, project_key(ctx.project));
     let cache = CALL_MAPS.get_or_init(|| Mutex::new(FxHashMap::default()));
-    if let Some(map) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(map) = cache.get(&key) {
         return Arc::clone(map);
     }
     let map = Arc::new(build_call_map(ctx.project));
-    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
     cache.retain(|(run, _), _| *run == ctx.run);
     cache.insert(key, Arc::clone(&map));
     map

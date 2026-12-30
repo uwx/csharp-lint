@@ -4,9 +4,9 @@ use super::constant;
 use super::symbol::*;
 use super::ty::{Ty, alloc_slice};
 use super::world::{Env, Project, World, file_key, identifier};
+use crate::arena::Bump;
 use crate::project::ProjectInfo;
 use crate::syntax::{Field, Kind, Node, SourceFile};
-use bumpalo::Bump;
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
@@ -271,7 +271,7 @@ fn declares_extensions<'a>(decl: Node<'a>) -> bool {
     })
 }
 
-pub fn type_param<'a>(arena: &'a Bump, node: Node<'a>, ordinal: usize, of_method: bool) -> TypeParamRef<'a> {
+pub fn type_param<'a>(arena: &'a Bump<'a>, node: Node<'a>, ordinal: usize, of_method: bool) -> TypeParamRef<'a> {
     arena.alloc(TypeParam {
         name: node.name().map_or("", identifier),
         ordinal,

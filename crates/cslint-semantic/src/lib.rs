@@ -2,6 +2,7 @@
 pub use cslint_project as project;
 pub use cslint_syntax as syntax;
 
+pub mod arena;
 pub mod bind;
 pub mod constant;
 pub mod declare;

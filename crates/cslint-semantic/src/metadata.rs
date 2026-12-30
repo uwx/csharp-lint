@@ -3,8 +3,8 @@
 use super::symbol::*;
 use super::ty::{Ann, Ty, TyKind, alloc_slice};
 use super::world::World;
+use crate::arena::Bump;
 use anyhow::{Context, Result, bail};
-use bumpalo::Bump;
 use rustc_hash::FxHashMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -140,7 +140,7 @@ pub struct Module<'a> {
     strings: (usize, usize),
     blobs: (usize, usize),
     tables: Vec<TableInfo>,
-    arena: &'a Bump,
+    arena: &'a Bump<'a>,
     world: &'a World<'a>,
     /// Type symbols by TypeDef row (1-based; slot 0 unused).
     types: OnceLock<Vec<Option<TypeRef<'a>>>>,
@@ -197,7 +197,7 @@ impl<'a> Reader<'a> {
 }
 
 /// Reads an assembly from disk. Returns `None` for native images.
-pub fn load<'a>(arena: &'a Bump, path: &Path, world: &'a World<'a>) -> Result<&'a Assembly<'a>> {
+pub fn load<'a>(arena: &'a Bump<'a>, path: &Path, world: &'a World<'a>) -> Result<&'a Assembly<'a>> {
     let data: &'a [u8] = arena.alloc_slice_copy(&std::fs::read(path)?);
     let module = Module::parse(arena, world, data).with_context(|| format!("{}", path.display()))?;
     let row = 1;
@@ -272,7 +272,7 @@ impl<'a> Module<'a> {
         })
     }
 
-    fn parse(arena: &'a Bump, world: &'a World<'a>, data: &'a [u8]) -> Result<Module<'a>> {
+    fn parse(arena: &'a Bump<'a>, world: &'a World<'a>, data: &'a [u8]) -> Result<Module<'a>> {
         let pe = u32_at(data, 0x3c) as usize;
         if data.get(pe..pe + 4) != Some(b"PE\0\0") {
             bail!("not a PE file");

@@ -22,7 +22,7 @@ fn selected(text: &str) -> Vec<usize> {
     names.split_whitespace().map(|n| REGISTRY.index(n).unwrap_or_else(|| panic!("unknown rule {n}"))).collect()
 }
 
-fn lint<'a>(arena: &'a cslint_core::lint::Bump, path: &Path, rules: &[usize]) -> Vec<Diagnostic<'a>> {
+fn lint<'a>(arena: &'a cslint_core::lint::Bump<'a>, path: &Path, rules: &[usize]) -> Vec<Diagnostic<'a>> {
     let mut config = Config::default();
     config.command_line = (0..REGISTRY.rules.len()).map(|i| (i, Severity::Off)).collect();
     config.command_line.extend(rules.iter().map(|i| (*i, Severity::Warning)));

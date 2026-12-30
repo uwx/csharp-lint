@@ -5,7 +5,8 @@ use crate::semantic::declare;
 use crate::semantic::world::{Project, World};
 use crate::syntax::SourceFile;
 use anyhow::{Result, bail};
-use bumpalo::Bump;
+use cslint_semantic::arena::Bump;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 
@@ -46,7 +47,7 @@ fn owning_project(file: &Path) -> Option<PathBuf> {
 }
 
 impl<'a> Workspace<'a> {
-    pub fn load(arena: &'a Bump, inputs: &[PathBuf], framework: Option<&str>) -> Result<Workspace<'a>> {
+    pub fn load(arena: &'a Bump<'a>, inputs: &[PathBuf], framework: Option<&str>) -> Result<Workspace<'a>> {
         let mut roots: Vec<PathBuf> = Vec::new();
         let mut loose: Vec<PathBuf> = Vec::new();
         let mut filter = Vec::new();
@@ -139,7 +140,7 @@ impl<'a> Workspace<'a> {
         all.dedup();
         let world = World::load(arena, &all);
 
-        let mut parsed: FxHashMap<PathBuf, Vec<&'a SourceFile>> = infos.iter().map(|(path, info)| (path.clone(), parse(arena, info))).collect();
+        let mut parsed: FxHashMap<PathBuf, Vec<&'a SourceFile>> = infos.par_iter().map(|(path, info)| (path.clone(), parse(arena, info))).collect();
         let mut declared: FxHashMap<PathBuf, &'a Project<'a>> = FxHashMap::default();
         let mut projects = Vec::new();
         for path in order {
@@ -225,8 +226,8 @@ fn visit(path: &PathBuf, infos: &FxHashMap<PathBuf, ProjectInfo>, visited: &mut 
     }
 }
 
-fn parse<'a>(arena: &'a Bump, info: &ProjectInfo) -> Vec<&'a SourceFile> {
-    info.sources.iter().filter_map(|p| Some(&*arena.alloc(SourceFile::parse(p.clone(), std::fs::read_to_string(p).ok()?, &info.defines)))).collect()
+fn parse<'a>(arena: &'a Bump<'a>, info: &ProjectInfo) -> Vec<&'a SourceFile> {
+    info.sources.iter().filter_map(|p| Some(arena.alloc(SourceFile::parse(p.clone(), std::fs::read_to_string(p).ok()?, &info.defines)))).collect()
 }
 
 fn walk(dir: &Path, wanted: &str) -> Vec<PathBuf> {

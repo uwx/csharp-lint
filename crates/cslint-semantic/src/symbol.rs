@@ -4,8 +4,8 @@
 use super::metadata::Module;
 use super::ty::{Ann, Ty, TyKind};
 use super::world::Project;
+use crate::arena::Bump;
 use crate::syntax::Node;
-use bumpalo::Bump;
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::OnceLock;
@@ -273,7 +273,7 @@ pub struct AssemblyReference {
 
 /// An assembly: a referenced module or a source project.
 pub struct Assembly<'a> {
-    pub arena: &'a Bump,
+    pub arena: &'a Bump<'a>,
     pub world: &'a super::world::World<'a>,
     pub name: String,
     pub version: (u16, u16, u16, u16),
