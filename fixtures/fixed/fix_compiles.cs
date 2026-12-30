@@ -73,8 +73,6 @@ public static class Streams
 
     public static async Task<int> Awaited(Stream s, byte[] b, CancellationToken token)
     {
-        await s.WriteAsync(System.MemoryExtensions.AsMemory(b, 0, b.Length), token).ConfigureAwait(false);
-        return await s.ReadAsync(System.MemoryExtensions.AsMemory(b, 0, b.Length), token);
         await s.WriteAsync(global::System.MemoryExtensions.AsMemory(b, 0, b.Length), token).ConfigureAwait(false);
         return await s.ReadAsync(global::System.MemoryExtensions.AsMemory(b, 0, b.Length), token);
     }
