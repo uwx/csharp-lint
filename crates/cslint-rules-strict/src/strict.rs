@@ -1804,6 +1804,18 @@ fn certain_conditions(ctx: &mut Ctx, node: Node) {
     let found = analyze(ctx.model, node);
     for c in found.conditions {
         if c.by_contract {
+            let defensive = c.node.text().contains("null!")
+                || c.node.ancestors().any(|a| {
+                    a.is(Kind::InvocationExpression)
+                        && a.expr().is_some_and(|e| {
+                            e.is(Kind::MemberAccessExpression)
+                                && e.name().is_some_and(|n| n.text() == "Assert")
+                                && e.expr().is_some_and(|r| matches!(r.text(), "Debug" | "Trace"))
+                        })
+                });
+            if defensive {
+                continue;
+            }
             let message = format!("The nullable annotations say that this is always {}", c.value);
             // Defensive checks against what callers pass anyway are worth keeping.
             ctx.report("ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract", c.node, message);

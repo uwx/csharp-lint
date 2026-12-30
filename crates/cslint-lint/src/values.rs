@@ -740,6 +740,10 @@ impl Walk<'_> {
     }
 
     fn promised(&self, node: Node) -> bool {
+        if self.model.member(node).is_some_and(|m| m.kind == MemberKind::Field && m.container.is_value_type() && !m.is_static()) {
+            // A default struct can have null in any reference field, whatever its annotation says.
+            return false;
+        }
         let ty = self.model.ty(node);
         if let TyKind::Param(p) = ty.kind {
             return self.model.nullable_at(node).annotations && ty.ann != Ann::Nullable && p.constraints().class && !p.constraints().class_nullable;
