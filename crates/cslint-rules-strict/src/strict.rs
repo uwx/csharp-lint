@@ -540,6 +540,15 @@ fn redundant_bang(ctx: &mut Ctx, node: Node) {
         return;
     }
     let Some(operand) = node.expr() else { return };
+    if node.parent().is_some_and(|p| p.is(Kind::ArrowExpressionClause) && p.parent_kind() == Kind::AccessorDeclaration) {
+        return;
+    }
+    let direct = operand.unparen();
+    if (direct.is(Kind::Identifier) || direct.is(Kind::MemberAccessExpression))
+        && ctx.model.sym(direct).member().is_some_and(|m| m.is_field() || m.is_property())
+    {
+        return;
+    }
     if is_non_null(ctx, operand) {
         if let Some(op) = node.operator() {
             ctx.report_fix(
