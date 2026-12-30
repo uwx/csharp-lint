@@ -184,26 +184,26 @@ fn lint(args: &LintArgs) -> Result<i32> {
     }
     let minimum = Severity::parse(&args.severity).with_context(|| format!("unknown severity `{}`", args.severity))?;
     let max = if args.fix_suggestions { Safety::Suggestion } else { Safety::Safe };
-    let load = || -> Result<Vec<Diagnostic>> {
-        let workspace = Workspace::load(&paths, args.target_framework.as_deref())?;
-        for p in &workspace.problems {
-            eprintln!("warning: {p}");
-        }
-        let mut found = run(&workspace, &config);
+    let mut workspace = Workspace::load(&paths, args.target_framework.as_deref())?;
+    for p in &workspace.problems {
+        eprintln!("warning: {p}");
+    }
+    let lint = |workspace: &Workspace| -> Vec<Diagnostic> {
+        let mut found = run(workspace, &config);
         found.retain(|d| d.severity >= minimum);
-        Ok(found)
+        found
     };
-    let mut found = load()?;
+    let mut found = lint(&workspace);
     if args.fix || args.fix_suggestions || args.diff {
-        // One fix can expose another; stop when a pass changes nothing.
         let mut total = 0;
         for _ in 0..50 {
-            let count = apply(&found, max, args.diff)?;
+            let (count, changed) = apply(&found, max, args.diff)?;
             total += count;
             if count == 0 || args.diff {
                 break;
             }
-            found = load()?;
+            workspace = workspace.reload(&changed)?;
+            found = lint(&workspace);
         }
         eprintln!("{total} fix(es) {}", if args.diff { "available" } else { "applied" });
         if args.diff {
@@ -220,12 +220,13 @@ fn lint(args: &LintArgs) -> Result<i32> {
     Ok(i32::from(errors > 0 || args.max_warnings.is_some_and(|m| warnings > m)))
 }
 
-fn apply(found: &[Diagnostic], max: Safety, diff: bool) -> Result<usize> {
+fn apply(found: &[Diagnostic], max: Safety, diff: bool) -> Result<(usize, Vec<PathBuf>)> {
     let mut by_file: BTreeMap<&Path, Vec<&Diagnostic>> = BTreeMap::new();
     for d in found.iter().filter(|d| d.fix.is_some()) {
         by_file.entry(&d.file.path).or_default().push(d);
     }
     let mut total = 0;
+    let mut changed = Vec::new();
     for (path, diagnostics) in by_file {
         let before = &diagnostics[0].file.text;
         let (after, count) = fix::apply(before, &diagnostics, max);
@@ -233,6 +234,7 @@ fn apply(found: &[Diagnostic], max: Safety, diff: bool) -> Result<usize> {
             continue;
         }
         total += count;
+        changed.push(path.to_path_buf());
         if diff {
             let name = path.display().to_string();
             print!("{}", similar::TextDiff::from_lines(before.as_str(), after.as_str()).unified_diff().header(&name, &name));
@@ -240,5 +242,5 @@ fn apply(found: &[Diagnostic], max: Safety, diff: bool) -> Result<usize> {
             std::fs::write(path, after).with_context(|| format!("writing {}", path.display()))?;
         }
     }
-    Ok(total)
+    Ok((total, changed))
 }
