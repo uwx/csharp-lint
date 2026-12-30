@@ -747,6 +747,21 @@ fn collection_expression(ctx: &mut Ctx, node: Node) {
             let initializer = node.find(Kind::InitializerExpression);
             let object = initializer.is_some_and(|i| i.named().any(|e| e.is(Kind::AssignmentExpression) || e.is(Kind::InitializerExpression)));
             if !ty.same(target) || object || !is_collection_target(ctx, ty, node.args().next().is_none()) || !understands_arguments(ctx, node, ty) {
+                // ReSharper also suggests a collection expression for constructors of other enumerable
+                // types. The compiler rejects many of those, so report without a fix.
+                let enumerable = ctx.project.implements(ty, "System.Collections.Generic", "IEnumerable", 1).is_some();
+                let def = ty.def();
+                let primary = def.and_then(|d| d.decls.get()).and_then(|d| d.first()).is_some_and(|n| n.child(Field::Parameters).is_some());
+                let special_add = def.is_some_and(|d| {
+                    let members = d.members();
+                    !members.named("Enqueue").is_empty()
+                        || !members.named("Push").is_empty()
+                        || !members.named("TryAdd").is_empty()
+                        || members.named("Add").iter().any(|m| m.params.len() != 1)
+                });
+                if ty.same(target) && !object && enumerable && !ty.is(Special::String) && node.args().next().is_some() && !primary && !special_add {
+                    ctx.report("UseCollectionExpression", node.first_leaf().range(), "A collection expression says the same");
+                }
                 return;
             }
             (node.first_leaf().range(), initializer)
@@ -779,6 +794,7 @@ fn collection_expression(ctx: &mut Ctx, node: Node) {
                 && (of("System.Linq", "Enumerable")
                     || of("System", "ReadOnlySpan")
                     || of("System", "Span")
+                    || of("System", "MemoryExtensions")
                     || m.container.namespace.starts_with("System.Collections"))
                 && accepts_array(ctx, ty, target)
                 && node.args().next().is_none()
@@ -879,7 +895,7 @@ fn target_type(ctx: &Ctx, node: Node, parent: Node) -> Option<Ty> {
             parent.left().filter(|_| !object_initializer).map(|l| ctx.model.ty(l))
         }
         Kind::PropertyDeclaration => Some(ctx.model.converted(node)),
-        Kind::ReturnStatement | Kind::ArrowExpressionClause => {
+        Kind::ReturnStatement | Kind::ArrowExpressionClause | Kind::YieldStatement => {
             // A lambda's result has no declared type for a collection expression to use.
             let function =
                 node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration() || a.is(Kind::LocalFunctionStatement))?;
