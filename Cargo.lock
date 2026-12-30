@@ -84,12 +84,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "78e2ceaf91e22593e194211930aea78a41af58e49e872474ebf4335bf649aad1"
 
 [[package]]
-name = "bumpalo"
-version = "3.20.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
-
-[[package]]
 name = "cargo-emit"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -268,7 +262,6 @@ name = "cslint-lint"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bumpalo",
  "cslint-coreclr",
  "cslint-project",
  "cslint-semantic",
@@ -357,7 +350,6 @@ name = "cslint-semantic"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bumpalo",
  "cslint-project",
  "cslint-syntax",
  "elsa",

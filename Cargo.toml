@@ -38,7 +38,6 @@ collapsible_match = "allow"
 
 [workspace.dependencies]
 anyhow = "1.0"
-bumpalo = "3.20.4"
 elsa = "1.11.2"
 clap = { version = "4.5", features = ["derive"] }
 globset = "0.4"
