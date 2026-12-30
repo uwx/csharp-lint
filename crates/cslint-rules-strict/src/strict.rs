@@ -2961,6 +2961,11 @@ fn operator_is_can_be_used(ctx: &mut Ctx, node: Node) {
     let matches = (left.is(Kind::TypeofExpression) && is_gettype_call(ctx, right)) || (right.is(Kind::TypeofExpression) && is_gettype_call(ctx, left));
     if matches {
         let (ty, call) = if left.is(Kind::TypeofExpression) { (left, right) } else { (right, left) };
+        // `is` tests assignability, so it matches `GetType() == typeof(T)` only for sealed or value types.
+        let target = ty.ty().or_else(|| ty.first_named()).map(|n| ctx.model.ty(n));
+        if !target.and_then(|t| t.def()).is_some_and(|d| d.is_sealed() || d.is_value_type()) {
+            return;
+        }
         let object = call.expr().and_then(Node::expr);
         let not = if node.op() == "!=" { "not " } else { "" };
         let named = ty.ty().or_else(|| ty.first_named()).filter(|_| not.is_empty() || ctx.project.info.lang_version.at_least(9));
@@ -8129,6 +8134,9 @@ fn move_to_positional_deconstruction(ctx: &mut Ctx, node: Node) {
         mapped[index] = Some(*pattern);
     }
     let Some(positional) = node.find(Kind::PositionalPatternClause) else {
+        if written.iter().any(|(_, p)| p.is_any(&[Kind::VarPattern, Kind::DeclarationPattern])) {
+            return;
+        }
         let text: Vec<&str> = mapped.iter().map(|p| p.map_or("_", Node::text)).collect();
         let replacement = format!("({})", text.join(", "));
         let edits = if property.has_comments() { vec![] } else { vec![replace(property, replacement)] };

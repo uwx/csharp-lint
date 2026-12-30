@@ -15,7 +15,24 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["EmptyGeneralCatchClause"], kinds: &[Kind::CatchClause], run: catch_clause },
     Check { ids: &["RedundantCaseLabel", "RedundantEnumCaseLabelForDefaultSection"], kinds: &[Kind::CaseLabel], run: case_label },
     Check { ids: &["ObjectCreationAsStatement"], kinds: &[Kind::ExpressionStatement], run: creation_statement },
-    Check { ids: &["RedundantUnsafeContext"], kinds: &[Kind::UnsafeStatement], run: unsafe_block },
+    Check {
+        ids: &["RedundantUnsafeContext"],
+        kinds: &[
+            Kind::UnsafeStatement,
+            Kind::MethodDeclaration,
+            Kind::ConstructorDeclaration,
+            Kind::DestructorDeclaration,
+            Kind::PropertyDeclaration,
+            Kind::IndexerDeclaration,
+            Kind::LocalFunctionStatement,
+            Kind::ClassDeclaration,
+            Kind::StructDeclaration,
+            Kind::RecordDeclaration,
+            Kind::InterfaceDeclaration,
+            Kind::AccessorDeclaration,
+        ],
+        run: unsafe_block,
+    },
     Check {
         ids: &["AssignmentInConditionalExpression"],
         kinds: &[Kind::IfStatement, Kind::WhileStatement, Kind::DoStatement, Kind::ForStatement],
@@ -181,19 +198,30 @@ fn creation_statement(ctx: &mut Ctx, node: Node) {
 }
 
 fn unsafe_block(ctx: &mut Ctx, node: Node) {
-    let needs = node
-        .body()
-        .is_some_and(|b| b.walk().any(|n| n.is_any(&[Kind::StackallocExpression, Kind::SizeofExpression])) || cslint_rules_base::edits::needs_unsafe(ctx, b));
-    if !needs {
-        let at = node.find(Kind::KwUnsafe).unwrap_or(node);
-        ctx.report_fix(
-            "RedundantUnsafeContext",
-            at,
-            "No `unsafe` construct is used here",
-            Safety::Safe,
-            node.body().filter(|_| at != node).map(|b| delete(at.start()..b.start())).into_iter().collect(),
-        );
+    let Some(body) = node.body() else { return };
+    if node.is(Kind::ConstructorDeclaration)
+        && ctx
+            .model
+            .member_at(node)
+            .is_some_and(|m| m.container.attributes().iter().any(|a| a.ty.def().is_some_and(|d| d.name == "InterpolatedStringHandlerAttribute")))
+    {
+        return;
     }
+    let safe_sizeof = |n: &Node| n.is(Kind::SizeofExpression) && n.ty().is_some_and(|t| ctx.model.ty(t).special().keyword().is_some());
+    let needs = body.walk().any(|n| n.is(Kind::StackallocExpression) || n.is(Kind::SizeofExpression) && !safe_sizeof(&n))
+        || cslint_rules_base::edits::needs_unsafe(ctx, body);
+    if needs {
+        return;
+    }
+    let (at, edits) = if node.is(Kind::UnsafeStatement) {
+        let at = node.find(Kind::KwUnsafe).unwrap_or(node);
+        let edits = node.body().filter(|_| at != node).map(|b| delete(at.start()..b.start())).into_iter().collect();
+        (at, edits)
+    } else {
+        let Some(m) = node.modifiers().find(|m| m.text() == "unsafe") else { return };
+        (m, vec![delete(m.start()..m.next_leaf().map_or(m.end(), Node::start))])
+    };
+    ctx.report_fix("RedundantUnsafeContext", at, "No `unsafe` construct is used here", Safety::Safe, edits);
 }
 
 fn conditional_assignment(ctx: &mut Ctx, node: Node) {
@@ -1700,17 +1728,16 @@ fn default_concrete(ctx: &mut Ctx, node: Node) {
     }
     let named = ty.def().map(|d| (d.namespace, d.name));
     let known = ty.is(Special::Boolean)
-        || ty.is_integral()
-        || ty.is_string()
-        || ty.is_floating()
+        || ty.is_numeric()
+        || ty.is_reference_type()
         || matches!(named, Some(("System", "TimeSpan") | ("System.Threading", "CancellationToken") | ("System", "Guid")));
     if known {
         let zero = "0";
         let text = if ty.is(Special::Boolean) {
             "false".to_string()
-        } else if ty.is_string() {
+        } else if ty.is_reference_type() {
             "null".to_string()
-        } else if ty.is_integral() || ty.is_floating() {
+        } else if ty.is_numeric() {
             zero.to_string()
         } else {
             match named {

@@ -269,8 +269,18 @@ fn member(ctx: &mut Ctx, node: Node) {
         return;
     }
     if m.kind == MemberKind::Method && !m.ty.is_void() && u.results == 0 && !is_awaitable(m) {
-        if let Some(t) = node.ty() {
-            ctx.report(&format!("UnusedMethodReturnValue.{local}"), t, format!("No caller uses the result of `{}`", m.name));
+        let returns = node.body().map(|b| b.walk().filter(|n| n.is(Kind::ReturnStatement)).filter_map(Node::expr).collect::<Vec<_>>());
+        let fluent = returns.is_some_and(|r| {
+            !r.is_empty()
+                && r.iter().all(|e| {
+                    let e = e.unparen();
+                    e.is(Kind::This) || e.is(Kind::Identifier) && node.params().any(|p| p.name().is_some_and(|n| n.text() == e.text()))
+                })
+        });
+        if !fluent {
+            if let Some(t) = node.ty() {
+                ctx.report(&format!("UnusedMethodReturnValue.{local}"), t, format!("No caller uses the result of `{}`", m.name));
+            }
         }
     }
     if m.access == Access::Private || m.container.is_interface() || m.container.is_enum() {

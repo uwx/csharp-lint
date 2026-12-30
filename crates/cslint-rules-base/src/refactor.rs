@@ -379,7 +379,20 @@ fn redundant_cast(ctx: &mut Ctx, node: Node) {
             return;
         }
     }
-    if !identity && !upcast && !implied_numeric(ctx, outer, e, from, to) {
+    let boxing = from.is_type_param()
+        && to.is(Special::Object)
+        && ctx.model.converted(node).is(Special::Object)
+        && node.parent().is_some_and(|p| {
+            p.is_any(&[
+                Kind::Argument,
+                Kind::ReturnStatement,
+                Kind::ArrowExpressionClause,
+                Kind::AssignmentExpression,
+                Kind::InitializerExpression,
+                Kind::VariableDeclarator,
+            ])
+        });
+    if !identity && !upcast && !boxing && !implied_numeric(ctx, outer, e, from, to) {
         return;
     }
     let (range, edits) = if node.is(Kind::AsExpression) {

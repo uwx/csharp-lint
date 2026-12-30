@@ -1325,7 +1325,12 @@ fn unused_parameters(ctx: &mut Ctx, node: Node) {
             || m.attributes().iter().any(|a| !super::solution::is_harmless(a))
             // Source generators call it with whatever it asks for.
             || super::unity::is_generated_from(ctx, m.container)
-            || m.name == "Main";
+            || m.name == "Main"
+            || m.container.attributes().iter().any(|a| a.ty.def().is_some_and(|d| d.name == "InterpolatedStringHandlerAttribute"))
+            || m.kind == MemberKind::Constructor
+                && m.params.len() == 2
+                && m.params[0].ty.is_named("System.Runtime.Serialization", "SerializationInfo", 0)
+                && m.params[1].ty.is_named("System.Runtime.Serialization", "StreamingContext", 0);
         let handler =
             m.params.len() == 2 && m.params[0].ty.is(Special::Object) && ctx.project.base_chain(m.params[1].ty).any(|b| b.is_named("System", "EventArgs", 0));
         let limited = ctx.option("dotnet_code_quality_unused_parameters") == Some("non_public") && m.is_externally_visible();
