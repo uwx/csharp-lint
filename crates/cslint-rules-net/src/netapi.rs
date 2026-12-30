@@ -76,7 +76,7 @@ fn memory_overload(ctx: &Ctx, node: Node, args: &[Node]) -> Vec<cslint_lint::Edi
     if open.text() != "(" || close.text() != ")" || !ctx.project.has_type("System.MemoryExtensions") {
         return vec![];
     }
-    let mut text = format!("System.MemoryExtensions.AsMemory({}, {}, {})", buffer.text(), offset.text(), count.text());
+    let mut text = format!("global::System.MemoryExtensions.AsMemory({}, {}, {})", buffer.text(), offset.text(), count.text());
     for extra in rest {
         text.push_str(&format!(", {}", extra.text()));
     }

@@ -23,8 +23,8 @@ public class Service
 
     public async Task<int> ReadAsync(Stream s, byte[] buffer, int offset, int count, System.Threading.CancellationToken ct)
     {
-        await s.WriteAsync(System.MemoryExtensions.AsMemory(buffer, offset, count), ct);
-        return await s.ReadAsync(System.MemoryExtensions.AsMemory(buffer, offset, count));
+        await s.WriteAsync(global::System.MemoryExtensions.AsMemory(buffer, offset, count), ct);
+        return await s.ReadAsync(global::System.MemoryExtensions.AsMemory(buffer, offset, count));
     }
 
     public byte[] Hash(byte[] data)

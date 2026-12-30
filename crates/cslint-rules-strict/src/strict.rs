@@ -1361,7 +1361,10 @@ fn default_struct_equality(ctx: &mut Ctx, node: Node) {
             let recv_ty = ctx.model.ty(receiver);
             let ty_text = cslint_rules_base::edits::spell_type(ctx, node, recv_ty);
             if m.name == "GetHashCode" && node.args().next().is_none() {
-                return Some(vec![replace(node, format!("System.Collections.Generic.EqualityComparer<{ty_text}>.Default.GetHashCode({})", receiver.text()))]);
+                return Some(vec![replace(
+                    node,
+                    format!("global::System.Collections.Generic.EqualityComparer<{ty_text}>.Default.GetHashCode({})", receiver.text()),
+                )]);
             }
             if m.name == "Equals" {
                 let args: Vec<Node> = node.args().filter_map(Node::expr).collect();
@@ -1369,7 +1372,7 @@ fn default_struct_equality(ctx: &mut Ctx, node: Node) {
                     if ctx.model.ty(arg).same(recv_ty) {
                         return Some(vec![replace(
                             node,
-                            format!("System.Collections.Generic.EqualityComparer<{ty_text}>.Default.Equals({}, {})", receiver.text(), arg.text()),
+                            format!("global::System.Collections.Generic.EqualityComparer<{ty_text}>.Default.Equals({}, {})", receiver.text(), arg.text()),
                         )]);
                     }
                 }
