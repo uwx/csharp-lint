@@ -311,10 +311,10 @@ impl<'a> Ty<'a> {
                 Some(t) => t,
                 None => self,
             },
-            TyKind::Named(d, args) => map(args).map_or(self, |a| Ty::named(world, d, &a)),
+            TyKind::Named(d, args) => map(args).map_or(self, |a| world.intern_named(d, &a, self.ann)),
             TyKind::Array(e, r) => Ty::new(world, TyKind::Array(e.substitute(world, f), r), self.ann),
             TyKind::Pointer(e) => Ty::new(world, TyKind::Pointer(e.substitute(world, f)), self.ann),
-            TyKind::Tuple(e, n) => map(e).map_or(self, |a| Ty::tuple(world, &a, n)),
+            TyKind::Tuple(e, n) => map(e).map_or(self, |a| Ty::tuple(world, &a, n).with_ann(world, self.ann)),
             TyKind::FnPointer(a) => map(a).map_or(self, |a| Ty::new(world, TyKind::FnPointer(alloc_slice(world.arena, &a)), self.ann)),
             _ => self,
         }

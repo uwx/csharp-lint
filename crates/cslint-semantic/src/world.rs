@@ -82,15 +82,14 @@ impl<'a> World<'a> {
         kind.hash(&mut hasher);
         ann.hash(&mut hasher);
         let hash = hasher.finish();
-        let shard = &self.tys[(hash >> 32) as usize % 64];
-        if let Some(list) = shard.lock().unwrap_or_else(|e| e.into_inner()).get(&hash) {
-            if let Some(&t) = list.iter().find(|t| t.ann == ann && t.kind == kind) {
-                return t;
-            }
+        // Types are compared by address, so that no other thread may add the same one in between.
+        let mut shard = self.tys[(hash >> 32) as usize % 64].lock().unwrap_or_else(|e| e.into_inner());
+        let list = shard.entry(hash).or_default();
+        if let Some(&t) = list.iter().find(|t| t.ann == ann && t.kind == kind) {
+            return t;
         }
-        let data = self.arena.alloc(TyData { kind, ann, bare: OnceLock::new() });
-        let ty = Ty::from_data(data);
-        shard.lock().unwrap_or_else(|e| e.into_inner()).entry(hash).or_default().push(ty);
+        let ty = Ty::from_data(self.arena.alloc(TyData { kind, ann, bare: OnceLock::new() }));
+        list.push(ty);
         ty
     }
 
