@@ -208,12 +208,12 @@ fn lint(args: &LintArgs) -> Result<i32> {
             if count == 0 || args.diff {
                 break;
             }
-            // Fix cascades inside the changed files first; only then re-lint the whole
-            // solution for cross-file effects.
+            // Follow the fixes through the changed files and those that use them; the whole
+            // solution, which takes much longer, only has to confirm that nothing is left.
             drop(found);
             for _ in 0..200 {
                 session.reload(&changed)?;
-                let only: HashSet<PathBuf> = changed.into_iter().collect();
+                let only = session.with_users(&changed);
                 let mut next = run_session_filtered(&session, &config, &only);
                 next.retain(|d| d.severity >= minimum);
                 let (count, next_changed) = fixer.apply(&next, max, false)?;

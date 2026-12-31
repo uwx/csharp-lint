@@ -5,7 +5,7 @@ use cslint_lint::semantic::ty::Ty;
 use cslint_lint::syntax::{Kind, Node};
 use cslint_lint::{Check, Ctx, Edit, Safety, insert, replace};
 use cslint_rules_base::compiler_signatures::attribute_is;
-use cslint_rules_base::edits::{fresh_name, type_name};
+use cslint_rules_base::edits::{fresh_name_after, type_name};
 
 pub const CHECKS: &[Check] = &[
     Check {
@@ -56,7 +56,7 @@ fn generated<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>, m: cslint_lint::semantic::sy
     }
     let regex = type_name(ctx, node, "System.Text.RegularExpressions", "Regex");
     let attribute = regex.replace("Regex", "GeneratedRegex");
-    let name = fresh_name(node, "GeneratedPattern");
+    let name = fresh_name_after(node, "GeneratedPattern", ctx.fixes("SYSLIB1045"));
     let given: Vec<&str> = settings.iter().map(|a| a.text()).collect();
     let (nl, indent) = (ctx.file.newline(), ctx.file.indent_at(owner.start()));
     let step = if indent.starts_with('\t') { "\t" } else { "    " };

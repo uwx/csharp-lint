@@ -219,6 +219,12 @@ impl<'a> Usage<'a> {
         self.types.get(&t).copied().unwrap_or_default()
     }
 
+    /// Whether anything used here is declared in one of the files, given by key.
+    pub(crate) fn touches(&self, files: &FxHashSet<usize>) -> bool {
+        let within = |n: &Node<'a>| files.contains(&crate::file_key(n.file()));
+        self.members.keys().any(|m| m.decl.as_ref().is_some_and(within)) || self.types.keys().any(|t| t.decls.get().is_some_and(|d| d.iter().any(within)))
+    }
+
     pub fn may_mean(&self, name: &str) -> bool {
         self.unresolved.contains(name)
     }

@@ -429,14 +429,18 @@ type Models<'a> = FxHashMap<usize, Model<'a>>;
 type Usages<'a> = FxHashMap<usize, usage::Usage<'a>>;
 
 fn bind_files<'a>(files: Vec<(&'a Project<'a>, &'a SourceFile)>) -> Vec<(usize, Model<'a>, usage::Usage<'a>)> {
-    files
+    let mut projects: Vec<_> = files.iter().map(|(p, _)| *p).collect();
+    projects.dedup_by(|a, b| std::ptr::eq(*a, *b));
+    let bound = files
         .into_par_iter()
         .map(|(p, f)| {
             let model = bind(p, f);
             let usage = usage::Usage::collect(&model);
             (file_key(f), model, usage)
         })
-        .collect()
+        .collect();
+    projects.iter().for_each(|p| p.settle_usings());
+    bound
 }
 
 fn run_cached<'a>(
@@ -521,6 +525,16 @@ impl<'a> Session<'a> {
         self.workspace = self.workspace.reload(changed)?;
         self.sync_models();
         Ok(())
+    }
+
+    /// The files, and those that use something declared in them.
+    pub fn with_users(&self, files: &[PathBuf]) -> HashSet<PathBuf> {
+        let mut all: HashSet<PathBuf> = files.iter().cloned().collect();
+        let keys: FxHashSet<usize> = self.models.iter().filter(|(_, m)| all.contains(&m.file.path)).map(|(k, _)| *k).collect();
+        let users: Vec<PathBuf> =
+            self.models.par_iter().filter(|(k, _)| self.usages.get(k).is_some_and(|u| u.touches(&keys))).map(|(_, m)| m.file.path.clone()).collect();
+        all.extend(users);
+        all
     }
 
     pub fn run(&self, config: &Config, checks: &[&'static Check]) -> Vec<Diagnostic<'a>> {

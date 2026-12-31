@@ -2,8 +2,11 @@
 
 use super::{Diagnostic, Edit, Safety};
 
-/// Shared no-op import pin: fixes that rely on the same import may apply together.
-fn is_pin(edit: &Edit, source: &str) -> bool {
+/// An edit that several fixes may share: a no-op that pins an import, or making a type partial.
+fn is_shared(edit: &Edit, source: &str) -> bool {
+    if edit.range.is_empty() && edit.text == "partial " {
+        return true;
+    }
     let Some(slice) = source.get(edit.range.start as usize..edit.range.end as usize) else { return false };
     if slice != edit.text {
         return false;
@@ -12,15 +15,21 @@ fn is_pin(edit: &Edit, source: &str) -> bool {
     text.starts_with("using ") || text.starts_with("global using ")
 }
 
-/// The field that an edit adds to a type.
-fn added_field(edit: &Edit) -> Option<&str> {
-    let declaration = edit.text.trim_start().strip_prefix("private static readonly ").filter(|_| edit.range.is_empty())?;
-    declaration.split_once(" = ")?.0.rsplit(' ').next()
+/// The field or generated method that an edit adds to a type.
+fn added_member(edit: &Edit) -> Option<&str> {
+    let text = edit.text.trim().trim_start_matches("private static readonly ");
+    if !edit.range.is_empty() {
+        None
+    } else if text.len() < edit.text.trim().len() {
+        text.split_once(" = ")?.0.rsplit(' ').next()
+    } else {
+        text.rsplit_once("private static partial ")?.1.strip_suffix("();")?.rsplit(' ').next()
+    }
 }
 
-/// Different fields can be added at the same place.
+/// Different members can be added at the same place.
 fn both_fit(a: &Edit, b: &Edit) -> bool {
-    a.range == b.range && added_field(a).zip(added_field(b)).is_some_and(|(a, b)| a != b)
+    a.range == b.range && added_member(a).zip(added_member(b)).is_some_and(|(a, b)| a != b)
 }
 
 /// Where an edit belongs among sorted ones.
@@ -36,7 +45,7 @@ pub fn apply(text: &str, diagnostics: &[&Diagnostic], max: Safety) -> (String, u
     for fix in diagnostics.iter().filter_map(|d| d.fix.as_ref()).filter(|f| f.safety <= max) {
         // `taken` is sorted and free of overlaps, so that only the neighbors can clash.
         let clashes = fix.edits.iter().any(|e| {
-            if is_pin(e, text) && taken.iter().any(|t| is_pin(t, text) && t.range == e.range && t.text == e.text) {
+            if is_shared(e, text) && taken.iter().any(|t| t.range == e.range && t.text == e.text) {
                 return false;
             }
             let next = place(&taken, e);
@@ -53,7 +62,7 @@ pub fn apply(text: &str, diagnostics: &[&Diagnostic], max: Safety) -> (String, u
         });
         if !clashes && !fix.edits.is_empty() {
             for e in &fix.edits {
-                if !(is_pin(e, text) && taken.iter().any(|t| is_pin(t, text) && t.range == e.range && t.text == e.text)) {
+                if !(is_shared(e, text) && taken.iter().any(|t| t.range == e.range && t.text == e.text)) {
                     taken.insert(place(&taken, e), e);
                 }
             }

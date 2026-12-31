@@ -695,37 +695,43 @@ fn append<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         (assignment.and_then(Node::left).and_then(|l| ctx.model.local(l)), assignment.and_then(Node::right))
     };
     let (Some(local), Some(list)) = (local, value.filter(|v| v.is(Kind::CollectionExpression))) else { return };
-    let Some(next) = node.next_named().filter(|n| n.is(Kind::ExpressionStatement)) else { return };
-    let Some(call) = next.expr().filter(|c| c.is(Kind::InvocationExpression)) else { return };
-    let Some(access) = call.expr().filter(|a| a.is(Kind::MemberAccessExpression) && a.expr().is_some_and(|r| ctx.model.local(r) == Some(local))) else {
-        return;
+    let appended = |statement: Node<'a>| {
+        let next = statement.next_named().filter(|n| n.is(Kind::ExpressionStatement))?;
+        let call = next.expr().filter(|c| c.is(Kind::InvocationExpression))?;
+        let access = call.expr().filter(|a| a.is(Kind::MemberAccessExpression) && a.expr().is_some_and(|r| ctx.model.local(r) == Some(local)))?;
+        let (name, argument) = (access.name()?, call.args().next().and_then(Node::expr)?);
+        let spread = match name.text() {
+            "Add" => "",
+            "AddRange" => "..",
+            _ => return None,
+        };
+        if call.args().count() != 1 || argument.walk().any(|n| ctx.model.local(n) == Some(local)) {
+            return None;
+        }
+        // A list written on the spot has no type to spread; its elements go in directly.
+        let inline = !spread.is_empty() && argument.is(Kind::CollectionExpression);
+        if inline && argument.first_named().is_none() {
+            return None;
+        }
+        let text = argument.text();
+        let added = if inline { text[1..text.len() - 1].trim().trim_end_matches(',').to_string() } else { format!("{spread}{text}") };
+        Some((next, name, added))
     };
-    let (Some(name), Some(argument)) = (access.name(), call.args().next().and_then(Node::expr)) else { return };
-    let spread = match name.text() {
-        "Add" => "",
-        "AddRange" => "..",
-        _ => return,
-    };
-    if call.args().count() != 1 || argument.walk().any(|n| ctx.model.local(n) == Some(local)) {
-        return;
-    }
-    // A list written on the spot has no type to spread; its elements go in directly.
-    let inline = !spread.is_empty() && argument.is(Kind::CollectionExpression);
-    if inline && argument.first_named().is_none() {
-        return;
-    }
-    let added =
-        if inline { argument.text()[1..argument.text().len() - 1].trim().trim_end_matches(',').to_string() } else { format!("{spread}{}", argument.text()) };
+    let Some((mut last, name, mut added)) = appended(node) else { return };
     let close = list.last_leaf();
     let filled = list.first_named().is_some();
     let trailing = close.prev_leaf().filter(|p| p.is(Kind::Comma));
-    let edits = if ctx.file.has_trivia(node.end()..next.end()) {
+    let edits = if ctx.file.has_trivia(node.end()..last.end()) {
         vec![]
     } else {
+        while let Some((next, _, more)) = appended(last).filter(|(n, ..)| !ctx.file.has_trivia(last.end()..n.end())) {
+            added = format!("{added}, {more}");
+            last = next;
+        }
         // Replacing the last comma keeps this apart from a fix that removes it.
         let place = trailing.map_or(close.start()..close.start(), |c| c.range());
         let separator = if filled { ", " } else { "" };
-        vec![Edit { range: place, text: format!("{separator}{added}") }, delete(node.end()..next.end())]
+        vec![Edit { range: place, text: format!("{separator}{added}") }, delete(node.end()..last.end())]
     };
     ctx.report_fix("AppendToCollectionExpression", name, "Put the element into the collection expression", Safety::Safe, edits);
 }

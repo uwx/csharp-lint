@@ -221,6 +221,8 @@ pub struct Using<'a> {
     pub target: UsingTarget<'a>,
     pub alias: Option<&'a str>,
     used: AtomicBool,
+    /// `used` at the end of binding; rules also look names up, which does not count as a use.
+    settled: OnceLock<bool>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -235,7 +237,7 @@ impl<'a> Using<'a> {
         self.used.store(true, Ordering::Relaxed);
     }
     pub fn is_used(&self) -> bool {
-        self.used.load(Ordering::Relaxed)
+        self.settled.get().copied().unwrap_or_else(|| self.used.load(Ordering::Relaxed))
     }
 }
 
@@ -293,6 +295,14 @@ pub struct Env<'a, 'b> {
 }
 
 impl<'a> Project<'a> {
+    /// Call when all files are bound: later lookups no longer make an import used.
+    pub fn settle_usings(&self) {
+        let scoped = self.scopes.get().into_iter().flat_map(|s| s.values()).flatten().filter_map(|s| s.usings.get());
+        for u in scoped.chain(self.global_usings.get()).flatten() {
+            let _ = u.settled.set(u.used.load(Ordering::Relaxed));
+        }
+    }
+
     pub fn scopes_of(&self, file: &'a SourceFile) -> &[NamespaceScope<'a>] {
         self.scopes.get().and_then(|s| s.get(&file_key(file))).map_or(&[], Vec::as_slice)
     }
@@ -450,7 +460,13 @@ impl<'a> Project<'a> {
                 None => (None, text.as_str()),
             };
             let (is_static, target) = target.strip_prefix("static ").map_or((false, target), |t| (true, t));
-            Using { node: None, target: self.dotted(target.trim(), is_static || alias.is_some()), alias, used: AtomicBool::new(false) }
+            Using {
+                node: None,
+                target: self.dotted(target.trim(), is_static || alias.is_some()),
+                alias,
+                used: AtomicBool::new(false),
+                settled: OnceLock::new(),
+            }
         };
         let mut globals: Vec<Using<'a>> = self.info.global_usings.iter().map(parse_global).collect();
         for file in &self.files {
@@ -496,7 +512,7 @@ impl<'a> Project<'a> {
                 }
             }
         });
-        Using { node: Some(node), target, alias, used: AtomicBool::new(false) }
+        Using { node: Some(node), target, alias, used: AtomicBool::new(false), settled: OnceLock::new() }
     }
 
     fn dotted(&'a self, name: &str, prefer_type: bool) -> UsingTarget<'a> {
