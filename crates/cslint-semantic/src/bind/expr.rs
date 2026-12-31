@@ -493,7 +493,7 @@ impl<'a> Binder<'a> {
         // Namespace<'a>-qualified names.
         if let Some(Sym::Namespace(ns)) = self.info(left).map(|i| i.sym) {
             let (text, arity) = name_and_arity(name);
-            let named = self.env().member_name(Named::Namespace(ns), text, arity);
+            let named = self.env().member_name(self.file, Named::Namespace(ns), text, arity);
             let ty = match named {
                 Some(Named::Type(t)) => {
                     let args: Vec<Ty<'a>> = self.type_arguments(name);
@@ -601,6 +601,9 @@ impl<'a> Binder<'a> {
         let mut out: Vec<MemberRef<'a>> = Vec::new();
         let project = self.project;
         let from_type = |t: TypeRef<'a>, out: &mut Vec<MemberRef<'a>>| {
+            if !crate::world::Project::visible_in_file(t, self.file) {
+                return;
+            }
             for m in t.members().named(name) {
                 if m.is_extension() && !out.contains(m) && (project.sees(t) && m.access != Access::Private || Some(t) == self.enclosing) {
                     out.push(m);

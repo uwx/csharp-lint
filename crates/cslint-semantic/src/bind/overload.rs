@@ -667,7 +667,7 @@ impl<'a> Binder<'a> {
         }
         let mut best = 0;
         for i in 1..applicable.len() {
-            if self.better(&applicable[i], &applicable[best], args) {
+            if self.better(&applicable[i], &applicable[best], args, receiver) {
                 best = i;
             }
         }
@@ -781,7 +781,7 @@ impl<'a> Binder<'a> {
     }
 
     /// Whether `a` is a better candidate than `b`.
-    fn better(&mut self, a: &Resolved<'a>, b: &Resolved<'a>, args: &[Arg<'a>]) -> bool {
+    fn better(&mut self, a: &Resolved<'a>, b: &Resolved<'a>, args: &[Arg<'a>], receiver: Option<Ty<'a>>) -> bool {
         let priority = |r: &Resolved<'a>| r.found.member.attribute("OverloadResolutionPriorityAttribute").and_then(|a| a.const_arg(0)?.as_int()).unwrap_or(0);
         if std::ptr::eq(a.found.member.container, b.found.member.container) {
             let (x, y) = (priority(a), priority(b));
@@ -790,11 +790,12 @@ impl<'a> Binder<'a> {
             }
         }
         let (mut wins, mut losses) = (0, 0);
-        if let (Some(x), Some(y)) = (a.receiver, b.receiver) {
-            // First-class spans beat other conversions of the receiver, too.
+        if let (Some(source), Some(x), Some(y)) = (receiver, a.receiver, b.receiver) {
+            // Identity beats the span preference, including Span<T> vs ReadOnlySpan<T>.
             let is_span = |t: Ty<'a>| matches!(t.special(), Special::ReadOnlySpan | Special::Span);
-            let exact = x.element().is_some() || y.element().is_some();
-            let order = if exact || is_span(x) == is_span(y) { self.better_target(x, y) } else { is_span(x).cmp(&is_span(y)) };
+            let order = source.same(x).cmp(&source.same(y)).then_with(|| {
+                if x.element().is_some() || y.element().is_some() || is_span(x) == is_span(y) { self.better_target(x, y) } else { is_span(x).cmp(&is_span(y)) }
+            });
             match order {
                 std::cmp::Ordering::Greater => wins += 1,
                 std::cmp::Ordering::Less => losses += 1,

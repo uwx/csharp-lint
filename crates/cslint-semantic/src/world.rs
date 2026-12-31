@@ -334,7 +334,28 @@ impl<'a> Project<'a> {
 
     /// A framework or project type visible to this project.
     pub fn find_type(&self, namespace: &str, name: &str, arity: usize) -> Option<TypeRef<'a>> {
-        self.namespace(namespace)?.types.get(name)?.iter().find(|t| t.arity == arity && self.sees(t)).copied()
+        self.find_type_in(None, namespace, name, arity)
+    }
+
+    fn find_type_in(&self, file: Option<&SourceFile>, namespace: &str, name: &str, arity: usize) -> Option<TypeRef<'a>> {
+        let mut fallback = None;
+        for &t in self.namespace(namespace)?.types.get(name)? {
+            if t.arity != arity {
+                continue;
+            }
+            if t.flags.has(Flags::FILE) {
+                if file.is_some_and(|f| Self::visible_in_file(t, f)) {
+                    return Some(t);
+                }
+            } else if fallback.is_none() && self.sees(t) {
+                fallback = Some(t);
+            }
+        }
+        fallback
+    }
+
+    pub(crate) fn visible_in_file(t: TypeRef<'a>, file: &SourceFile) -> bool {
+        !t.flags.has(Flags::FILE) || t.decls.get().and_then(|ds| ds.first()).is_some_and(|d| std::ptr::eq(d.file(), file))
     }
 
     fn own_assemblies(&self) -> impl Iterator<Item = &'a Assembly<'a>> {
@@ -552,7 +573,7 @@ impl<'a, 'b> Env<'a, 'b> {
         let scopes = self.project.scopes_of(file).iter().flat_map(|s| s.usings.get().into_iter().flatten());
         let all = scopes.chain(self.project.global_usings.get().into_iter().flatten()).filter(|u| u.alias.is_none());
         let mut found = all.filter_map(|u| match u.target {
-            UsingTarget::Namespace(ns) => self.project.find_type(ns, name, arity),
+            UsingTarget::Namespace(ns) => self.project.find_type_in(Some(file), ns, name, arity),
             _ => None,
         });
         found.next().is_some_and(|first| found.any(|t| t != first))
@@ -585,7 +606,7 @@ impl<'a, 'b> Env<'a, 'b> {
             let outer = scope.parent.map_or("", |p| scopes[p].name);
             let mut ns = scope.name;
             loop {
-                if let Some(found) = self.in_namespace(ns, name, arity) {
+                if let Some(found) = self.in_namespace(file, ns, name, arity) {
                     return Some(found);
                 }
                 if ns == outer || ns.is_empty() {
@@ -605,9 +626,9 @@ impl<'a, 'b> Env<'a, 'b> {
         None
     }
 
-    fn in_namespace(&self, ns: &str, name: &str, arity: usize) -> Option<Named<'a>> {
+    fn in_namespace(&self, file: &SourceFile, ns: &str, name: &str, arity: usize) -> Option<Named<'a>> {
         let project = self.project;
-        if let Some(t) = project.find_type(ns, name, arity) {
+        if let Some(t) = project.find_type_in(Some(file), ns, name, arity) {
             return Some(Named::Type(t));
         }
         if arity > 0 {
@@ -636,7 +657,7 @@ impl<'a, 'b> Env<'a, 'b> {
         let mut found: Option<TypeRef<'a>> = None;
         for u in usings().filter(|u| u.alias.is_none()) {
             let hit = match u.target {
-                UsingTarget::Namespace(ns) => self.project.find_type(ns, name, arity),
+                UsingTarget::Namespace(ns) => self.project.find_type_in(Some(scope.node.file()), ns, name, arity),
                 UsingTarget::Type(t) => t.def().and_then(|d| self.nested_type(d, name, arity)),
                 UsingTarget::Unresolved => None,
             };
@@ -661,24 +682,24 @@ impl<'a, 'b> Env<'a, 'b> {
             Kind::QualifiedName | Kind::MemberAccessExpression => {
                 let left = self.name(node.child(Field::Qualifier).or_else(|| node.expr())?)?;
                 let (name, arity) = name_and_arity(node.name()?);
-                self.member_name(left, name, arity)
+                self.member_name(node.file(), left, name, arity)
             }
             Kind::AliasQualifiedName => {
                 let alias = node.child(Field::Alias)?.text();
                 let (name, arity) = name_and_arity(node.name()?);
                 if alias == "global" {
-                    return self.in_namespace("", name, arity);
+                    return self.in_namespace(node.file(), "", name, arity);
                 }
                 let left = self.simple(node.file(), alias, 0)?;
-                self.member_name(left, name, arity)
+                self.member_name(node.file(), left, name, arity)
             }
             _ => None,
         }
     }
 
-    pub fn member_name(&self, left: Named<'a>, name: &str, arity: usize) -> Option<Named<'a>> {
+    pub fn member_name(&self, file: &SourceFile, left: Named<'a>, name: &str, arity: usize) -> Option<Named<'a>> {
         match left {
-            Named::Namespace(ns) => self.in_namespace(ns, name, arity),
+            Named::Namespace(ns) => self.in_namespace(file, ns, name, arity),
             Named::Type(t) => self.nested_type(t, name, arity).map(Named::Type),
             Named::Alias(t) => self.nested_type(t.def()?, name, arity).map(Named::Type),
             Named::Param(_) => None,

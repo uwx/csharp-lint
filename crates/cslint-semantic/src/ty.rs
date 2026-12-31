@@ -307,7 +307,7 @@ impl<'a> Ty<'a> {
         };
         match self.kind {
             TyKind::Param(p) => match f(p) {
-                Some(t) if self.ann == Ann::Nullable && t.is_reference_type() => t.with_ann(world, Ann::Nullable),
+                Some(t) if self.ann == Ann::Nullable && (t.is_reference_type() || t.is_type_param() && !t.is_value_type()) => t.with_ann(world, Ann::Nullable),
                 Some(t) => t,
                 None => self,
             },

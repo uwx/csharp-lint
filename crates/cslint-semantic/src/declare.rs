@@ -166,7 +166,8 @@ fn split_file_local<'a>(decls: Vec<Node<'a>>) -> Vec<Vec<Node<'a>>> {
     }
     let mut groups: Vec<Vec<Node<'a>>> = Vec::new();
     for d in decls {
-        match groups.iter_mut().find(|g| std::ptr::eq(g[0].file(), d.file())) {
+        let local = d.has_modifier("file");
+        match groups.iter_mut().find(|g| g[0].has_modifier("file") == local && (!local || std::ptr::eq(g[0].file(), d.file()))) {
             Some(g) => g.push(d),
             None => groups.push(vec![d]),
         }
@@ -475,7 +476,7 @@ pub fn attribute_type<'a>(env: &Env<'a, '_>, name: Node<'a>) -> Ty<'a> {
     let found = if name == simple {
         env.simple(name.file(), &suffixed, arity)
     } else {
-        name.child(Field::Qualifier).and_then(|q| env.name(q)).and_then(|l| env.member_name(l, &suffixed, arity))
+        name.child(Field::Qualifier).and_then(|q| env.name(q)).and_then(|l| env.member_name(name.file(), l, &suffixed, arity))
     };
     match found {
         Some(Named::Type(t)) => {

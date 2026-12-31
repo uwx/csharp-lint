@@ -76,8 +76,17 @@ pub const CHECKS: &[Check] = &[
     Check { ids: &["NotAccessedPrimaryConstructorParameterCompiler"], kinds: &[Kind::ClassDeclaration, Kind::StructDeclaration], run: primary_parameters },
 ];
 
-fn suffix(access: Access) -> &'static str {
-    if access == Access::Private { "Local" } else { "Global" }
+fn suffix(mut ty: TypeRef<'_>, access: Access) -> &'static str {
+    if access == Access::Private {
+        return "Local";
+    }
+    loop {
+        if ty.access == Access::Private || ty.flags.has(Flags::FILE) {
+            return "Local";
+        }
+        let Some(parent) = ty.container else { return "Global" };
+        ty = parent;
+    }
 }
 
 /// ASP.NET creates these types and calls their members.
@@ -135,7 +144,7 @@ fn hierarchy<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, name: 
     if u.base_reads + u.base_writes == 0 {
         return;
     }
-    let id = format!("UnusedMemberHierarchy.{}", suffix(m.access.min(m.container.effective_access())));
+    let id = format!("UnusedMemberHierarchy.{}", suffix(m.container, m.access));
     let (mut reads, mut writes) = (0, 0);
     for x in overriders(ctx, m) {
         let o = ctx.usage.member(x);
@@ -170,7 +179,7 @@ fn member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
             .member_at(node)
             .filter(|m| !m.is_override() && m.explicit_interface.is_none() && m.attributes().is_empty() && ctx.project.implemented(m).is_empty())
         {
-            init_only(ctx, node, m, suffix(m.access.min(m.container.effective_access())));
+            init_only(ctx, node, m, suffix(m.container, m.access));
         }
         return;
     }
@@ -185,11 +194,11 @@ fn member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         && ctx.project.implemented(m).is_empty()
     {
         let keyword = node.modifiers().find(|x| x.text() == "virtual").unwrap_or(name);
-        let id = format!("VirtualMemberNeverOverridden.{}", suffix(m.access.min(m.container.effective_access())));
+        let id = format!("VirtualMemberNeverOverridden.{}", suffix(m.container, m.access));
         ctx.report(&id, keyword, format!("Nothing overrides `{}`", m.name));
     }
     if m.is_property() && !m.is_override() && m.explicit_interface.is_none() && m.attributes().is_empty() && ctx.project.implemented(m).is_empty() {
-        init_only(ctx, node, m, suffix(m.access.min(m.container.effective_access())));
+        init_only(ctx, node, m, suffix(m.container, m.access));
     }
     if has_hidden_uses(ctx, m) {
         return;
@@ -204,7 +213,7 @@ fn member<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if m.kind == MemberKind::StaticConstructor {
         return;
     }
-    let local = suffix(m.access.min(m.container.effective_access()));
+    let local = suffix(m.container, m.access);
     let used = u.reads + u.writes > 0;
     if !used {
         let (reads, writes) = used_below(ctx, m);
@@ -388,7 +397,7 @@ fn positional<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if ctx.usage.ty(t).bound || ctx.usage.ty(t).by_value || t.attributes().iter().any(|a| !is_harmless(a)) {
         return;
     }
-    let local = suffix(t.effective_access());
+    let local = suffix(t, t.access);
     for p in node.params().filter(|p| !p.has(Kind::AttributeList)).filter_map(Node::name) {
         let property = t.members().named(p.text().trim_start_matches('@')).iter().copied().find(|m| m.is_property());
         if let Some(m) = property.filter(|m| {
@@ -463,7 +472,7 @@ fn super_accessors<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>, m: MemberRef<'a>, 
         if own == 0 && below == 0 {
             ctx.report("UnusedMember.Global", name, format!("Nothing uses this accessor of `{}`", m.name));
         } else if own == 0 && below_too {
-            let local = suffix(m.access.min(m.container.effective_access()));
+            let local = suffix(m.container, m.access);
             ctx.report(&format!("UnusedMemberInSuper.{local}"), name, format!("This accessor of `{}` is only used through implementations", m.name));
         }
     }
@@ -529,7 +538,7 @@ fn type_usage<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let u = ctx.usage.ty(t);
-    let local = suffix(t.effective_access());
+    let local = suffix(t, t.access);
     // Top-level statements belong to a partial class with this name.
     let entry =
         ctx.project.info.is_executable && t.members().named("Main").iter().any(|m| m.is_static()) || t.name == "Program" && node.has_modifier("partial");
@@ -600,7 +609,7 @@ fn field_modifiers<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if m.is_const() || m.flags.any(Flags::VOLATILE | Flags::FIXED | Flags::REF_RETURN) || u.by_ref || by_in || !m.attributes().is_empty() || u.reads == 0 {
         return;
     }
-    let local = suffix(m.access.min(m.container.effective_access()));
+    let local = suffix(m.container, m.access);
     let value = node.child(Field::Value);
     let single = field.descendants().filter(|n| n.is(Kind::VariableDeclarator)).count() == 1;
     let constant = value.and_then(|v| ctx.model.constant(v)).filter(|c| **c != Const::Null);
@@ -717,7 +726,7 @@ fn never_inherited<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     // A class nothing mentions is reported as unused instead.
     let u = ctx.usage.ty(t);
     if declares && u.mentions > 0 && u.derived + ctx.foreign.ty(t).derived == 0 {
-        let id = format!("ClassWithVirtualMembersNeverInherited.{}", suffix(t.effective_access()));
+        let id = format!("ClassWithVirtualMembersNeverInherited.{}", suffix(t, t.access));
         ctx.report(&id, name, format!("`{}` has virtual members but no derived types", t.name));
     }
 }
