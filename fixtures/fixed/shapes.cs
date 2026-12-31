@@ -80,7 +80,7 @@ public class Prim6(int a) { private readonly int _a = a;  public int G()
 {
     return _a;
 } }
-public class Prim7 : Prim6 { public Prim7(int a) : base(a) { } }
+public class Prim7(int a) : Prim6(a);
 public class Prim8(int a) { private int _a = a + 1;  public int G()
 {
     return _a++;

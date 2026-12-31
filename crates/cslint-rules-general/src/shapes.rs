@@ -6,6 +6,7 @@ use cslint_lint::semantic::ty::Ty;
 use cslint_lint::syntax::{Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_expression, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, insert, replace};
+use cslint_rules_base::compiler_signatures::attribute_is;
 use cslint_rules_base::edits::changed_in_place;
 use cslint_rules_base::statements::whole_lines;
 
@@ -69,12 +70,7 @@ fn own_member<'a>(ctx: &Ctx<'a, '_>, e: Node<'a>) -> Option<MemberRef<'a>> {
 
 fn primary_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let Some(t) = ctx.model.type_at(node).filter(|_| ctx.project.info.lang_version.at_least(12)) else { return };
-    if node.child(Field::Parameters).is_some()
-        || t.is_static()
-        || node.has_modifier("partial")
-        || t.decls.get().is_some_and(|d| d.len() > 1)
-        || ctx.project.base_chain(t.self_ty()).any(|b| b.def().is_some_and(|d| d.is_named("System", "Exception")))
-    {
+    if node.child(Field::Parameters).is_some() || t.is_static() || node.has_modifier("partial") || t.decls.get().is_some_and(|d| d.len() > 1) {
         return;
     }
     let constructors: Vec<Node<'a>> =
@@ -90,15 +86,14 @@ fn primary_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     if narrower {
         return;
     }
-    let statements: Vec<Node<'a>> = if body.is(Kind::Block) { body.named().collect() } else { vec![body] };
     let documented = ctx.file.comments.iter().rfind(|cm| cm.end <= c.start()).is_some_and(|cm| {
         let text = ctx.file.slice(cm.start..cm.end);
         (text.starts_with("///") || text.starts_with("/**")) && ctx.file.slice(cm.end..c.start()).trim().is_empty()
     });
+    // Hints to the runtime are no reason to keep a constructor, but the fix would lose them.
+    let marked = c.find_all(Kind::AttributeList).flat_map(|l| l.find_all(Kind::Attribute)).any(|a| !attribute_is(a, "MethodImpl"));
     if c.params().next().is_none()
-        || statements.is_empty()
-        || c.find(Kind::ArrowExpressionClause).is_some()
-        || c.has(Kind::AttributeList)
+        || marked
         || c.has_modifier("unsafe")
         || documented
         || c.params().any(|p| p.modifiers().any(|m| matches!(m.text(), "ref" | "out")))
@@ -116,21 +111,47 @@ fn primary_constructor<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         })
     };
     let params: Vec<_> = c.params().filter_map(|p| ctx.model.declared(p)).collect();
-    let uses_param = |e: Node<'a>| e.walk().any(|n| n.is(Kind::Identifier) && ctx.model.local(n).is_some_and(|l| params.contains(&l)));
-    let simple = statements.iter().all(|s| {
-        let e = s.expr().filter(|e| e.is(Kind::AssignmentExpression) && e.op() == "=");
-        e.and_then(|e| Some((own_member(ctx, e.left()?)?, e.right()?))).is_some_and(|(m, value)| {
+    // The values that a constructor stores in members of this type, if it does nothing else.
+    let stores = |body: Node<'a>| -> Option<Vec<(MemberRef<'a>, Node<'a>)>> {
+        let store = |s: Node<'a>| {
+            let e = s.expr().or_else(|| s.first_named()).filter(|e| e.is(Kind::AssignmentExpression) && e.op() == "=")?;
+            let (m, value) = (own_member(ctx, e.left()?)?, e.right()?);
             let stored = m.is_field() || m.is_property() && m.flags.has(Flags::AUTO);
-            stored && m.container == t && !m.is_static() && !uses_instance(value) && uses_param(value)
-        })
-    });
-    if simple {
-        let found: Vec<(MemberRef<'a>, Node<'a>)> =
-            statements.iter().filter_map(|s| s.expr()).filter_map(|e| Some((own_member(ctx, e.left()?)?, e.right()?))).collect();
-        let only_unchained = constructors.iter().all(|o| *o == c || chained(o));
-        let edits = if only_unchained { cslint_rules_base::edits::primary_constructor(ctx, node, c, &found) } else { vec![] };
-        ctx.report_fix("ConvertToPrimaryConstructor", name, "The constructor only passes its parameters on", Safety::Safe, edits);
+            (stored && m.container == t && !m.is_static() && !uses_instance(value)).then_some((m, value))
+        };
+        if body.is(Kind::Block) { body.named().map(store).collect() } else { Some(vec![store(body)?]) }
+    };
+    let Some(found) = stores(body) else { return };
+    // Each member needs room for one initializer.
+    let initialized = |m: MemberRef<'a>| m.decl.is_none_or(|d| d.child(Field::Value).is_some());
+    if found.iter().enumerate().any(|(i, (m, _))| initialized(m) || found[..i].iter().any(|(o, _)| o == m)) {
+        return;
     }
+    let base = c.find(Kind::ConstructorInitializer);
+    let passed: Vec<_> = found
+        .iter()
+        .map(|(_, value)| *value)
+        .chain(base)
+        .flat_map(Node::walk)
+        .filter(|n| n.is(Kind::Identifier) && !n.ancestors().take_while(|a| *a != c).any(|a| a.expr().is_some_and(|e| e.text() == "nameof")))
+        .filter_map(|n| ctx.model.local(n))
+        .collect();
+    if params.iter().any(|p| !passed.contains(p)) {
+        return;
+    }
+    let others: Vec<Node<'a>> = mains.iter().copied().filter(|o| *o != c).collect();
+    // Another constructor can call the primary one when both only store values.
+    let plain = || base.is_none() && found.iter().all(|(_, value)| ctx.model.local(*value).is_some_and(|l| params.contains(&l)));
+    let callable = |o: &Node<'a>| {
+        let body = o.body().or_else(|| o.find(Kind::ArrowExpressionClause));
+        o.find(Kind::ConstructorInitializer).is_none()
+            && body.and_then(stores).is_some_and(|s| !s.is_empty() && s.iter().all(|(m, _)| found.iter().any(|(f, _)| f == m)))
+    };
+    if !others.is_empty() && !(plain() && others.iter().all(callable)) {
+        return;
+    }
+    let edits = if others.is_empty() { cslint_rules_base::edits::primary_constructor(ctx, node, c, &found) } else { vec![] };
+    ctx.report_fix("ConvertToPrimaryConstructor", name, "The constructor only passes its parameters on", Safety::Safe, edits);
 }
 
 /// Roslyn's primary-constructor suggestion: one instance constructor whose

@@ -410,42 +410,42 @@ fn if_to_return<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let simple = |n: Node<'a>| {
-        let range_index = n.is(Kind::ElementAccessExpression) && n.walk().any(|d| d.is(Kind::RangeExpression));
+        let from_end = |d: Node<'a>| d.is(Kind::PrefixUnaryExpression) && d.op() == "^";
+        let range_index = n.is(Kind::ElementAccessExpression) && n.walk().any(|d| d.is(Kind::RangeExpression) || from_end(d));
         !n.is_any(&[
             Kind::ConditionalExpression,
             Kind::ThrowExpression,
             Kind::RefExpression,
             Kind::LambdaExpression,
-            Kind::CollectionExpression,
             Kind::BinaryExpression,
+            Kind::PrefixUnaryExpression,
+            Kind::ParenthesizedExpression,
         ]) && (!n.is(Kind::ElementAccessExpression) || range_index)
             && n.is_single_line()
     };
-    let out_declaration = |n: Node<'a>| n.ancestors().take_while(|a| *a != condition).any(|a| a.is(Kind::Argument) && a.modifiers().any(|m| m.text() == "out"));
-    let declares = condition.walk().any(|n| ctx.model.declared(n).is_some_and(|l| l.kind != LocalKind::LambdaParameter) && !out_declaration(n));
-    let escapes = condition
+    // `x is T y` reads better as a statement of its own, unlike `x is not T y` before the use of `y`.
+    let names_value = condition
         .walk()
-        .filter(|n| out_declaration(*n))
-        .filter_map(|n| ctx.model.declared(n))
-        .any(|l| ctx.model.nodes().any(|(n, i)| n.is(Kind::Identifier) && i.sym == Sym::Local(l) && !node.contains(n) && Some(n) != l.decl.name()));
+        .any(|n| n.is_any(&[Kind::DeclarationPattern, Kind::RecursivePattern]) && n.parent_kind() == Kind::IsPatternExpression && n.name().is_some());
+    let bools = a.is(Kind::BooleanLiteral) && b.is(Kind::BooleanLiteral);
     if !simple(a)
         || !simple(b)
         || !condition.is_single_line() && !condition.is(Kind::InvocationExpression)
-        || !throws && declares
-        || escapes
+        || !throws && names_value
         || throws && b.descendants().any(|n| n.is(Kind::ThrowExpression))
     {
         return;
     }
-    // A compound guard is easier to read as its own statement.
-    if throws && matches!(condition.op(), "||" | "&&") {
+    // A compound guard is easier to read as its own statement, and an assignment would take in the whole conditional.
+    if !bools && (matches!(condition.op(), "||" | "&&") || condition.is(Kind::AssignmentExpression)) {
         return;
     }
     if node.child(Field::Alternative).is_none() && ctx.file.comments_in(node.end()..end).next().is_some() {
         return;
     }
     let keyword = node.find(Kind::KwIf).unwrap_or(node);
-    let bools = a.is(Kind::BooleanLiteral) && b.is(Kind::BooleanLiteral);
+    // `[]` has no type of its own.
+    let typed = |n: Node<'a>| !n.is(Kind::CollectionExpression) && ctx.model.ty(n).is_known();
     let text = if bools {
         if a.text() == b.text() || !ctx.model.ty(condition).is_bool() {
             return;
@@ -453,12 +453,21 @@ fn if_to_return<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         if a.text() == "true" { condition.text().to_string() } else { format!("!({})", condition.text()) }
     } else {
         // `c ? a : b` must still convert to the return type.
-        if !ctx.model.ty(a).is_known() && !ctx.model.ty(b).is_known() {
+        if !throws && !typed(a) && !typed(b) {
             return;
         }
-        format!("{} ? {}{} : {}", condition.text(), if throws { "throw " } else { "" }, a.text(), b.text())
+        // `x is T ? [] : y` could also start with the type `T?[]`.
+        let ambiguous =
+            condition.is(Kind::ConditionalExpression) || a.is(Kind::CollectionExpression) && condition.is_any(&[Kind::IsExpression, Kind::IsPatternExpression]);
+        let test = if ambiguous { format!("({})", condition.text()) } else { condition.text().to_string() };
+        format!("{test} ? {}{} : {}", if throws { "throw " } else { "" }, a.text(), b.text())
     };
-    let same = throws || ctx.model.ty(a).is_known() && ctx.model.ty(b).is_known() && ctx.model.ty(a).same(ctx.model.ty(b));
+    // `null` and `[]` take the type of the other value, which must be the one they had.
+    let adapts = |n: Node<'a>, other: Node<'a>| {
+        let ty = ctx.model.ty(other);
+        !typed(n) && typed(other) && !ty.is_value_type() && !ty.is_type_param() && ctx.model.converted(n).same(ty)
+    };
+    let same = throws || typed(a) && typed(b) && ctx.model.ty(a).same(ctx.model.ty(b)) || adapts(a, b) || adapts(b, a);
     let edits = if bools || same { vec![Edit { range: node.start()..end, text: format!("return {text};") }] } else { vec![] };
     ctx.report_fix("ConvertIfStatementToReturnStatement", keyword, "Both paths return; one `return` is enough", Safety::Safe, edits);
 }

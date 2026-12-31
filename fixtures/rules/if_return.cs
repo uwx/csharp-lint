@@ -8,5 +8,5 @@ public class A
     public int N(int k) { if (Try(k, out int v)) return v; return 0; } //~ ConvertIfStatementToReturnStatement
     public int[] C(bool ok) { if (ok) return []; return [1]; }
     public string? L(int[] xs) { if (Array.Exists(xs, i => i > 0)) return G(); return null; } //~ ConvertIfStatementToReturnStatement
-    public int R(int k) { if (!Try(k, out int v)) return 0; return v; }
+    public int R(int k) { if (!Try(k, out int v)) return 0; return v; } //~ ConvertIfStatementToReturnStatement
 }
