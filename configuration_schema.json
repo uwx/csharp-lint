@@ -6720,6 +6720,9 @@
         "PossiblyUnintendedSideEffectsInsideConditionalInvocation": {
           "$ref": "#/definitions/severity"
         },
+        "PossiblyUnintendedUsageParameterlessGetExpressionType": {
+          "$ref": "#/definitions/severity"
+        },
         "PreferConcreteValueOverDefault": {
           "$ref": "#/definitions/severity"
         },
@@ -8111,6 +8114,9 @@
           "$ref": "#/definitions/severity"
         },
         "UseFormatSpecifierInFormatString": {
+          "$ref": "#/definitions/severity"
+        },
+        "UseIndexedProperty": {
           "$ref": "#/definitions/severity"
         },
         "UseIndexFromEndExpression": {
