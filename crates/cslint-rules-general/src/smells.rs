@@ -666,13 +666,8 @@ fn using_declaration<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let last = std::iter::successors(node.next_named(), |n| n.next_named())
         .all(|n| n.is_any(&[Kind::LocalFunctionStatement, Kind::BreakStatement, Kind::ContinueStatement]) || n.is(Kind::ReturnStatement) && n.expr().is_none());
     if !empty && block && last && node.has(Kind::VariableDeclaration) && ctx.project.info.lang_version.at_least(8) {
-        ctx.report_fix(
-            "ConvertToUsingDeclaration",
-            node.find(Kind::KwUsing).unwrap_or(node),
-            "A `using` declaration avoids the nesting",
-            Safety::Safe,
-            cslint_rules_base::edits::using_declaration(ctx, node),
-        );
+        // No fix: the variable would live until the end of the enclosing block, and its name could clash there.
+        ctx.report("ConvertToUsingDeclaration", node.find(Kind::KwUsing).unwrap_or(node), "A `using` declaration avoids the nesting");
     }
 }
 

@@ -144,39 +144,6 @@ pub fn only_statement<'a>(branch: Node<'a>) -> Option<Node<'a>> {
     inner.next().filter(|_| inner.next().is_none())
 }
 
-/// `using var x = y;` for `using (var x = y) { … }` at the end of a block, whose statements move out one level.
-pub fn using_declaration<'a>(ctx: &Ctx<'a, '_>, node: Node<'a>) -> Vec<Edit> {
-    let Some(word) = node.children().find(|c| c.is(Kind::KwUsing)) else { return vec![] };
-    let (Some(declaration), Some(body)) = (node.find(Kind::VariableDeclaration), node.body().filter(|b| b.is(Kind::Block))) else { return vec![] };
-    // The names move into the enclosing block, where another local of the same name would clash.
-    let names: Vec<&str> = declaration.find_all(Kind::VariableDeclarator).filter_map(Node::name).map(Node::text).collect();
-    if names.is_empty() {
-        return vec![];
-    }
-    let Some(function) = node.ancestors().find(|a| a.kind().is_function_boundary() || a.kind().is_member_declaration()) else { return vec![] };
-    if ctx.model.locals().any(|l| names.contains(&l.name) && !node.contains(l.decl) && function.contains(l.decl)) {
-        return vec![];
-    }
-    let (open, close) = (body.first_leaf(), body.last_leaf());
-    // Lines inside of strings must not move.
-    let spans = |n: Node<'a>| n.text().contains('\n');
-    if body.leaves().any(spans) || body.is_single_line() || close.prev_leaf().is_some_and(|p| p.end_line() == close.line()) {
-        return vec![];
-    }
-    let own = ctx.file.indent_at(node.start()).len();
-    let mut edits = vec![Edit { range: word.end()..declaration.start(), text: " ".into() }, Edit { range: declaration.end()..open.end(), text: ";".into() }];
-    for line in open.line() + 1..close.line() {
-        let range = ctx.file.line_range(line);
-        let indent = ctx.file.indent_at(range.start).len();
-        let step = if ctx.file.slice(range.clone()).starts_with('\t') { 1 } else { 4 };
-        if indent >= own + step {
-            edits.push(delete(range.start..range.start + step as u32));
-        }
-    }
-    edits.push(delete(ctx.file.line_range(close.line()).start..ctx.file.line_range(close.line()).end));
-    edits
-}
-
 /// `!(x is T)` as `x is not T`, for tests that declare nothing.
 pub fn negated_test<'a>(negation: Node<'a>) -> Vec<Edit> {
     let Some(test) = negation.expr().map(Node::unparen) else { return vec![] };

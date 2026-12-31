@@ -8,7 +8,7 @@ use cslint_lint::semantic::ty::{Ty, TyKind};
 use cslint_lint::syntax::{DirectiveKind, Field, Kind, Node};
 use cslint_lint::usage::{Access as Use, access_expression, access_of};
 use cslint_lint::{Check, Ctx, Edit, Safety, delete, flow, insert, replace};
-use cslint_rules_base::edits::{negated_test, one_type, operand, replace_operation, using_declaration};
+use cslint_rules_base::edits::{negated_test, one_type, operand, replace_operation};
 use cslint_rules_base::statements::whole_lines;
 
 const TYPES: &[Kind] =
@@ -1428,7 +1428,8 @@ fn simple_using<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     let last = node.parent().is_some_and(|p| p.is(Kind::Block)) && node.next_named().is_none();
     if declares && last && ctx.project.info.lang_version.at_least(8) && prefers(ctx, "csharp_prefer_simple_using_statement", true) {
         let at = node.find(Kind::KwUsing).unwrap_or(node);
-        ctx.report_fix("IDE0063", at, "A `using` declaration avoids the nesting", Safety::Safe, using_declaration(ctx, node));
+        // No fix: the variable would live until the end of the enclosing block, and its name could clash there.
+        ctx.report("IDE0063", at, "A `using` declaration avoids the nesting");
     }
 }
 
