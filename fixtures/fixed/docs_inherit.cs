@@ -14,17 +14,11 @@ public class Impl : IBase
     /// <inheritdoc />
     public override string ToString() => "";
 
-    /// <summary>
-    /// 
-    /// </summary>
     internal void Hidden() { }
 
     /// <summary>Documented internal.</summary>
     internal void Shown() { }
 
-    /// <summary>
-    /// 
-    /// </summary>
     private int _value;
 
     /// <summary>Field.</summary>

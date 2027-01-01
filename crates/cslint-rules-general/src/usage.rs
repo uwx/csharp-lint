@@ -589,19 +589,7 @@ fn internal_private_documented<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
     } else {
         return;
     };
-    if !visible || documented_here(ctx, decl) {
-        return;
+    if visible && !documented_here(ctx, decl) {
+        ctx.report("InternalOrPrivateMemberNotDocumented", at, format!("`{}` has no XML documentation", at.text()));
     }
-    let line = ctx.file.line_col(decl.start()).0;
-    let line_start = ctx.file.line_range(line).start;
-    let indent = ctx.file.indent_at(decl.start());
-    let alone = ctx.file.slice(line_start..decl.start()).trim().is_empty();
-    let single = !node.is(Kind::VariableDeclarator) || decl.find_all(Kind::VariableDeclarator).count() == 1;
-    let edits = if alone && single {
-        let nl = ctx.file.newline();
-        vec![insert(decl.start(), format!("/// <summary>{nl}{indent}/// {nl}{indent}/// </summary>{nl}{indent}"))]
-    } else {
-        vec![]
-    };
-    ctx.report_fix("InternalOrPrivateMemberNotDocumented", at, format!("`{}` has no XML documentation", at.text()), Safety::Safe, edits);
 }

@@ -562,17 +562,7 @@ fn undocumented<'a>(ctx: &mut Ctx<'a, '_>, root: Node<'a>) {
         };
         let at = n.name().or_else(|| n.find(Kind::This)).or_else(|| n.operator());
         if let Some(name) = at.filter(|_| visible && !documented) {
-            let decl = if n.is(Kind::VariableDeclarator) { holder.unwrap_or(n) } else { n };
-            let indent = ctx.file.indent_at(decl.start());
-            let line = ctx.file.line_range(decl.line()).start;
-            let alone = ctx.file.line_col(decl.start()).1 as usize == indent.len() && ctx.file.slice(line..decl.start()).trim().is_empty();
-            let edits = if alone {
-                let nl = ctx.file.newline();
-                vec![cslint_lint::insert(decl.start(), format!("/// <summary>{nl}{indent}/// {nl}{indent}/// </summary>{nl}{indent}"))]
-            } else {
-                vec![]
-            };
-            ctx.report_fix("CS1591", name, format!("Callers can see `{}` but nothing documents it", name.text()), Safety::Safe, edits);
+            ctx.report("CS1591", name, format!("Callers can see `{}` but nothing documents it", name.text()));
         }
     }
 }

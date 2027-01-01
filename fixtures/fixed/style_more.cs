@@ -62,9 +62,6 @@ namespace StyleMore
 
     public class ContextExample
     {
-        /// <summary>
-        /// 
-        /// </summary>
         [ProvidesContext]
         private readonly IService _service = new Service();
 
@@ -95,18 +92,9 @@ namespace StyleMore
         public void Run() { }
     }
 
-    /// <summary>
-    /// 
-    /// </summary>
     internal class Undocumented
     {
-        /// <summary>
-        /// 
-        /// </summary>
         internal void Work() { }
-        /// <summary>
-        /// 
-        /// </summary>
         private int _value;
     }
 }

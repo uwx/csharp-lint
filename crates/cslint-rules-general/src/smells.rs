@@ -1198,7 +1198,7 @@ fn private_member_doc<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         return;
     }
     let is_type = node.kind().is_type_declaration();
-    let (holder, at, name, access, documented) = if is_type {
+    let (at, name, access, documented) = if is_type {
         let Some(t) = ctx.model.type_at(node) else { return };
         let decls = t.decls.get().map_or(&[][..], Vec::as_slice);
         if decls.first() != Some(&node) {
@@ -1213,7 +1213,7 @@ fn private_member_doc<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
             d.file().comments_in(from..d.start()).any(|c| c.doc)
         });
         let Some(at) = node.name() else { return };
-        (node, at, t.name.to_string(), access, documented)
+        (at, t.name, access, documented)
     } else {
         let Some(m) = ctx.model.member_at(node) else { return };
         if m.flags.has(Flags::SYNTHESIZED)
@@ -1231,21 +1231,11 @@ fn private_member_doc<'a>(ctx: &mut Ctx<'a, '_>, node: Node<'a>) {
         let holder = if node.is(Kind::VariableDeclarator) { node.parent().and_then(Node::parent).unwrap_or(node) } else { node };
         let documented = documented_decl(holder);
         let at = node.name().or_else(|| node.find(Kind::This)).or_else(|| node.operator()).unwrap_or(node);
-        (holder, at, m.name.to_string(), access, documented)
+        (at, m.name, access, documented)
     };
-    if documented {
-        return;
+    if !documented {
+        ctx.report("InternalOrPrivateMemberNotDocumented", at, format!("`{name}` is {} but nothing documents it", access.text()));
     }
-    let indent = ctx.file.indent_at(holder.start());
-    let line = ctx.file.line_range(holder.line()).start;
-    let alone = ctx.file.line_col(holder.start()).1 as usize == indent.len() && ctx.file.slice(line..holder.start()).trim().is_empty();
-    let edits = if alone {
-        let nl = ctx.file.newline();
-        vec![insert(holder.start(), format!("/// <summary>{nl}{indent}/// {nl}{indent}/// </summary>{nl}{indent}"))]
-    } else {
-        vec![]
-    };
-    ctx.report_fix("InternalOrPrivateMemberNotDocumented", at, format!("`{name}` is {} but nothing documents it", access.text()), Safety::Safe, edits);
 }
 
 fn jb_semantic<'a>(a: &Attr<'a>) -> Option<(&'static str, bool, bool)> {
